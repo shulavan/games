@@ -1289,6 +1289,53 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     const mm = /(?:^|\n)\s*画像\s*[:：]\s*(https?:\/\/\S+)/.exec(String(e.desc || '')); if(mm) c.push(mm[1]);
     return c.find(u => /^https?:\/\//i.test(u) && !isPlaceholderImg(u)) || '';
   }
+  function sameSite(a, b){ try{ return new URL(a).host.replace(/^www\./, '') === new URL(b).host.replace(/^www\./, ''); }catch(e){ return false; } }
+  // 住所・会場（説明の「住所: …」「会場: …」、見出し「住所」「場所」の次の行、LOCATION の「江戸川区…」）
+  function placeOf(e, desc){
+    const lines = String(desc || '').split('\n').map(l => l.trim());
+    let addr = '', venue = '';
+    lines.forEach((l, i) => {
+      let m = /^住所\s*[:：]\s*(.+)$/.exec(l); if(m && !addr) addr = m[1].trim();
+      m = /^(?:会場|場所)\s*[:：]\s*(.+)$/.exec(l); if(m && !venue) venue = m[1].trim();
+      if(l === '住所' && lines[i + 1] && !addr) addr = lines[i + 1];
+      if((l === '場所' || l === '会場') && lines[i + 1] && !venue) venue = lines[i + 1];
+    });
+    const loc = String(e.location || '').trim();
+    if(!addr){ const m = /((?:東京都)?江戸川区[^\s　]+)/.exec(loc); if(m) addr = m[1]; }
+    if(!venue && loc) venue = loc.replace(addr, '').trim();
+    return { addr, venue };
+  }
+  // マップアプリを開くリンク（iPhone は「マップ」、それ以外は Google マップ）
+  function mapUrl(q){
+    q = String(q || '').trim(); if(/^江戸川区/.test(q)) q = '東京都' + q;
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    return ios ? 'https://maps.apple.com/?q=' + encodeURIComponent(q) : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+  }
+  function mapLink(text, q){ return '<a class="map" href="' + esc(mapUrl(q)) + '" target="_blank" rel="noopener">' + esc(text) + '</a>'; }
+  function locationHtml(e, place){
+    const loc = String(e.location || '').trim();
+    if(place.addr){
+      if(loc && loc.indexOf(place.addr) >= 0){ const i = loc.indexOf(place.addr); return esc(loc.slice(0, i)) + mapLink(place.addr, place.addr) + esc(loc.slice(i + place.addr.length)); }
+      return esc(loc ? loc + ' ' : '') + mapLink(place.addr, place.addr);
+    }
+    const v = place.venue || loc; if(!v) return '';
+    return loc && loc.indexOf(v) >= 0 ? esc(loc.slice(0, loc.indexOf(v))) + mapLink(v, '江戸川区 ' + v) + esc(loc.slice(loc.indexOf(v) + v.length)) : mapLink(v, '江戸川区 ' + v);
+  }
+  // 説明文：URL はリンク、住所（なければ会場）はマップアプリのリンク
+  function descHtml(desc, place){
+    const lines = desc.split('\n');
+    return lines.map((l, i) => {
+      const t = l.trim();
+      if(place.addr){
+        let m = /^(住所\s*[:：]\s*)(.+)$/.exec(t); if(m) return esc(m[1]) + mapLink(m[2], m[2]);
+        if(lines[i - 1] && lines[i - 1].trim() === '住所' && t) return mapLink(t, t);
+      }else if(place.venue){
+        let m = /^((?:会場|場所)\s*[:：]\s*)(.+)$/.exec(t); if(m) return esc(m[1]) + mapLink(m[2], '江戸川区 ' + m[2]);
+        if(lines[i - 1] && /^(場所|会場)$/.test(lines[i - 1].trim()) && t) return mapLink(t, '江戸川区 ' + t);
+      }
+      return linkify(l);
+    }).join('\n');
+  }
   function linkify(s){ return esc(s).replace(/https?:\/\/[^\s<]+/g, u => '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'); }
   function showDetail(e){
     let m = document.getElementById('edo-ev-modal');
@@ -1297,13 +1344,21 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     let desc = String(e.desc || '').replace(/^詳細:\s*https?:\/\/\S+\s*/, '');
     // 「画像: URL」の行は、画像として出すので説明からは外します（区のロゴだけの行も外します）
     desc = desc.split('\n').filter(l => { const mm = /^\s*画像\s*[:：]\s*(https?:\/\/\S+)\s*$/.exec(l); return !(mm && (mm[1] === img || isPlaceholderImg(mm[1]))); }).join('\n').trim();
+    // 【ver1.6.3】「情報元:」の行は出しません。「参照元: URL」は「くわしく見る」と同じサイトなら出しません
+    desc = desc.split('\n').filter(l => {
+      if(/^\s*情報元\s*[:：]/.test(l)) return false;
+      const mm = /^\s*参照元\s*[:：]\s*(https?:\/\/\S+)\s*$/.exec(l);
+      if(mm && e.url && sameSite(mm[1], e.url)) return false;
+      return true;
+    }).join('\n').trim();
+    const place = placeOf(e, desc);
     // 【ver1.6.3】画像のあるイベントは、いちばん上に横幅いっぱいで表示（上の部分は説明と一緒にスクロール、下のボタンは固定）
     m.innerHTML = '<div class="bx" role="dialog" aria-modal="true"><div class="sc">' +
       (img ? '<img class="im" alt="" src="' + esc(img) + '" referrerpolicy="no-referrer" loading="eager">' : '') +
       '<div class="tl">📅 ' + esc(e.summary) + '</div>' +
       '<div class="row">🕘 ' + esc(fmtRange(e)) + '</div>' +
-      (e.location ? '<div class="row">📍 ' + esc(e.location) + '</div>' : '') +
-      (desc ? '<div class="ds">' + linkify(desc) + '</div>' : '') + '</div><div class="ft">' +
+      (e.location || place.addr || place.venue ? '<div class="row">📍 ' + locationHtml(e, place) + '</div>' : '') +
+      (desc ? '<div class="ds">' + descHtml(desc, place) + '</div>' : '') + '</div><div class="ft">' +
       (e.url ? '<a class="lk" href="' + esc(e.url) + '" target="_blank" rel="noopener">🔗 くわしく見る（江戸川区のページ）</a>' : '') +
       '<div class="bt"><button type="button" class="reg">📅 予定登録</button><button type="button" class="cl">閉じる</button></div></div></div>';
     const im = m.querySelector('.im'); if(im) im.onerror = () => im.remove();
@@ -1524,6 +1579,7 @@ body:not(.edo-visited-only) #edo-ev-modal{padding-bottom:16px;background:rgba(2,
 #edo-ev-modal .bx>.ft{flex:0 0 auto;padding:0 14px 12px}
 #edo-ev-modal .im{display:block;width:calc(100% + 28px);max-width:none;height:auto;margin:-16px -14px 12px;background:rgba(148,163,184,.15)}
 #edo-ev-modal .ds{font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-all;margin-top:8px;padding:8px 10px;border-radius:12px;background:rgba(148,163,184,.12)}
+#edo-ev-modal .row a.map{color:#0ea5e9;text-decoration:underline}
 #edo-ev-modal .ds a,#edo-ev-modal .lk{color:#38bdf8;text-decoration:underline}
 #edo-ev-modal .lk{display:block;font-size:13px;font-weight:800;margin-top:10px}
 #edo-ev-modal .bt{display:flex;gap:8px;margin-top:14px}
