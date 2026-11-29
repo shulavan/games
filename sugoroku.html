@@ -1279,7 +1279,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     const sk = keyOfMs(s.ms), t = ms => { const p = jstParts(ms); return p.hh + ':' + String(p.mi).padStart(2, '0'); };
     if(!en || en.allDay) return dk(sk) + ' ' + t(s.ms) + '〜';
     const ek = keyOfMs(en.ms);
-    return ek > sk ? dk(sk) + ' ' + t(s.ms) + ' 〜 ' + dk(ek) + ' ' + t(en.ms) : dk(sk) + ' ' + t(s.ms) + '〜' + t(en.ms);
+    return ek > sk ? dk(sk) + '〜' + dk(ek) + '　' + t(s.ms) + '〜' + t(en.ms) : dk(sk) + ' ' + t(s.ms) + '〜' + t(en.ms);   // 何日も続くものは「期間　毎日の時間」
   }
   // 区のサイト共通のロゴ（イベントの写真ではないもの）は出しません
   function isPlaceholderImg(u){ return /\/shared\/site_rn\/images\/sns\/logo\.png(\?|$)/i.test(String(u || '')); }
@@ -1322,19 +1322,49 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     return loc && loc.indexOf(v) >= 0 ? esc(loc.slice(0, loc.indexOf(v))) + mapLink(v, '江戸川区 ' + v) + esc(loc.slice(loc.indexOf(v) + v.length)) : mapLink(v, '江戸川区 ' + v);
   }
   // 説明文：URL はリンク、住所（なければ会場）はマップアプリのリンク
-  function descHtml(desc, place){
-    const lines = desc.split('\n');
-    return lines.map((l, i) => {
-      const t = l.trim();
-      if(place.addr){
-        let m = /^(住所\s*[:：]\s*)(.+)$/.exec(t); if(m) return esc(m[1]) + mapLink(m[2], m[2]);
-        if(lines[i - 1] && lines[i - 1].trim() === '住所' && t) return mapLink(t, t);
-      }else if(place.venue){
-        let m = /^((?:会場|場所)\s*[:：]\s*)(.+)$/.exec(t); if(m) return esc(m[1]) + mapLink(m[2], '江戸川区 ' + m[2]);
-        if(lines[i - 1] && /^(場所|会場)$/.test(lines[i - 1].trim()) && t) return mapLink(t, '江戸川区 ' + t);
+  // 【ver1.6.3】説明文をすっきり見せます
+  //   ・上（📍・🕘）に出している「会場」「場所」「住所」「開催日時」の重複はカット
+  //   ・「更新日」とイベント名だけの行もカット
+  //   ・「申し込み」「費用」「問合せ」などは「見出し：内容」の表にまとめ、電話番号はタップで電話
+  const HEADS = ['開催日時', '日時', '期間', '開催期間', '時間', '申し込み', '申込み', '申込', '申し込み方法', '申込方法', '申込期間', '申し込み期間', '申込締切', '締切',
+    '場所', '会場', '住所', '費用', '料金', '参加費', '対象', '定員', '内容', '持ち物', '講師', '問合せ', '問い合わせ', '問合わせ', 'お問い合わせ', '主催', '共催', '後援', '備考', '注意事項', 'その他'];
+  const DROP_HEADS = ['場所', '会場', '住所'];
+  const DATE_HEADS = ['開催日時', '日時', '期間', '開催期間'];
+  function telify(h){ return h.replace(/(0\d{1,4}-\d{1,4}-\d{3,4})/g, t => '<a href="tel:' + t.replace(/-/g, '') + '">' + t + '</a>'); }
+  function rich(s){ return telify(linkify(s)); }
+  function descHtml(desc, place, e){
+    const title = String((e && e.summary) || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
+    const lines = String(desc || '').split('\n').map(l => l.trim()).filter(l => l &&
+      !/^(会場|住所|場所|更新日)\s*[:：]/.test(l) && !(title && l === title));
+    const intro = [], secs = []; let cur = null;
+    lines.forEach(l => {
+      if(HEADS.indexOf(l) >= 0){ cur = { h:l, v:[] }; secs.push(cur); return; }
+      if(cur) cur.v.push(l); else intro.push(l);
+    });
+    let html = '';
+    if(intro.length) html += '<div class="intro">' + intro.map(rich).join('<br>') + '</div>';
+    const rows = [];
+    secs.forEach(sc => {
+      if(DROP_HEADS.indexOf(sc.h) >= 0) return;                          // 上に出しているので出しません
+      let v = sc.v;
+      if(DATE_HEADS.indexOf(sc.h) >= 0){
+        // 日付と、上と同じ「◯時◯分から◯時◯分」は上に出しています（受付などの補足だけ残します）
+        const hm = ms => { const p = jstParts(ms); return p.hh * 60 + p.mi; };
+        const st = e && e.start && !e.start.allDay ? hm(e.start.ms) : -1, en = e && e.end && !e.end.allDay ? hm(e.end.ms) : -1;
+        v = v.filter(l => {
+          if(/\d{4}年\s*\d{1,2}月\s*\d{1,2}日/.test(l)) return false;
+          const m = /(\d{1,2})時(\d{1,2})分\s*から\s*(\d{1,2})時(\d{1,2})分/.exec(l);
+          if(m && (+m[1]) * 60 + (+m[2]) === st && (+m[3]) * 60 + (+m[4]) === en) return false;
+          return true;
+        }).map(l => l.replace(/^【時間】\s*/, ''));
+        if(!v.length) return;
       }
-      return linkify(l);
-    }).join('\n');
+      if(!v.length) return;
+      const label = DATE_HEADS.indexOf(sc.h) >= 0 ? (v.every(l => /受付/.test(l)) ? '受付' : '時間') : sc.h;
+      rows.push('<div class="kv"><span class="k">' + esc(label) + '</span><span class="v">' + v.map(rich).join('<br>') + '</span></div>');
+    });
+    if(rows.length) html += '<div class="kvs">' + rows.join('') + '</div>';
+    return html;
   }
   function linkify(s){ return esc(s).replace(/https?:\/\/[^\s<]+/g, u => '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'); }
   function showDetail(e){
@@ -1358,7 +1388,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
       '<div class="tl">📅 ' + esc(e.summary) + '</div>' +
       '<div class="row">🕘 ' + esc(fmtRange(e)) + '</div>' +
       (e.location || place.addr || place.venue ? '<div class="row">📍 ' + locationHtml(e, place) + '</div>' : '') +
-      (desc ? '<div class="ds">' + descHtml(desc, place) + '</div>' : '') + '</div><div class="ft">' +
+      (desc ? (() => { const h = descHtml(desc, place, e); return h ? '<div class="ds">' + h + '</div>' : ''; })() : '') + '</div><div class="ft">' +
       (e.url ? '<a class="lk" href="' + esc(e.url) + '" target="_blank" rel="noopener">🔗 くわしく見る（江戸川区のページ）</a>' : '') +
       '<div class="bt"><button type="button" class="reg">📅 予定登録</button><button type="button" class="cl">閉じる</button></div></div></div>';
     const im = m.querySelector('.im'); if(im) im.onerror = () => im.remove();
@@ -1578,8 +1608,14 @@ body:not(.edo-visited-only) #edo-ev-modal{padding-bottom:16px;background:rgba(2,
 #edo-ev-modal .bx>.sc{flex:1 1 auto;min-height:80px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:16px 14px 6px}
 #edo-ev-modal .bx>.ft{flex:0 0 auto;padding:0 14px 12px}
 #edo-ev-modal .im{display:block;width:calc(100% + 28px);max-width:none;height:auto;margin:-16px -14px 12px;background:rgba(148,163,184,.15)}
-#edo-ev-modal .ds{font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-all;margin-top:8px;padding:8px 10px;border-radius:12px;background:rgba(148,163,184,.12)}
+#edo-ev-modal .ds{font-size:12.5px;line-height:1.6;word-break:break-all;margin-top:8px;padding:8px 10px;border-radius:12px;background:rgba(148,163,184,.12)}
 #edo-ev-modal .row a.map{color:#0ea5e9;text-decoration:underline}
+#edo-ev-modal .ds .intro{font-size:13px;line-height:1.7}
+#edo-ev-modal .ds .intro+.kvs{margin-top:8px;padding-top:6px;border-top:1px dashed rgba(148,163,184,.45)}
+#edo-ev-modal .kv{display:grid;grid-template-columns:4.6em 1fr;gap:8px;padding:4px 0}
+#edo-ev-modal .kv+.kv{border-top:1px solid rgba(148,163,184,.22)}
+#edo-ev-modal .kv .k{font-size:11.5px;font-weight:900;opacity:.75;padding-top:1px}
+#edo-ev-modal .kv .v{font-size:13px;font-weight:700;line-height:1.55}
 #edo-ev-modal .ds a,#edo-ev-modal .lk{color:#38bdf8;text-decoration:underline}
 #edo-ev-modal .lk{display:block;font-size:13px;font-weight:800;margin-top:10px}
 #edo-ev-modal .bt{display:flex;gap:8px;margin-top:14px}
