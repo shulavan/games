@@ -1388,8 +1388,90 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     toast(copied ? '📅 カレンダーに登録するファイルを開きました（予定の内容はコピーもしました）' : '📅 カレンダーに登録するファイルを開きました');
   }
 
+  // ---------- 【ver1.6.3】双六マップにも、今日から14日間のイベントを📅で表示 ----------
+  let EV_LAYER = null, EV_LAYER_KEY = '';
+  function showList(list){
+    if(list.length === 1){ showDetail(list[0]); return; }
+    let m = document.getElementById('edo-ev-modal');
+    if(!m){ showDetail(list[0]); return showList(list); }
+    const today = keyOfMs(Date.now());
+    m.innerHTML = '<div class="bx" role="dialog" aria-modal="true"><div class="sc"><div class="tl">📅 この場所のイベント（' + list.length + '件）</div>' +
+      list.map((e, i) => '<button type="button" class="pick" data-i="' + i + '"><span class="pd">' + esc(fmtRange(e)) + '</span><span class="pn">' + esc(e.summary) + '</span></button>').join('') +
+      '</div><div class="ft"><div class="bt"><button type="button" class="cl">閉じる</button></div></div></div>';
+    m.classList.add('show');
+    m.querySelector('.cl').onclick = () => m.classList.remove('show');
+    m.querySelectorAll('.pick').forEach(b => b.onclick = () => showDetail(list[Number(b.getAttribute('data-i'))]));
+  }
+  function upcoming(){
+    if(!EV) return [];
+    const today = keyOfMs(Date.now()), days = []; for(let i = 0; i < CAL_PANELS * 2; i++) days.push(addDays(today, i));
+    return EV.filter(e => e.geo && days.some(k => onDay(e, k)));
+  }
+  function syncMapEvents(){
+    try{
+      if(!app.map || !window.L || !EV) return;
+      const list = upcoming();
+      const k = keyOfMs(Date.now()) + ':' + EV_AT + ':' + list.length;
+      if(EV_LAYER && EV_LAYER._map === app.map && EV_LAYER_KEY === k) return;
+      if(EV_LAYER){ try{ EV_LAYER.remove(); }catch(e){} }
+      EV_LAYER = L.layerGroup(); EV_LAYER_KEY = k;
+      const groups = {};
+      list.forEach(e => { const g = e.geo.lat.toFixed(5) + ',' + e.geo.lng.toFixed(5); (groups[g] = groups[g] || []).push(e); });
+      Object.keys(groups).forEach(g => {
+        const evs = groups[g].sort((a, b) => (keyOfFirst(a) - keyOfFirst(b)) || (timeSort(a) - timeSort(b)));
+        const html = '<div class="edo-ev-mpin">📅' + (evs.length > 1 ? '<b>' + evs.length + '</b>' : '') + '</div>';
+        const mk = L.marker([evs[0].geo.lat, evs[0].geo.lng], { icon:L.divIcon({ className:'', html, iconSize:[28, 28], iconAnchor:[14, 14] }), zIndexOffset:-200, keyboard:false, title:evs.map(e => e.summary).join(' / ') });
+        mk.on('click', ev => { try{ if(ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent); }catch(_){} showList(evs); });
+        EV_LAYER.addLayer(mk);
+      });
+      EV_LAYER.addTo(app.map);
+    }catch(err){ console.warn('[v213] map events', err); }
+  }
+  // 14日のうち最初に開催される日（並べ替え用）
+  function keyOfFirst(e){ const today = keyOfMs(Date.now()); for(let i = 0; i < CAL_PANELS * 2; i++){ const k = addDays(today, i); if(onDay(e, k)) return k; } return 99999999; }
+  loadEvents().then(syncMapEvents).catch(() => {});
+  setInterval(() => { if(EV && Date.now() - EV_AT > 30 * 60000) loadEvents().catch(() => {}); syncMapEvents(); }, 2000);
+
+  // ---------- 【ver1.6.3】空の旅（✈️🚁）のあいだに乗り物が変わってしまう不具合 ----------
+  //   飛んでいる最中に緑マスに止まると、緑マスの「乗り物を獲得！」で 🚗 などに上書きされ、
+  //   飛んだまま（直線移動のまま）乗り物だけ変わっていました。
+  //   ・飛んでいるあいだは緑マスのイベントは起きません（「空の旅」の案内だけ出します）
+  //   ・念のため、飛んでいるのに乗り物が ✈️🚁 以外になっていたら、元の機体に戻します
+  const FLY_DEF = { '✈️':{ emoji:'✈️', name:'飛行機', mult:3 }, '🚁':{ emoji:'🚁', name:'ヘリコプター', mult:2 } };
+  const isFlyEmoji = v => !!(v && (v.emoji === '✈️' || v.emoji === '🚁'));
+  function fixFlying(){
+    (app.players || []).forEach(p => {
+      if(!p || !p.isFlying) return;
+      if(isFlyEmoji(p.vehicle)){ p.__flyVehicle = p.vehicle; return; }
+      const v = (p.__flyVehicle && isFlyEmoji(p.__flyVehicle)) ? p.__flyVehicle : (p.pendingPlaneMission ? FLY_DEF['✈️'] : FLY_DEF['✈️']);
+      console.warn('[v213] 飛行中の乗り物を元に戻しました', p.name, p.vehicle && p.vehicle.emoji, '→', v.emoji);
+      p.vehicle = Object.assign({}, v); p.__flyVehicle = p.vehicle;
+      try{ app.setPlayerIconState && app.setPlayerIconState(p, {}); }catch(e){}
+      try{ app.updateHUD && app.updateHUD(); }catch(e){}
+    });
+  }
+  const og = app.resolveGreenEvent && app.resolveGreenEvent.bind(app);
+  if(og){
+    app.resolveGreenEvent = function(player, ...rest){
+      if(player && player.isFlying){
+        const em = isFlyEmoji(player.vehicle) ? player.vehicle.emoji : (player.__flyVehicle && player.__flyVehicle.emoji) || '✈️';
+        fixFlying();
+        try{ this.addLog && this.addLog('🟢 [空の旅] ' + player.name + '：緑マスの上空を通過（飛んでいるあいだは緑マスのイベントはありません）'); }catch(e){}
+        return this.showEventModal(em + ' 空の旅', '眼下に緑マスが見えましたが、そのまま上空を通過しました。', '飛んでいるあいだは緑マスのイベントはありません', { icon:em, type:'green' });
+      }
+      return og(player, ...rest);
+    };
+  }
+  const ogf = app.grantFlight && app.grantFlight.bind(app);
+  if(ogf){ app.grantFlight = async function(player, ...rest){ const r = await ogf(player, ...rest); try{ if(player && isFlyEmoji(player.vehicle)) player.__flyVehicle = player.vehicle; }catch(e){} return r; }; }
+  ['finishTurn', 'landOnSpot', 'rollDice'].forEach(fn => {
+    const o = app[fn] && app[fn].bind(app); if(!o) return;
+    app[fn] = function(...a){ try{ fixFlying(); }catch(e){} return o(...a); };
+  });
+  setInterval(() => { try{ fixFlying(); }catch(e){} }, 1500);
+
   // 点検用
-  window.__EDOGAWA_CAL = { parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
+  window.__EDOGAWA_CAL = { syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
 })();
 </script>
 <style id="edogawa-v213-css">
@@ -1450,6 +1532,11 @@ body:not(.edo-visited-only) #edo-ev-modal{padding-bottom:16px;background:rgba(2,
 #edo-ev-modal .cl{background:#334155;color:#fff}
 #edo-ev-toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:2147483300;background:rgba(15,23,42,.95);color:#fff;border:1px solid #334155;border-radius:14px;padding:10px 14px;font-size:13px;font-weight:800;display:none;max-width:92vw}
 #edo-ev-toast.show{display:block}
+.edo-ev-mpin{position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:17px;background:#fff;border:2px solid #ef4444;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.35);cursor:pointer}
+.edo-ev-mpin b{position:absolute;right:-7px;top:-7px;min-width:16px;height:16px;padding:0 3px;border-radius:8px;background:#ef4444;color:#fff;font-size:10px;line-height:16px;text-align:center;font-weight:900}
+#edo-ev-modal .pick{display:block;width:100%;text-align:left;border:1px solid rgba(148,163,184,.4);background:rgba(148,163,184,.1);color:inherit;border-radius:12px;padding:8px 10px;margin-top:8px}
+#edo-ev-modal .pick .pd{display:block;font-size:11.5px;font-weight:800;opacity:.85}
+#edo-ev-modal .pick .pn{display:block;font-size:13.5px;font-weight:900;line-height:1.45}
 </style>
 
 <script id="edogawa-v39-footer">(function(){"use strict";const app=window.EdogawaSugoroku;if(!app)return;function relabel(){const btn=document.getElementById("roll-dice-btn");const label=document.getElementById("roll-dice-btn-label");if(!btn||!label)return;const cp=app.players?.[app.currentPlayerIdx];if(!cp)return;const dieIcon=btn.querySelector("span:first-child");let stateText="";if(cp.skipTurn)stateText=cp.skipTurnType==="railTransfer"?"🚉 乗換中 1回休み":"🛌 1回休み";else if(cp.wheelchairTurns>0)stateText=`🦽 ケガ中 あと${cp.wheelchairTurns}回`;const box=document.getElementById("active-player-footer");const nlen=String(cp.name||"").length;if(box){box.classList.toggle("is-long-name",nlen>=5);box.classList.toggle("is-long-name6",nlen>=6)}const badge=document.getElementById("active-player-status-badge");if(badge){if(cp.skipTurn)badge.textContent="1回休み";else if(cp.wheelchairTurns>0)badge.textContent=`ケガ あと${cp.wheelchairTurns}回`}if(stateText){btn.classList.add("is-state-only");if(dieIcon)dieIcon.style.display="none";label.innerHTML=stateText}else{btn.classList.remove("is-state-only");if(dieIcon)dieIcon.style.display=""}}EdoU.hook.after("updateHUD",(function(){try{relabel()}catch(e){}}));app._v38Relabel=relabel})();</script>
