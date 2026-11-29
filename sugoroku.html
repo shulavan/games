@@ -1369,7 +1369,8 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   function linkify(s){ return esc(s).replace(/https?:\/\/[^\s<]+/g, u => '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'); }
   function showDetail(e){
     let m = document.getElementById('edo-ev-modal');
-    if(!m){ m = document.createElement('div'); m.id = 'edo-ev-modal'; document.body.appendChild(m); m.addEventListener('click', ev => { if(ev.target === m) m.classList.remove('show'); }); /* トップで開いたときは外側タップで閉じます（投稿マップでは地図をさわれます） */ }
+    if(m){ m.__onOutside = null; m.classList.remove('jump'); }
+    if(!m){ m = document.createElement('div'); m.id = 'edo-ev-modal'; document.body.appendChild(m); m.addEventListener('click', ev => { if(ev.target === m){ m.classList.remove('show'); const f = m.__onOutside; m.__onOutside = null; if(f) f(); } }); /* トップで開いたときは外側タップで閉じます（投稿マップでは地図をさわれます） */ }
     const img = imageOf(e);
     let desc = String(e.desc || '').replace(/^詳細:\s*https?:\/\/\S+\s*/, '');
     // 「画像: URL」の行は、画像として出すので説明からは外します（区のロゴだけの行も外します）
@@ -1555,8 +1556,114 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   });
   setInterval(() => { try{ fixFlying(); }catch(e){} }, 1500);
 
+  // ---------- 【ver1.6.3】双六画面：「🎲サイコロを振る」ボタン → 「📅 今日のイベント」ボタン ----------
+  //   ・押すと、アイテム一覧と同じ位置・同じ大きさで、今日のイベント（日付・六曜・天気・注意報つき）を表示
+  //   ・サイコロは中央の ⚀ をタップして振ります。自分の番になったら ⚀ の上に「🎲サイコロを振る」の吹き出しを3秒
+  function todayPanel(){
+    let el = document.getElementById('edo-today-ev');
+    if(!el){
+      el = document.createElement('div'); el.id = 'edo-today-ev'; el.className = 'edo-cal-panel edo-cal-pop';
+      el.addEventListener('click', ev => {
+        ev.stopPropagation();
+        const b = ev.target.closest && ev.target.closest('.ev'); if(!b) return;
+        const e = (EV || []).find(x => (x.uid || x.summary) === b.getAttribute('data-uid')); if(e) jumpTo(e);
+      });
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+  // 【ver1.6.3】今日のイベントをタップ → その場所へ地図をジャンプして詳細を表示（閉じたら自分のコマへ戻ります）
+  function jumpTo(e){
+    closeToday();
+    if(e.geo && app.map){
+      try{
+        app.map.setView([e.geo.lat, e.geo.lng], Math.max(16, Math.min(18, app.map.getZoom ? app.map.getZoom() : 17)), { animate:false });
+        app.map.panBy([0, Math.round(window.innerHeight * 0.22)], { animate:false });   // 場所が画面の上のほうに見えるように（下は詳細）
+      }catch(err){}
+    }
+    showDetail(e);
+    const m = document.getElementById('edo-ev-modal'); if(!m) return;
+    m.classList.add('jump');
+    const back = () => { try{ if(app.panToCurrentPlayer) app.panToCurrentPlayer(); }catch(err){} };
+    const cl = m.querySelector('.cl'); if(cl){ const o = cl.onclick; cl.onclick = ev => { if(o) o.call(cl, ev); back(); }; }
+    m.__onOutside = back;
+  }
+  function renderToday(){
+    const el = document.getElementById('edo-today-ev'); if(!el) return;
+    const k = keyOfMs(Date.now()), evs = EV ? eventsOn(EV, k) : null;
+    const keep = (el.querySelector('.ls') || {}).scrollTop || 0;
+    el.innerHTML = '<div class="col" data-k="' + k + '"><div class="hd">' + dayHead(k, WX) + '</div><div class="ls">' + dayList(k, evs, WN) + '</div></div>';
+    const ls = el.querySelector('.ls'); if(ls && keep) ls.scrollTop = keep;
+  }
+  function placeToday(){
+    const el = document.getElementById('edo-today-ev'); if(!el) return;
+    // アイテム一覧と同じ置き方（アイテムボタンの上・右そろえ）。アイテムボタンが出ていないときは「今日のイベント」ボタンの上
+    const ib = document.getElementById('edo-item-btn'), tb = document.getElementById('edo-today-btn');
+    const ref = (ib && ib.getBoundingClientRect().width > 10) ? ib : tb; if(!ref) return;
+    const r = ref.getBoundingClientRect(), w = Math.min(window.innerWidth - 16, Math.max(r.width, 300));
+    el.style.width = w + 'px';
+    el.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
+    el.style.bottom = (window.innerHeight - r.top + 6) + 'px';
+  }
+  function openToday(){
+    const el = todayPanel();
+    try{ document.getElementById('edo-item-list')?.classList.remove('show'); }catch(e){}
+    renderToday(); placeToday(); el.classList.add('show');
+    Promise.all([loadEvents().catch(() => { EV_ERR = true; }), loadWeather().catch(() => {}), loadWarnings().catch(() => {})]).then(() => { if(el.classList.contains('show')) renderToday(); });
+  }
+  function closeToday(){ document.getElementById('edo-today-ev')?.classList.remove('show'); }
+  document.addEventListener('click', ev => {
+    const el = document.getElementById('edo-today-ev'); if(!el || !el.classList.contains('show')) return;
+    if(ev.target.closest && (ev.target.closest('#edo-today-ev') || ev.target.closest('#edo-today-btn') || ev.target.closest('#edo-ev-modal'))) return;
+    closeToday();
+  }, true);
+  window.addEventListener('resize', placeToday);
+  function ensureTodayBtn(){
+    const roll = document.getElementById('roll-dice-btn'); if(!roll || !roll.parentElement) return;
+    let b = document.getElementById('edo-today-btn');
+    if(!b){
+      b = document.createElement('button'); b.type = 'button'; b.id = 'edo-today-btn';
+      b.innerHTML = '<span class="e">📅</span><span>今日のイベント</span>';
+      b.addEventListener('click', ev => { ev.stopPropagation(); const el = document.getElementById('edo-today-ev'); if(el && el.classList.contains('show')) closeToday(); else openToday(); });
+    }
+    if(b.previousElementSibling !== roll || b.parentElement !== roll.parentElement) roll.parentElement.insertBefore(b, roll.nextSibling);
+    if(!document.body.classList.contains('edo-today-mode')) document.body.classList.add('edo-today-mode');
+  }
+  // サイコロの吹き出し（自分の番になったら3秒）
+  let CAN_ROLL = false, CAN_SINCE = 0, BUB_T = 0;
+  function diceBubble(){
+    const dice = document.getElementById('dice-cube') || document.getElementById('dice-footer-container'); if(!dice) return;
+    let bb = document.getElementById('edo-dice-bubble');
+    if(!bb){ bb = document.createElement('div'); bb.id = 'edo-dice-bubble'; bb.addEventListener('click', () => { bb.classList.remove('show'); try{ app.rollDice(); }catch(e){} }); document.body.appendChild(bb); }
+    const p = (app.players || [])[app.currentPlayerIndex || 0];
+    const v = p && p.vehicle && p.vehicle.emoji && !p.isFlying ? '<small>乗物 ' + p.vehicle.emoji + '（' + (p.vehicle.mult || '') + '倍）</small>' : '';
+    bb.innerHTML = '<span>🎲サイコロを振る</span>' + v;
+    const r = dice.getBoundingClientRect();
+    bb.style.left = (r.left + r.width / 2) + 'px';
+    bb.style.bottom = (window.innerHeight - r.top + 10) + 'px';
+    bb.classList.add('show');
+    clearTimeout(BUB_T); BUB_T = setTimeout(() => bb.classList.remove('show'), 3000);
+  }
+  setInterval(() => {
+    try{
+      ensureTodayBtn();
+      const roll = document.getElementById('roll-dice-btn');
+      const lobby = document.getElementById('lobby-screen');
+      const vis = id => { const e = document.getElementById(id); return !!(e && !e.classList.contains('hidden') && e.offsetParent !== null); };
+      const covered = vis('event-modal') || vis('goal-modal') || !!document.querySelector('.ft-box') && !!document.querySelector('.ft-box').offsetParent || (document.getElementById('edo-ev-modal') || {}).classList?.contains('show');
+      const dc = document.getElementById('dice-cube');
+      const can = !!(roll && !roll.disabled && lobby && lobby.classList.contains('hidden') && !document.body.classList.contains('edo-visited-only') &&
+        dc && dc.getBoundingClientRect().width > 10 && !app.isRolling && (typeof app.canActNow !== 'function' || app.canActNow()) && !covered);
+      // 自分の番になって 1.8秒そのまま（モーダルなどが出てこない）なら、吹き出しを出します
+      if(can){ if(!CAN_SINCE) CAN_SINCE = Date.now(); if(!CAN_ROLL && Date.now() - CAN_SINCE >= 1800){ CAN_ROLL = true; diceBubble(); } }
+      else{ CAN_SINCE = 0; CAN_ROLL = false; const bb = document.getElementById('edo-dice-bubble'); if(bb) bb.classList.remove('show'); }
+      const el = document.getElementById('edo-today-ev'); if(el && el.classList.contains('show')) placeToday();
+    }catch(e){}
+  }, 300);
+  setInterval(() => { const el = document.getElementById('edo-today-ev'); if(el && el.classList.contains('show')) renderToday(); }, 60000);
+
   // 点検用
-  window.__EDOGAWA_CAL = { syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
+  window.__EDOGAWA_CAL = { openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
 })();
 </script>
 <style id="edogawa-v213-css">
@@ -1600,6 +1707,8 @@ body[data-edo-theme="white"] .edo-cal-panel .wn span,body[data-edo-theme="yellow
 .edo-ev-pin{width:40px;height:40px;display:flex;align-items:center;justify-content:center;font-size:24px;background:#fff;border:3px solid #ef4444;border-radius:14px;box-shadow:0 4px 12px rgba(0,0,0,.4)}
 #edo-ev-modal{position:fixed;inset:0;z-index:2147483200;display:none;align-items:flex-end;justify-content:center;padding:16px 16px calc(108px + env(safe-area-inset-bottom,0px));background:transparent;pointer-events:none}
 #edo-ev-modal .bx{pointer-events:auto}
+body:not(.edo-visited-only) #edo-ev-modal.jump{background:rgba(2,6,23,.12)}
+#edo-ev-modal.jump .bx{max-height:52vh}
 body:not(.edo-visited-only) #edo-ev-modal{padding-bottom:16px;background:rgba(2,6,23,.45);pointer-events:auto}
 #edo-ev-modal.show{display:flex}
 #edo-ev-modal .bx{width:min(440px,100%);max-height:calc(100dvh - 150px);overflow:hidden;display:flex;flex-direction:column;background:var(--t-surf,#0f172a);color:var(--t-text,#f8fafc);border:2px solid #f59e0b;border-radius:20px;padding:0;box-shadow:0 18px 48px rgba(0,0,0,.5)}
@@ -1629,6 +1738,22 @@ body:not(.edo-visited-only) #edo-ev-modal{padding-bottom:16px;background:rgba(2,
 #edo-ev-modal .pick{display:block;width:100%;text-align:left;border:1px solid rgba(148,163,184,.4);background:rgba(148,163,184,.1);color:inherit;border-radius:12px;padding:8px 10px;margin-top:8px}
 #edo-ev-modal .pick .pd{display:block;font-size:11.5px;font-weight:800;opacity:.85}
 #edo-ev-modal .pick .pn{display:block;font-size:13.5px;font-weight:900;line-height:1.45}
+body.edo-today-mode #visited-roll-stack{align-self:stretch !important;justify-content:stretch !important;gap:6px !important}
+body.edo-today-mode #visited-roll-stack>#edo-item-btn{order:0}
+body.edo-today-mode #visited-roll-stack>#edo-today-btn{order:1;flex:0 0 auto !important;height:calc(50% - 3px) !important;min-height:0 !important;padding:2px 8px !important;font-size:14px}
+body.edo-today-mode #visited-roll-stack>#roll-dice-btn{order:2;flex:0 0 auto !important;height:calc(50% - 3px) !important;min-height:0 !important;width:100% !important;overflow:hidden;padding-top:2px !important;padding-bottom:2px !important}
+body.edo-today-mode.edo-has-items #visited-roll-stack>#roll-dice-btn{display:none !important}
+#edo-today-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:16px;padding:10px 8px;font-size:15px;font-weight:900;color:#0f172a;background:linear-gradient(90deg,#f59e0b,#fbbf24,#f59e0b);box-shadow:0 6px 14px rgba(245,158,11,.35);cursor:pointer;white-space:nowrap}
+#edo-today-btn .e{font-size:16px}
+#edo-today-btn:active{transform:scale(.97)}
+#edo-today-ev.edo-cal-pop{position:fixed;z-index:60;display:none;flex:none;max-height:56vh;height:auto !important;min-height:0;padding:8px 8px 6px;background:#0f172a;color:#f1f5f9;border:2px solid #f59e0b;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.6) !important}
+#edo-today-ev.edo-cal-pop.show{display:flex;flex-direction:column}
+#edo-today-ev.edo-cal-pop .col{height:auto;min-height:0;flex:1 1 auto}
+#edo-today-ev.edo-cal-pop .ls{max-height:calc(56vh - 70px)}
+#edo-dice-bubble{position:fixed;z-index:65;transform:translate(-50%,6px) scale(.9);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;background:#fff;color:#0f172a;border:2px solid #0f172a;border-radius:16px;padding:7px 12px;font-size:14px;font-weight:900;white-space:nowrap;box-shadow:0 6px 16px rgba(0,0,0,.3);text-align:center;line-height:1.3}
+#edo-dice-bubble small{display:block;font-size:11px;font-weight:800;opacity:.8}
+#edo-dice-bubble::after{content:"";position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);border:8px solid transparent;border-top-color:#0f172a;border-bottom:0}
+#edo-dice-bubble.show{opacity:1;transform:translate(-50%,0) scale(1);pointer-events:auto;cursor:pointer}
 </style>
 
 <script id="edogawa-v39-footer">(function(){"use strict";const app=window.EdogawaSugoroku;if(!app)return;function relabel(){const btn=document.getElementById("roll-dice-btn");const label=document.getElementById("roll-dice-btn-label");if(!btn||!label)return;const cp=app.players?.[app.currentPlayerIdx];if(!cp)return;const dieIcon=btn.querySelector("span:first-child");let stateText="";if(cp.skipTurn)stateText=cp.skipTurnType==="railTransfer"?"🚉 乗換中 1回休み":"🛌 1回休み";else if(cp.wheelchairTurns>0)stateText=`🦽 ケガ中 あと${cp.wheelchairTurns}回`;const box=document.getElementById("active-player-footer");const nlen=String(cp.name||"").length;if(box){box.classList.toggle("is-long-name",nlen>=5);box.classList.toggle("is-long-name6",nlen>=6)}const badge=document.getElementById("active-player-status-badge");if(badge){if(cp.skipTurn)badge.textContent="1回休み";else if(cp.wheelchairTurns>0)badge.textContent=`ケガ あと${cp.wheelchairTurns}回`}if(stateText){btn.classList.add("is-state-only");if(dieIcon)dieIcon.style.display="none";label.innerHTML=stateText}else{btn.classList.remove("is-state-only");if(dieIcon)dieIcon.style.display=""}}EdoU.hook.after("updateHUD",(function(){try{relabel()}catch(e){}}));app._v38Relabel=relabel})();</script>
