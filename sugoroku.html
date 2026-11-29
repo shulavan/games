@@ -1029,6 +1029,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
       else if(name === 'DESCRIPTION') cur.desc = unesc(val);
       else if(name === 'URL') cur.url = val.trim();
       else if(name === 'UID') cur.uid = val.trim();
+      else if(name === 'IMAGE') cur.image = val.trim();
       else if(name === 'GEO'){ const g = val.split(/[;,]/).map(Number); if(g.length === 2 && isFinite(g[0]) && isFinite(g[1])) cur.geo = { lat:g[0], lng:g[1] }; }
     }
     return out.filter(e => e.start && e.summary);
@@ -1250,18 +1251,33 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     const ek = keyOfMs(en.ms);
     return ek > sk ? dk(sk) + ' ' + t(s.ms) + ' 〜 ' + dk(ek) + ' ' + t(en.ms) : dk(sk) + ' ' + t(s.ms) + '〜' + t(en.ms);
   }
+  // 区のサイト共通のロゴ（イベントの写真ではないもの）は出しません
+  function isPlaceholderImg(u){ return /\/shared\/site_rn\/images\/sns\/logo\.png(\?|$)/i.test(String(u || '')); }
+  function imageOf(e){
+    const c = [];
+    if(e.image) c.push(e.image);
+    const mm = /(?:^|\n)\s*画像\s*[:：]\s*(https?:\/\/\S+)/.exec(String(e.desc || '')); if(mm) c.push(mm[1]);
+    return c.find(u => /^https?:\/\//i.test(u) && !isPlaceholderImg(u)) || '';
+  }
   function linkify(s){ return esc(s).replace(/https?:\/\/[^\s<]+/g, u => '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'); }
   function showDetail(e){
     let m = document.getElementById('edo-ev-modal');
     if(!m){ m = document.createElement('div'); m.id = 'edo-ev-modal'; document.body.appendChild(m); m.addEventListener('click', ev => { if(ev.target === m) m.classList.remove('show'); }); /* トップで開いたときは外側タップで閉じます（投稿マップでは地図をさわれます） */ }
-    const desc = String(e.desc || '').replace(/^詳細:\s*https?:\/\/\S+\s*/, '').trim();
-    m.innerHTML = '<div class="bx" role="dialog" aria-modal="true">' +
+    const img = imageOf(e);
+    let desc = String(e.desc || '').replace(/^詳細:\s*https?:\/\/\S+\s*/, '');
+    // 「画像: URL」の行は、画像として出すので説明からは外します（区のロゴだけの行も外します）
+    desc = desc.split('\n').filter(l => { const mm = /^\s*画像\s*[:：]\s*(https?:\/\/\S+)\s*$/.exec(l); return !(mm && (mm[1] === img || isPlaceholderImg(mm[1]))); }).join('\n').trim();
+    // 【ver1.6.3】画像のあるイベントは、いちばん上に横幅いっぱいで表示（上の部分は説明と一緒にスクロール、下のボタンは固定）
+    m.innerHTML = '<div class="bx" role="dialog" aria-modal="true"><div class="sc">' +
+      (img ? '<img class="im" alt="" src="' + esc(img) + '" referrerpolicy="no-referrer" loading="eager">' : '') +
       '<div class="tl">📅 ' + esc(e.summary) + '</div>' +
       '<div class="row">🕘 ' + esc(fmtRange(e)) + '</div>' +
       (e.location ? '<div class="row">📍 ' + esc(e.location) + '</div>' : '') +
-      (desc ? '<div class="ds">' + linkify(desc) + '</div>' : '') +
+      (desc ? '<div class="ds">' + linkify(desc) + '</div>' : '') + '</div><div class="ft">' +
       (e.url ? '<a class="lk" href="' + esc(e.url) + '" target="_blank" rel="noopener">🔗 くわしく見る（江戸川区のページ）</a>' : '') +
-      '<div class="bt"><button type="button" class="reg">📅 予定登録</button><button type="button" class="cl">閉じる</button></div></div>';
+      '<div class="bt"><button type="button" class="reg">📅 予定登録</button><button type="button" class="cl">閉じる</button></div></div></div>';
+    const im = m.querySelector('.im'); if(im) im.onerror = () => im.remove();
+    m.querySelector('.sc').scrollTop = 0;
     m.classList.add('show');
     m.querySelector('.cl').onclick = () => m.classList.remove('show');
     m.querySelector('.reg').onclick = () => registerEvent(e);
@@ -1384,11 +1400,12 @@ body[data-edo-theme="white"] #edo-cal-panel .wn span,body[data-edo-theme="yellow
 #edo-ev-modal .bx{pointer-events:auto}
 body:not(.edo-visited-only) #edo-ev-modal{padding-bottom:16px;background:rgba(2,6,23,.45);pointer-events:auto}
 #edo-ev-modal.show{display:flex}
-#edo-ev-modal .bx{width:min(440px,100%);max-height:calc(100dvh - 150px);overflow:hidden;display:flex;flex-direction:column;background:var(--t-surf,#0f172a);color:var(--t-text,#f8fafc);border:2px solid #f59e0b;border-radius:20px;padding:16px 14px 12px;box-shadow:0 18px 48px rgba(0,0,0,.5)}
+#edo-ev-modal .bx{width:min(440px,100%);max-height:calc(100dvh - 150px);overflow:hidden;display:flex;flex-direction:column;background:var(--t-surf,#0f172a);color:var(--t-text,#f8fafc);border:2px solid #f59e0b;border-radius:20px;padding:0;box-shadow:0 18px 48px rgba(0,0,0,.5)}
 #edo-ev-modal .tl{font-size:16px;font-weight:900;line-height:1.45;margin-bottom:8px}
 #edo-ev-modal .row{font-size:13px;font-weight:700;line-height:1.55;margin:3px 0}
-#edo-ev-modal .bx>*{flex:0 0 auto}
-#edo-ev-modal .bx>.ds{flex:1 1 auto;min-height:60px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#edo-ev-modal .bx>.sc{flex:1 1 auto;min-height:80px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:16px 14px 6px}
+#edo-ev-modal .bx>.ft{flex:0 0 auto;padding:0 14px 12px}
+#edo-ev-modal .im{display:block;width:calc(100% + 28px);max-width:none;height:auto;margin:-16px -14px 12px;background:rgba(148,163,184,.15)}
 #edo-ev-modal .ds{font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-all;margin-top:8px;padding:8px 10px;border-radius:12px;background:rgba(148,163,184,.12)}
 #edo-ev-modal .ds a,#edo-ev-modal .lk{color:#38bdf8;text-decoration:underline}
 #edo-ev-modal .lk{display:block;font-size:13px;font-weight:800;margin-top:10px}
