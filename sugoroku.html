@@ -1068,7 +1068,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   async function loadWeather(){
     if(WX && Date.now() - WX_AT < 30 * 60000) return WX;
     const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longitude=' + LON +
-      '&daily=weather_code,temperature_2m_max,temperature_2m_min&hourly=weather_code&timezone=Asia%2FTokyo&forecast_days=3';
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min&hourly=weather_code&timezone=Asia%2FTokyo&forecast_days=15';
     const r = await fetch(u, { cache:'no-store' }); if(!r.ok) throw new Error('weather ' + r.status);
     const j = await r.json(); const days = {};
     (j.daily && j.daily.time || []).forEach((t, i) => {
@@ -1146,19 +1146,26 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     else h += evs.map(e => '<button type="button" class="ev" data-uid="' + esc(e.uid || e.summary) + '"><span class="tm">' + esc(timeLabel(e)) + '</span><span class="nm">' + esc(e.summary) + '</span></button>').join('');
     return h;
   }
-  let CAL = null;
+  // 【ver1.6.3】今日から14日間：1枠に2日ずつ、7枠
+  const CAL_PANELS = 7;
+  let CALS = [], CAL = null;
   async function renderCal(){
-    if(!CAL) return;
-    const today = keyOfMs(Date.now()), tomorrow = addDays(today, 1);
+    if(!CALS.length) return;
+    const today = keyOfMs(Date.now());
     const draw = (wx, warns) => {
-      const cols = [today, tomorrow].map((k, i) => {
-        const evs = EV ? eventsOn(EV, k) : null;
-        return '<div class="col" data-k="' + k + '"><div class="hd">' + dayHead(k, wx) + '</div><div class="ls">' + dayList(k, evs, i === 0 ? warns : null) + '</div></div>';
+      CALS.forEach((P, p) => {
+        const cols = [0, 1].map(i => {
+          const n = p * 2 + i, k = addDays(today, n);
+          const evs = EV ? eventsOn(EV, k) : null;
+          return '<div class="col" data-k="' + k + '"><div class="hd">' + dayHead(k, wx) + '</div><div class="ls">' + dayList(k, evs, n === 0 ? warns : null) + '</div></div>';
+        });
+        // スクロール位置を保ちます（日付が変わったときは上へ）
+        const same = P.getAttribute('data-k0') === String(addDays(today, p * 2));
+        const keep = same ? [].map.call(P.querySelectorAll('.ls'), el => el.scrollTop) : [];
+        P.innerHTML = '<div class="cols">' + cols[0] + '<div class="sep"></div>' + cols[1] + '</div>';
+        P.setAttribute('data-k0', String(addDays(today, p * 2)));
+        [].forEach.call(P.querySelectorAll('.ls'), (el, i) => { if(keep[i]) el.scrollTop = keep[i]; });
       });
-      // スクロール位置を保ちます
-      const keep = [].map.call(CAL.querySelectorAll('.ls'), el => el.scrollTop);
-      CAL.innerHTML = '<div class="cols">' + cols[0] + '<div class="sep"></div>' + cols[1] + '</div>';
-      [].forEach.call(CAL.querySelectorAll('.ls'), (el, i) => { if(keep[i]) el.scrollTop = keep[i]; });
     };
     draw(WX, WN);
     const jobs = [
@@ -1173,35 +1180,42 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   // ---------- カルーセル ----------
   let WRAP = null, TRACK = null, PANEL = null, IDX = 0, PAUSE_UNTIL = 0, DRAG = null;
   function syncLook(){
-    if(!PANEL || !CAL) return;
-    const cs = getComputedStyle(PANEL);
-    ['backgroundColor', 'backgroundImage', 'borderTopWidth', 'borderTopStyle', 'borderTopColor', 'borderRadius', 'color', 'boxShadow'].forEach(p => { try{ CAL.style[p] = cs[p]; }catch(e){} });
-    CAL.style.borderStyle = cs.borderTopStyle; CAL.style.borderWidth = cs.borderTopWidth; CAL.style.borderColor = cs.borderTopColor;
-    const h = PANEL.offsetHeight; if(h > 60) CAL.style.height = h + 'px';
+    if(!PANEL || !CALS.length) return;
+    const cs = getComputedStyle(PANEL), h = PANEL.offsetHeight;
+    CALS.forEach(C => {
+      ['backgroundColor', 'backgroundImage', 'borderRadius', 'color', 'boxShadow'].forEach(p => { try{ C.style[p] = cs[p]; }catch(e){} });
+      C.style.borderStyle = cs.borderTopStyle; C.style.borderWidth = cs.borderTopWidth; C.style.borderColor = cs.borderTopColor;
+      if(h > 60) C.style.height = h + 'px';
+    });
   }
   function go(i, instant){
-    IDX = (i + 2) % 2;
+    const N = CALS.length + 1;
+    IDX = ((i % N) + N) % N;
     if(!TRACK) return;
     TRACK.style.transition = instant ? 'none' : '';
     TRACK.style.transform = 'translateX(' + (-IDX * 100) + '%)';
     [].forEach.call(WRAP.querySelectorAll('.edo-car-dots i'), (d, n) => d.classList.toggle('on', n === IDX));
-    if(IDX === 1){ syncLook(); renderCal(); }
+    if(IDX >= 1){ syncLook(); renderCal(); }
   }
   function visible(){ const ls = document.getElementById('lobby-screen'); return !!(ls && !ls.classList.contains('hidden') && WRAP && WRAP.offsetParent !== null && !document.hidden); }
   function build(){
     PANEL = document.getElementById('edogawa-account-panel');
     if(!PANEL || !PANEL.parentElement || WRAP) return !!WRAP;
     WRAP = document.createElement('div'); WRAP.id = 'edo-lobby-carousel';
-    WRAP.innerHTML = '<div class="edo-car-vp"><div class="edo-car-track"></div></div><div class="edo-car-dots" aria-hidden="true"><i class="on"></i><i></i></div>';
+    WRAP.innerHTML = '<div class="edo-car-vp"><div class="edo-car-track"></div></div><div class="edo-car-dots" aria-hidden="true"><i class="on"></i>' + '<i></i>'.repeat(CAL_PANELS) + '</div>';
     PANEL.parentElement.insertBefore(WRAP, PANEL);
     TRACK = WRAP.querySelector('.edo-car-track');
     TRACK.appendChild(PANEL);
-    CAL = document.createElement('div'); CAL.id = 'edo-cal-panel'; CAL.setAttribute('aria-label', '本日と明日のイベント・天気');
-    TRACK.appendChild(CAL);
+    for(let p = 0; p < CAL_PANELS; p++){
+      const C = document.createElement('div'); C.className = 'edo-cal-panel'; if(p === 0) C.id = 'edo-cal-panel';
+      C.setAttribute('aria-label', p === 0 ? '本日と明日のイベント・天気' : ((p * 2) + '日後と' + (p * 2 + 1) + '日後のイベント・天気'));
+      TRACK.appendChild(C); CALS.push(C);
+    }
+    CAL = CALS[0];
     syncLook();
     try{ new ResizeObserver(syncLook).observe(PANEL); }catch(e){}
     // タップ：イベント
-    CAL.addEventListener('click', ev => {
+    TRACK.addEventListener('click', ev => {
       if(DRAG && DRAG.moved) return;
       const b = ev.target.closest && ev.target.closest('.ev'); if(!b) return;
       const e = (EV || []).find(x => (x.uid || x.summary) === b.getAttribute('data-uid')); if(e) openEvent(e);
@@ -1367,31 +1381,31 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
 #edo-lobby-carousel .edo-car-vp{overflow:hidden;border-radius:22px;touch-action:pan-y}
 #edo-lobby-carousel .edo-car-track{display:flex;align-items:flex-start;transition:transform .6s cubic-bezier(.4,.1,.2,1);will-change:transform}
 #edo-lobby-carousel .edo-car-track>#edogawa-account-panel{flex:0 0 100%;margin:0 !important;box-shadow:none !important}
-#edo-cal-panel{flex:0 0 100%;box-sizing:border-box;padding:8px 8px 6px;border-radius:22px;border:2px solid rgba(226,232,240,.84);background:linear-gradient(180deg,rgba(7,10,18,.95),rgba(15,23,42,.92));color:#fff;overflow:hidden;min-height:180px;box-shadow:none !important}
-#edo-cal-panel .cols{display:flex;height:100%;gap:0}
-#edo-cal-panel .col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;height:100%}
-#edo-cal-panel .sep{flex:0 0 1px;margin:2px 6px;background:currentColor;opacity:.22}
-#edo-cal-panel .hd{flex:0 0 auto;padding:0 2px 4px;border-bottom:1px solid rgba(148,163,184,.35)}
-#edo-cal-panel .h1{display:flex;align-items:flex-end;gap:2px;white-space:nowrap;min-height:38px}
-#edo-cal-panel .dt{font-size:19px;font-weight:900;letter-spacing:.01em;font-variant-numeric:tabular-nums;line-height:1.1}
-#edo-cal-panel .dt small{font-size:9.5px;font-weight:900;margin:0 1px}
-#edo-cal-panel .wdb{display:flex;flex-direction:column;align-items:center;line-height:1.1}
-#edo-cal-panel .wd{font-size:12px;font-weight:900;line-height:1.25}
-#edo-cal-panel .rk{font-size:9.5px;font-weight:900;opacity:.85;line-height:1.1}
-#edo-cal-panel .r{color:#ef4444}#edo-cal-panel .b{color:#3b82f6}
-#edo-cal-panel .wx{margin-left:auto;display:flex;flex-direction:column;align-items:center;line-height:1.1}
-#edo-cal-panel .wx .ic{font-size:15px;line-height:1.2}
-#edo-cal-panel .wx .tp{font-size:10.5px;font-weight:900;letter-spacing:-.02em}
-#edo-cal-panel .ls{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:3px 0 2px;scrollbar-width:thin}
-#edo-cal-panel .ev{display:grid;grid-template-columns:34px 1fr;gap:4px;width:100%;text-align:left;background:none;border:0;color:inherit;padding:3px 1px;border-radius:8px;cursor:pointer;font:inherit}
-#edo-cal-panel .ev:active{background:rgba(148,163,184,.18)}
-#edo-cal-panel .ev .tm{font-size:11px;font-weight:900;text-align:right;font-variant-numeric:tabular-nums;line-height:1.35;opacity:.9}
-#edo-cal-panel .ev .nm{font-size:11.5px;font-weight:800;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all}
-#edo-cal-panel .hol{color:#ef4444;font-size:12px;font-weight:900;padding:2px 2px 1px}
-#edo-cal-panel .wn{display:flex;flex-wrap:wrap;gap:3px;padding:2px 1px}
-#edo-cal-panel .wn span{font-size:11px;font-weight:900;color:#fbbf24;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);border-radius:8px;padding:0 5px}
-body[data-edo-theme="white"] #edo-cal-panel .wn span,body[data-edo-theme="yellow"] #edo-cal-panel .wn span{color:#b45309;border-color:rgba(180,83,9,.5)}
-#edo-cal-panel .msg{font-size:11.5px;opacity:.7;padding:8px 2px;text-align:center}
+.edo-cal-panel{flex:0 0 100%;box-sizing:border-box;padding:8px 8px 6px;border-radius:22px;border:2px solid rgba(226,232,240,.84);background:linear-gradient(180deg,rgba(7,10,18,.95),rgba(15,23,42,.92));color:#fff;overflow:hidden;min-height:180px;box-shadow:none !important}
+.edo-cal-panel .cols{display:flex;height:100%;gap:0}
+.edo-cal-panel .col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;height:100%}
+.edo-cal-panel .sep{flex:0 0 1px;margin:2px 6px;background:currentColor;opacity:.22}
+.edo-cal-panel .hd{flex:0 0 auto;padding:0 2px 4px;border-bottom:1px solid rgba(148,163,184,.35)}
+.edo-cal-panel .h1{display:flex;align-items:flex-end;gap:2px;white-space:nowrap;min-height:38px}
+.edo-cal-panel .dt{font-size:19px;font-weight:900;letter-spacing:.01em;font-variant-numeric:tabular-nums;line-height:1.1}
+.edo-cal-panel .dt small{font-size:9.5px;font-weight:900;margin:0 1px}
+.edo-cal-panel .wdb{display:flex;flex-direction:column;align-items:center;line-height:1.1}
+.edo-cal-panel .wd{font-size:12px;font-weight:900;line-height:1.25}
+.edo-cal-panel .rk{font-size:9.5px;font-weight:900;opacity:.85;line-height:1.1}
+.edo-cal-panel .r{color:#ef4444}.edo-cal-panel .b{color:#3b82f6}
+.edo-cal-panel .wx{margin-left:auto;display:flex;flex-direction:column;align-items:center;line-height:1.1}
+.edo-cal-panel .wx .ic{font-size:15px;line-height:1.2}
+.edo-cal-panel .wx .tp{font-size:10.5px;font-weight:900;letter-spacing:-.02em}
+.edo-cal-panel .ls{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:3px 0 2px;scrollbar-width:thin}
+.edo-cal-panel .ev{display:grid;grid-template-columns:34px 1fr;gap:4px;width:100%;text-align:left;background:none;border:0;color:inherit;padding:3px 1px;border-radius:8px;cursor:pointer;font:inherit}
+.edo-cal-panel .ev:active{background:rgba(148,163,184,.18)}
+.edo-cal-panel .ev .tm{font-size:11px;font-weight:900;text-align:right;font-variant-numeric:tabular-nums;line-height:1.35;opacity:.9}
+.edo-cal-panel .ev .nm{font-size:11.5px;font-weight:800;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all}
+.edo-cal-panel .hol{color:#ef4444;font-size:12px;font-weight:900;padding:2px 2px 1px}
+.edo-cal-panel .wn{display:flex;flex-wrap:wrap;gap:3px;padding:2px 1px}
+.edo-cal-panel .wn span{font-size:11px;font-weight:900;color:#fbbf24;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);border-radius:8px;padding:0 5px}
+body[data-edo-theme="white"] .edo-cal-panel .wn span,body[data-edo-theme="yellow"] .edo-cal-panel .wn span{color:#b45309;border-color:rgba(180,83,9,.5)}
+.edo-cal-panel .msg{font-size:11.5px;opacity:.7;padding:8px 2px;text-align:center}
 #edo-lobby-carousel .edo-car-dots{display:flex;justify-content:center;gap:6px;margin-top:6px}
 #edo-lobby-carousel .edo-car-dots i{width:7px;height:7px;border-radius:50%;background:rgba(148,163,184,.45);cursor:pointer}
 #edo-lobby-carousel .edo-car-dots i.on{background:#fbbf24}
