@@ -1613,11 +1613,23 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   }
   function gTime(ms){ return new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
   function calText(e){ return String(e.summary || '').replace(/\s*\[[^\]]*\]\s*$/, ''); }
-  function calDetails(e){ return (String(e.desc || '').replace(/^詳細:\s*https?:\/\/\S+\s*/, '').trim().slice(0, 1200) + (e.url ? '\n\n' + e.url : '')).trim(); }
-  function googleCalUrl(e){
+  function calDetails(e){
+    const seen = {}; const out = [];
+    String(e.desc || '').replace(/^詳細:\s*https?:\/\/\S+\s*/, '').split(/\n/).forEach(l => {
+      const t = l.trim();
+      if(/^https?:\/\/\S+\.(png|jpe?g|gif|webp|svg)(\?\S*)?$/i.test(t)) return;                 // 画像のURLだけの行は入れません
+      if(/^(情報元|参照元|画像)\s*[:：]/.test(t)) return;
+      if(/^https?:\/\//.test(t)){ if(seen[t]) return; seen[t] = 1; }
+      out.push(l);
+    });
+    let d = out.join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1200);
+    if(e.url && !seen[e.url]) d += '\n\n' + e.url;
+    return d.trim();
+  }
+  function googleCalUrl(e, mobile){
     const o = occurrence(e);
     const dates = o.allDay ? (o.startK + '/' + o.endK) : (gTime(o.st) + '/' + gTime(o.en));
-    return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(calText(e)) + '&dates=' + dates +
+    return (mobile ? 'https://calendar.google.com/calendar/r/eventedit?text=' : 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=') + encodeURIComponent(calText(e)) + '&dates=' + dates +
       '&details=' + encodeURIComponent(calDetails(e)) + '&location=' + encodeURIComponent(e.location || '') + '&ctz=Asia%2FTokyo';
   }
   function androidIntent(e){
@@ -1636,7 +1648,9 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const android = /Android/i.test(ua);
     try{
-      if(android){ openUrl(androidIntent(e)); toast('📅 カレンダーの予定追加画面を開きました。「保存」を押すと登録できます'); return; }
+      // Android：Chrome からは標準カレンダーの「予定を追加」画面を直接は呼び出せない（ブラウザから開けるアプリ画面に限られる）ため、
+      //   Googleカレンダーの予定作成リンク（アプリが入っていればアプリで、なければスマホ向けの画面で開きます）を使います
+      if(android){ openUrl(googleCalUrl(e, true), true); toast('📅 Googleカレンダーの予定追加画面を開きました。「保存」を押すと登録できます'); return; }
       if(ios){ openUrl('data:text/calendar;charset=utf-8,' + encodeURIComponent(icsOf(e))); toast('📅「カレンダーに追加」を押すと登録できます'); return; }
       openUrl(googleCalUrl(e), true); toast('📅 Googleカレンダーの予定追加画面を開きました。「保存」を押すと登録できます');
     }catch(err){ console.warn('[v213]', err); }
