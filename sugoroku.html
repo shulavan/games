@@ -1771,11 +1771,32 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     const ls = el.querySelector('.ls'); if(ls && keep) ls.scrollTop = keep;
   }
   // 日ごとに件数がちがっても枠の大きさが変わらないよう、開いたときの高さ（最低240px）で固定します
+  let MEASURING = false;
+  function itemListSize(){
+    const max = window.innerHeight * 0.56;
+    const ib = document.getElementById('edo-item-btn');
+    if(!ib || ib.getBoundingClientRect().width < 10) return { h:max, w:0 };
+    let il = document.getElementById('edo-item-list');
+    const wasOpen = !!(il && il.classList.contains('show'));
+    MEASURING = true;
+    try{
+      if(!il){ ib.click(); il = document.getElementById('edo-item-list'); }           // まだ作られていなければ一度だけ作ります（すぐ閉じます）
+      if(!il) return { h:max, w:0 };
+      const vis = il.style.visibility; il.style.visibility = 'hidden';
+      if(!il.classList.contains('show')){ ib.click(); }                                // 中身を最新にして開く
+      const r = il.getBoundingClientRect();
+      if(!wasOpen) il.classList.remove('show');
+      il.style.visibility = vis;
+      return { h:Math.min(max, r.height || max), w:r.width || 0 };
+    }catch(e){ return { h:max, w:0 }; }
+    finally{ MEASURING = false; }
+  }
   function lockTodayHeight(){
     const el = document.getElementById('edo-today-ev'); if(!el) return;
-    el.style.height = '';
-    const h = Math.min(window.innerHeight * 0.56, Math.max(240, el.getBoundingClientRect().height));
-    el.style.setProperty('height', Math.round(h) + 'px', 'important');
+    // 【ver1.6.3】「🎒アイテム」の一覧と同じ高さ・幅にそろえます（アイテムがないときは、一覧の最大の高さ＝画面の56%）
+    const h = itemListSize();
+    el.style.setProperty('height', Math.round(h.h) + 'px', 'important');
+    if(h.w) el.style.width = Math.round(h.w) + 'px';
   }
   function slideToday(n, dir){
     const el = document.getElementById('edo-today-ev'); if(!el) return;
@@ -1802,7 +1823,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   }
   function closeToday(){ document.getElementById('edo-today-ev')?.classList.remove('show'); }
   document.addEventListener('click', ev => {
-    const el = document.getElementById('edo-today-ev'); if(!el || !el.classList.contains('show')) return;
+    const el = document.getElementById('edo-today-ev'); if(!el || !el.classList.contains('show') || MEASURING) return;
     if(ev.target.closest && (ev.target.closest('#edo-today-ev') || ev.target.closest('#edo-today-btn') || ev.target.closest('#edo-ev-modal'))) return;
     closeToday();
   }, true);
@@ -1839,7 +1860,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
       const roll = document.getElementById('roll-dice-btn');
       const lobby = document.getElementById('lobby-screen');
       const vis = id => { const e = document.getElementById(id); return !!(e && !e.classList.contains('hidden') && e.offsetParent !== null); };
-      const covered = vis('event-modal') || vis('goal-modal') || !!document.querySelector('.ft-box') && !!document.querySelector('.ft-box').offsetParent || (document.getElementById('edo-ev-modal') || {}).classList?.contains('show') || (document.getElementById('edo-today-ev') || {}).classList?.contains('show');
+      const covered = vis('event-modal') || vis('goal-modal') || !!document.querySelector('.ft-box') && !!document.querySelector('.ft-box').offsetParent || (document.getElementById('edo-ev-modal') || {}).classList?.contains('show') || (document.getElementById('edo-today-ev') || {}).classList?.contains('show') || (document.getElementById('edo-item-list') || {}).classList?.contains('show');
       const dc = document.getElementById('dice-cube');
       const can = !!(roll && !roll.disabled && lobby && lobby.classList.contains('hidden') && !document.body.classList.contains('edo-visited-only') &&
         dc && dc.getBoundingClientRect().width > 10 && !app.isRolling && (typeof app.canActNow !== 'function' || app.canActNow()) && !covered);
