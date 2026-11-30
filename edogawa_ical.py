@@ -1277,7 +1277,34 @@ def registered_venues_in_text(text: str) -> list[dict[str, Any]]:
             name = norm(reg.get("name", alias))
             if name:
                 found.setdefault(name, reg)
-    return list(found.values())
+    return _collapse_same_facility(list(found.values()))
+
+
+def _collapse_same_facility(regs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """同じ施設が別名で台帳に重複登録されている場合（手動台帳 + オープンデータ施設一覧など）を1件にまとめる。
+
+    住所が同一、名称が包含関係、または座標がほぼ同一（約100m以内）なら同一施設。
+    これをしないと、1会場のイベントが「複数会場」と誤判定されて地図ピン・住所が消える。
+    """
+    kept: list[dict[str, Any]] = []
+    for reg in regs:
+        name = norm(reg.get("name", ""))
+        addr = _compact_address(reg.get("address", ""))
+        lat, lon = reg.get("latitude"), reg.get("longitude")
+        duplicate = False
+        for other in kept:
+            oname = norm(other.get("name", ""))
+            oaddr = _compact_address(other.get("address", ""))
+            olat, olon = other.get("latitude"), other.get("longitude")
+            same_addr = bool(addr and oaddr and addr == oaddr)
+            same_name = bool(name and oname and (name in oname or oname in name))
+            near = None not in (lat, lon, olat, olon) and abs(lat - olat) < 0.001 and abs(lon - olon) < 0.001
+            if same_addr or same_name or near:
+                duplicate = True
+                break
+        if not duplicate:
+            kept.append(reg)
+    return kept
 
 
 def detect_multi_venue_event(title: str, venue: str, address: str, description: str) -> tuple[bool, list[dict[str, Any]]]:
