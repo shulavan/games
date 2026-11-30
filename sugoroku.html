@@ -1497,6 +1497,27 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   const NEAR_M = 80;
   function distM(a, b){ const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.sqrt(x * x + y * y) * 6371000; }
   let GROUPS = [];
+  // 【ver1.6.3】イベントは「その会場の施設」1つだけにつなぎます（近くのコンビニなど関係ない施設にはつなげません）
+  //   ① 施設名がイベントの会場名・場所に入っている（または会場名が施設名に入っている）200m以内の施設 → いちばん近いもの
+  //   ② ①がなければ、ほぼ同じ場所（25m以内）の施設だけ
+  let ASSIGN = new Map();
+  const norm = s => String(s || '').replace(/[（(][^）)]*[）)]/g, '').replace(/[\s　・･\-－‐]/g, '').toLowerCase();
+  function facName(m){ try{ const t = m.getTooltip && m.getTooltip(); const c = t && t.getContent(); return typeof c === 'string' ? c.replace(/<[^>]*>/g, '') : ((c && c.textContent) || ''); }catch(e){ return ''; } }
+  function facKey(name, ll){ return norm(name) + '@' + (+ll.lat).toFixed(5) + ',' + (+ll.lng).toFixed(5); }
+  function nameMatch(fname, g){
+    const f = norm(fname); if(f.length < 2) return false;
+    return g.evs.some(e => { const loc = norm(e.location) + '|' + norm(venueName(e)); const v = norm(venueName(e)); return loc.indexOf(f) >= 0 || (v.length >= 3 && f.indexOf(v) >= 0); });
+  }
+  function assignFacilities(markers){
+    const byM = new Map();
+    GROUPS.forEach(g => {
+      let best = null, bd = Infinity;
+      markers.forEach(m => { const d = distM(g.ll, m.getLatLng()); if(d <= 200 && d < bd && nameMatch(facName(m), g)){ bd = d; best = m; } });
+      if(!best) markers.forEach(m => { const d = distM(g.ll, m.getLatLng()); if(d <= 25 && d < bd){ bd = d; best = m; } });
+      if(best){ if(!byM.has(best)) byM.set(best, []); byM.get(best).push(g); }
+    });
+    return byM;
+  }
   function eventsNear(ll){ let best = null, bd = Infinity; GROUPS.forEach(g => { const d = distM(ll, g.ll); if(d < bd){ bd = d; best = g; } }); return bd <= NEAR_M ? best : null; }
   function facilityMarkers(){
     const out = [];
@@ -1548,8 +1569,14 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
         EV_LAYER.addTo(app.map);
       }
       // 施設と同じ場所：施設のアイコンを📅にして、別の📅は出しません
-      const fac = facilityMarkers(), used = new Set();
-      fac.forEach(m => { const g = eventsNear(m.getLatLng()); paintFacility(m, g); if(g) used.add(g); });
+      const fac = facilityMarkers(), used = new Set(), byM = assignFacilities(fac);
+      ASSIGN = new Map();
+      fac.forEach(m => {
+        const gs = byM.get(m) || [];
+        const evs = gs.length ? [].concat(...gs.map(g => g.evs)).sort((a, b) => (keyOfFirst(a) - keyOfFirst(b)) || (timeSort(a) - timeSort(b))) : null;
+        paintFacility(m, evs ? { evs } : null);
+        if(evs){ gs.forEach(g => used.add(g)); ASSIGN.set(facKey(facName(m), m.getLatLng()), evs); }
+      });
       GROUPS.forEach(g => {
         const hide = used.has(g);
         if(hide && EV_LAYER.hasLayer(g.mk)) EV_LAYER.removeLayer(g.mk);
@@ -1564,7 +1591,9 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   const osf = app.showFacilityDetail && app.showFacilityDetail.bind(app);
   if(osf){
     app.showFacilityDetail = function(loc, ...rest){
-      const g = (loc && Number.isFinite(+loc.lat)) ? eventsNear({ lat:+loc.lat, lng:+loc.lng }) : null;
+      let evs0 = (loc && Number.isFinite(+loc.lat)) ? ASSIGN.get(facKey(loc.name, { lat:+loc.lat, lng:+loc.lng })) : null;
+      if(!evs0 && loc && loc.name){ const pre = norm(loc.name) + '@'; for(const [k, v] of ASSIGN){ if(k.indexOf(pre) === 0){ evs0 = v; break; } } }
+      const g = evs0 && evs0.length ? { evs:evs0 } : null;
       if(g && g.evs.length === 1){ showDetail(g.evs[0]); return; }
       const r = osf(loc, ...rest);
       try{
