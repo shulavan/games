@@ -262,6 +262,87 @@ class LocationCleaningUnit(unittest.TestCase):
         self.assertEqual(app.clean_location_text("タワーホール船堀5階 小ホール"), "タワーホール船堀5階 小ホール")
 
 
+def day_event(title, d, st, et, desc="", end=None):
+    e = app.make_event(title, (d, end or d), *TOWER, "https://www.city.edogawa.tokyo.jp/event/x.html", "区公式",
+                       start_time=st, end_time=et, description=desc)
+    assert e is not None
+    return e
+
+
+class MultiDayTimedUnit(unittest.TestCase):
+    """連日・複数回イベントの日別の時刻、休館日、最終日の早じまい、長期展示の扱い。"""
+
+    def test_session_lines_keep_their_own_time_per_day(self):
+        html = """<html><body><main><h1>外国人支援実践講座</h1>
+        <h2>開催日時</h2>
+        <p>2026年12月1日(火曜日)17時30分から19時30分</p>
+        <p>2026年12月5日(土曜日)14時00分から16時00分</p>
+        <p>2026年12月10日(木曜日)17時30分から19時30分</p>
+        <h2>場所</h2><p>タワーホール船堀3階 産業振興センター</p></main></body></html>"""
+        detail = app.extract_detail(html, "https://www.city.edogawa.tokyo.jp/event/x.html")
+        times = {s["span"][0]: (s["start_time"], s["end_time"]) for s in detail["sessions"]}
+        self.assertEqual(times[date(2026, 12, 1)], ("17:30", "19:30"))
+        self.assertEqual(times[date(2026, 12, 5)], ("14:00", "16:00"))     # 公開中のicsでは17:30になっていた
+        self.assertEqual(times[date(2026, 12, 10)], ("17:30", "19:30"))
+
+    def test_each_day_time_note_fills_dateonly_session_lines(self):
+        html = """<html><body><main><h1>初めてのパソコン教室</h1>
+        <p>各日13時30分~16時30分に開催</p>
+        <h2>開催日時</h2><p>2026年12月4日(金曜日)</p><p>2026年12月7日(月曜日)</p>
+        <h2>場所</h2><p>中央くすのきカルチャーセンター</p></main></body></html>"""
+        detail = app.extract_detail(html, "https://www.city.edogawa.tokyo.jp/event/pc.html")
+        self.assertTrue(detail["sessions"])
+        self.assertTrue(all((s["start_time"], s["end_time"]) == ("13:30", "16:30") for s in detail["sessions"]))
+
+    def test_three_night_rakugo_with_different_times_stays_one_record_per_day(self):
+        days = [(date(2026, 12, 9), "13:00", "15:00"), (date(2026, 12, 10), "10:00", "12:00"), (date(2026, 12, 11), "16:00", "18:00")]
+        evs = [day_event("三夜連続落語会", d, a, b) for d, a, b in days]
+        out = app.split_multiday_timed(evs)
+        self.assertEqual([(e.start_date, e.start_time, e.end_time) for e in out],
+                         [("2026-12-09", "13:00", "15:00"), ("2026-12-10", "10:00", "12:00"), ("2026-12-11", "16:00", "18:00")])
+        self.assertEqual(len(set(app.assign_uids(app.merge_events(out)))), 3)
+
+    def test_continuous_exhibition_is_split_per_day_with_last_day_early_close(self):
+        e = day_event("書展", date(2026, 12, 11), "10:00", "17:00", "【日時】12月11日~13日10時~17時 ※13日は16時まで", end=date(2026, 12, 13))
+        out = app.split_multiday_timed([e])
+        self.assertEqual([(x.start_date, x.end_time) for x in out],
+                         [("2026-12-11", "17:00"), ("2026-12-12", "17:00"), ("2026-12-13", "16:00")])
+
+    def test_closed_weekday_is_skipped_and_holiday_exception_is_honored(self):
+        # 2026-12-07 は月曜。祝日扱いは無いので休館。
+        e = day_event("企画展", date(2026, 12, 5), "09:30", "17:00", "休館日:月曜日", end=date(2026, 12, 9))
+        self.assertEqual([x.start_date for x in app.split_multiday_timed([e])],
+                         ["2026-12-05", "2026-12-06", "2026-12-08", "2026-12-09"])
+        # 2026-11-23(月)は祝日。「祝日の場合は開館」なら開館する。
+        e2 = day_event("企画展", date(2026, 11, 28), "09:30", "17:00", "月曜休館（祝日の場合は開館）", end=date(2026, 11, 30))
+        with patch.object(app, "TODAY", date(2026, 11, 20)):
+            self.assertEqual(len(app.split_multiday_timed([e2])), 2)        # 11/28(土),11/29(日)。11/30(月)は休館
+            e3 = day_event("企画展", date(2026, 11, 22), "09:30", "17:00", "月曜休館（祝日の場合は開館）", end=date(2026, 11, 24))
+            self.assertIn("2026-11-23", [x.start_date for x in app.split_multiday_timed([e3])])
+
+    def test_closure_date_range_is_skipped(self):
+        e = day_event("春の七草展", date(2026, 12, 27), "09:00", "17:00", "【休館日】12月29日(火曜日)~1月3日(日曜日)", end=date(2026, 12, 31))
+        with patch.object(app, "TODAY", date(2026, 12, 20)):
+            self.assertEqual([x.start_date for x in app.split_multiday_timed([e])], ["2026-12-27", "2026-12-28"])
+
+    def test_long_period_becomes_all_day_record_with_hours_in_description(self):
+        e = day_event("企画展", date(2026, 12, 12), "09:30", "17:00", "休館日:月曜日", end=date(2027, 3, 14))
+        out = app.split_multiday_timed([e])
+        self.assertEqual(len(out), 1)
+        self.assertIsNone(out[0].start_time)
+        self.assertTrue(out[0].description.startswith("【開催時間】09:30〜17:00"))
+        self.assertIn("毎週月曜日", out[0].description)
+        self.assertIn("DTSTART;VALUE=DATE:20261212", app.build_ics(out))
+
+    def test_single_day_early_close_note_is_applied(self):
+        e = day_event("書展", date(2026, 12, 13), "10:00", "17:00", "※13日日は16時まで")
+        self.assertEqual(app.split_multiday_timed([e])[0].end_time, "16:00")
+
+    def test_past_days_are_dropped_from_expansion(self):
+        e = day_event("企画展", date(2026, 11, 24), "10:00", "17:00", "", end=date(2026, 11, 28))
+        self.assertEqual([x.start_date for x in app.split_multiday_timed([e])], ["2026-11-26", "2026-11-27", "2026-11-28"])
+
+
 # ---------------------------------------------------------------- 結合: Gemini球場
 class StadiumIntegration(unittest.TestCase):
     def test_without_api_key_is_not_configured(self):
