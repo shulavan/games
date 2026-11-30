@@ -47,16 +47,15 @@ from bs4 import BeautifulSoup
 ROOT = Path(__file__).resolve().parent
 JST = ZoneInfo("Asia/Tokyo")
 UTC = timezone.utc
-TODAY = datetime.now(JST).date()
-APP_VERSION = "3.2.20"
+# テスト・再現実行用に EDOGAWA_TODAY=YYYY-MM-DD で「今日」を固定できる（未設定なら実日付）。
+TODAY = (date.fromisoformat(os.environ["EDOGAWA_TODAY"]) if os.environ.get("EDOGAWA_TODAY")
+         else datetime.now(JST).date())
+APP_VERSION = "3.2.21"
 
 OUTPUT_ICS = ROOT / "edogawa_events.ics"
 OUTPUT_JSON = ROOT / "edogawa_events.json"
 OUTPUT_STATUS = ROOT / "source_status.json"
 OUTPUT_FAILED_STATUS = ROOT / "source_status_failed.json"
-OUTPUT_PREVIEW_ICS = ROOT / "edogawa_events_preview.ics"
-OUTPUT_PREVIEW_JSON = ROOT / "edogawa_events_preview.json"
-OUTPUT_PREVIEW_STATUS = ROOT / "source_status_preview.json"
 VENUES_FILE = ROOT / "edogawa_venues.json"
 GEOCODE_CACHE_FILE = ROOT / "geocoding_cache.json"
 
@@ -82,10 +81,6 @@ CITY_MAP_CSV_SOURCES = [
     ("江戸川区地図データ・都立私立学校", "https://www.city.edogawa.tokyo.jp/documents/4408/20251211_toritsu_shiritsukou.csv"),
     ("江戸川区地図データ・銭湯", "https://www.city.edogawa.tokyo.jp/documents/4408/20251211_sento.csv"),
 ]
-KVIEWER_PUBLIC_URL = (
-    "https://2f01466f.viewer.kintoneapp.com/public/"
-    "2288685cd0240ea5379b822175def1d520d606ea6a20c595b5c7602fc6c29368"
-)
 
 USER_AGENT = (
     "Mozilla/5.0 (compatible; EdogawaEventCalendar/3.0; "
@@ -173,6 +168,18 @@ def normalize_event_url(value: str) -> str:
             query.append((key, val))
     query.sort()
     return f"https://{host}{path}" + ("?" + urlencode(query, doseq=True) if query else "")
+
+
+def _feed_urls() -> set[str]:
+    """CSV配信ファイル自体のURL。個別イベントの詳細URLではないため同一性判定・UIDに使わない。"""
+    return {normalize_event_url(x) for x in (CITY_EVENT_CSV, TOKYO_EVENT_CSV, TOKYO_FACILITY_CSV,
+                                              TOKYO_EVENTSPACE_CSV)} - {""}
+
+
+def event_url_set(ev: "Event") -> set[str]:
+    feeds = _feed_urls()
+    urls = {normalize_event_url(x) for x in (ev.source_urls + ([ev.url] if ev.url else []))}
+    return {u for u in urls if u and u not in feeds}
 
 
 def normalize_category(value: str) -> str:
@@ -377,6 +384,7 @@ EVENT_WORDS = (
     "物産展", "フリーマーケット", "フリマ", "おはなし会", "上映会", "読書会",
     "人形劇", "工作会", "相談会", "説明会", "学校見学会", "授業公開", "部活動体験",
     "ボードゲーム", "科学あそび", "演芸", "落語会", "スポーツ教室", "試合", "大会等予定表",
+    "観察会", "探鳥会", "ツアー", "ウォーク", "クリーン活動", "自然観察",
 )
 # 江戸川区以外の東京都23区・近隣自治体を明示。会場住所に含まれる場合は必ず除外。
 OUTSIDE_WARD_TERMS = (
@@ -1366,6 +1374,32 @@ def make_event(title: str, span: tuple[date, date], venue: str, address: str, ur
                  verified_location=True)
 
 
+def diagnose_rejection(title: str, span: tuple[date, date], venue: str, address: str, url: str,
+                       description: str = "", default_venue: str | None = None) -> str:
+    """make_event が None を返した理由を make_event と同じ判定順で分類する（集計専用・副作用なし）。"""
+    if is_application_closed(title):
+        return "application_closed"
+    if is_annual_overview_page(title, url):
+        return "annual_overview_page"
+    if is_non_event_page(title, description, url):
+        return "non_event_page"
+    v, a, d = clean_location_text(venue), clean_location_text(address), clean_description_text(description)
+    if outside_facility_mention(d) or outside_facility_mention(v) or outside_facility_mention(a):
+        return "outside_facility_mention"
+    ok_span, span_reason = valid_event_span(span)
+    if not ok_span:
+        return span_reason  # past_event / date_too_far / abnormally_long_event / invalid_date_range
+    multi, _matched = detect_multi_venue_event(title, v, a, d)
+    if multi:
+        return "multi_venue_rejected"
+    ok_loc, _reg, why = verify_edogawa_location(a, v, default_venue=default_venue)
+    if not ok_loc:
+        return "location_unverified:" + str(why)[:40]
+    if url and urlparse(url).scheme.lower() not in ("http", "https"):
+        return "bad_url_scheme"
+    return "geocode_failed_or_out_of_bounds"
+
+
 def event_key(ev: Event) -> str:
     raw = "|".join((norm(ev.title).casefold(), ev.start_date, ev.end_date,
                     norm(ev.venue).casefold(), ev.start_time or "", ev.end_time or ""))
@@ -1416,14 +1450,19 @@ def _official_source(ev: Event) -> bool:
 def _events_are_same(a: Event, b: Event) -> bool:
     # 同一の正規化イベントURLかつ同じ開催日なら情報源横断で統合。
     # 同日複数回開催で双方の時刻が異なる場合は別イベントとして保持する。
-    urls_a = {normalize_event_url(x) for x in (a.source_urls + ([a.url] if a.url else []))}
-    urls_b = {normalize_event_url(x) for x in (b.source_urls + ([b.url] if b.url else []))}
-    urls_a.discard(""); urls_b.discard("")
+    urls_a, urls_b = event_url_set(a), event_url_set(b)
     if urls_a.intersection(urls_b) and a.start_date == b.start_date:
         if a.start_time and b.start_time and a.start_time != b.start_time:
             return False
-        if a.end_time and b.end_time and a.end_time != b.end_time:
+        # 同一URL・同日・同開始時刻で終了時刻だけ違う場合は情報源間の表記差として同一視する。
+        # （別イベント扱いにすると同じUIDのVEVENTが2件できる。）開始時刻が未確定のときだけ終了時刻差を別扱い。
+        if not (a.start_time and b.start_time) and a.end_time and b.end_time and a.end_time != b.end_time:
             return False
+        # 同一情報源が1つのURL（月間予定表など）に複数イベントを載せる場合、タイトルが違えば別イベント。
+        if a.source == b.source:
+            fa, fb = _title_fingerprint(a.title), _title_fingerprint(b.title)
+            if fa and fb and fa != fb and difflib.SequenceMatcher(None, fa, fb).ratio() < 0.78:
+                return False
         return True
     if a.start_date != b.start_date:
         return False
@@ -1736,6 +1775,7 @@ def parse_csv_source(url: str, name: str, priority: int = 1,
             # ただし、期間を日別イベントへ機械展開することはしない。
             if span[1] < TODAY:
                 expanded_spans = []
+                _record_rejection(status, "past_event", title)
             else:
                 expanded_spans = [(max(span[0], TODAY), span[1])]
         for event_span in expanded_spans:
@@ -1750,7 +1790,7 @@ def parse_csv_source(url: str, name: str, priority: int = 1,
                 events.append(ev)
                 status["accepted"] += 1
             else:
-                status["rejected"]["outside_or_unverified_location"] = status["rejected"].get("outside_or_unverified_location", 0) + 1
+                _record_rejection(status, diagnose_rejection(title, event_span, venue, address, url_v, description), title)
     status["status"] = "ok" if events else "zero_valid_rows"
     return events, status
 
@@ -1843,6 +1883,11 @@ def fetch_detail_job(item: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
         return item, {"error": meta.get("error"), "http_status": meta.get("http_status")}
     return item, {**extract_detail(html, item["url"], default_venue=item.get("default_venue")),
                   "http_status": meta.get("http_status"), "bytes": meta.get("bytes")}
+
+
+def detail_fetch_ok(detail: dict[str, Any] | None) -> bool:
+    """詳細ページ取得の成否。http_statusは404/500でも入るため、本文取得(bytes)とerror無しで判定する。"""
+    return bool(detail) and bool(detail.get("bytes")) and not detail.get("error")
 
 
 def parse_city_calendar(months: int = 12) -> tuple[list[Event], dict[str, Any]]:
@@ -2014,8 +2059,10 @@ def parse_city_calendar(months: int = 12) -> tuple[list[Event], dict[str, Any]]:
     events: list[Event] = []
     for url, item in candidates.items():
         d = details.get(url, {})
-        if d.get("http_status"):
+        if detail_fetch_ok(d):
             status["detail_success"] += 1
+        else:
+            status["detail_failed"] = status.get("detail_failed", 0) + 1
         title = d.get("title") or item["title"]
         if d.get("is_non_event_page") or is_non_event_page(title, d.get("text", ""), url):
             status["rejected"]["non_event_page"] = status["rejected"].get("non_event_page", 0) + 1
@@ -2175,6 +2222,11 @@ def parse_listing_source(cfg: dict[str, Any]) -> tuple[list[Event], dict[str, An
         time_el = parent.find("time") if parent else None
         time_text = norm(time_el.get("datetime", "") + " " + time_el.get_text(" ", strip=True)) if time_el else ""
         if not any(w in (title + " " + context) for w in EVENT_WORDS) and not cfg.get("accept_all_detail_links"):
+            # 候補化されなかったリンクを可視化（以前は黙って捨てていた）。施設の独自用語の取りこぼし調査用。
+            status["skipped_without_event_word"] = status.get("skipped_without_event_word", 0) + 1
+            samples = status.setdefault("skipped_samples", [])
+            if len(samples) < 8:
+                samples.append(title[:40])
             continue
         candidates.setdefault(full, {"url": full, "title": title, "context": context[:1200], "time_text": time_text})
     status["candidate_links"] = len(candidates)
@@ -2190,17 +2242,18 @@ def parse_listing_source(cfg: dict[str, Any]) -> tuple[list[Event], dict[str, An
     events: list[Event] = []
     for rec in selected:
         d = details.get(rec["url"], {})
-        if d.get("http_status"):
+        if detail_fetch_ok(d):
             status["detail_success"] += 1
+        else:
+            status["detail_failed"] = status.get("detail_failed", 0) + 1
         title = rec["title"] if cfg.get("prefer_listing_title") else (d.get("title") or rec["title"])
         if ((d.get("is_non_event_page") and not cfg.get("prefer_listing_title"))
                 or is_non_event_page(title, d.get("text", ""), rec["url"])):
-            status["rejected"]["non_event_page"] = status["rejected"].get("non_event_page", 0) + 1
+            _record_rejection(status, "non_event_page", title)
             continue
         external_name = d.get("outside_facility_mention") or outside_facility_mention(d.get("text", ""))
         if external_name:
-            key = "outside_facility_mention:" + external_name
-            status["rejected"][key] = status["rejected"].get(key, 0) + 1
+            _record_rejection(status, "outside_facility_mention:" + external_name, title)
             continue
         # 一覧カードの<time>は記事公開日・更新日である場合が多いため、開催日として流用しない。
         # 詳細ページに開催日が明示されていない場合は、安全側に倒して除外する。
@@ -2208,12 +2261,12 @@ def parse_listing_source(cfg: dict[str, Any]) -> tuple[list[Event], dict[str, An
         if not spans and cfg.get("date_from_context"):
             spans = parse_date_spans(rec.get("context", ""), base_year=d.get("published_year"))
         if not spans:
-            status["rejected"]["no_event_date"] = status["rejected"].get("no_event_date", 0) + 1
+            _record_rejection(status, "no_event_date", title)
             continue
         was_multi_day_or_multi_date = len(spans) > 1 or any(a != b for a, b in spans)
         spans = expand_recurring_spans(d.get("text", "") + " " + rec.get("context", ""), spans)
         if cfg.get("require_public_keyword") and not any(k in f"{title} {rec['context']} {d.get('text', '')}" for k in cfg["require_public_keyword"]):
-            status["rejected"]["not_public_event_keyword"] = status["rejected"].get("not_public_event_keyword", 0) + 1
+            _record_rejection(status, "not_public_event_keyword", title)
             continue
         venue, address = d.get("venue") or "", d.get("address") or ""
         if not venue:
@@ -2226,7 +2279,7 @@ def parse_listing_source(cfg: dict[str, Any]) -> tuple[list[Event], dict[str, An
                 venue, address = r.get("name", ""), r.get("address", "")
         ok, _, reason = verify_edogawa_location(address, venue, default_venue=cfg.get("default_venue"))
         if not ok:
-            status["rejected"][reason] = status["rejected"].get(reason, 0) + 1
+            _record_rejection(status, reason, title)
             continue
         for span in spans:
             ev = make_event(title, span, venue, address, rec["url"], name,
@@ -2239,7 +2292,8 @@ def parse_listing_source(cfg: dict[str, Any]) -> tuple[list[Event], dict[str, An
                     ev.source_urls = sorted(set(ev.source_urls + [d["official_url"]]))
                 events.append(ev); status["accepted"] += 1
             else:
-                status["rejected"]["outside_or_unverified_location"] = status["rejected"].get("outside_or_unverified_location", 0) + 1
+                _record_rejection(status, diagnose_rejection(title, span, venue, address, rec["url"],
+                                                             d.get("text", "")[:2000], cfg.get("default_venue")), title)
     if events:
         status["status"] = "ok"
     elif not candidates:
@@ -2275,8 +2329,12 @@ def _status_for_direct_source(name: str, url: str) -> dict[str, Any]:
             "detail_success": 0, "accepted": 0, "rejected": {}}
 
 
-def _record_rejection(status: dict[str, Any], reason: str) -> None:
+def _record_rejection(status: dict[str, Any], reason: str, sample: str | None = None) -> None:
     status["rejected"][reason] = status["rejected"].get(reason, 0) + 1
+    if sample:  # 原因調査用に理由ごとの例を最大3件だけ残す
+        bucket = status.setdefault("rejected_samples", {}).setdefault(reason, [])
+        if len(bucket) < 3:
+            bucket.append(sample[:80])
 
 
 def _append_direct_event(events: list[Event], status: dict[str, Any], *, title: str,
@@ -2286,20 +2344,21 @@ def _append_direct_event(events: list[Event], status: dict[str, Any], *, title: 
                          image_url: str | None = None, priority: int = 3) -> None:
     title = clean_title(title)
     if not title or is_non_event_page(title, description, url):
-        _record_rejection(status, "non_event_or_empty_title")
+        _record_rejection(status, "non_event_or_empty_title", title)
         return
     if not spans:
-        _record_rejection(status, "no_event_date")
+        _record_rejection(status, "no_event_date", title)
         return
     reg = lookup_venue(venue)
     actual_venue = reg.get("name", venue) if reg else venue
     address = reg.get("address", "") if reg else ""
     ok, _, reason = verify_edogawa_location(address, actual_venue)
     if not ok:
-        _record_rejection(status, reason)
+        _record_rejection(status, reason, title)
         return
     for span in spans:
         if span[1] < TODAY:
+            _record_rejection(status, "past_event", title)
             continue
         ev = make_event(title, span, actual_venue, address, url, source,
                         category="区内公共・文化" if "文化センター" in source else
@@ -2313,7 +2372,8 @@ def _append_direct_event(events: list[Event], status: dict[str, Any], *, title: 
             events.append(ev)
             status["accepted"] += 1
         else:
-            _record_rejection(status, "outside_or_unverified_location")
+            _record_rejection(status, diagnose_rejection(title, span, actual_venue, address, url,
+                                                         description[:2000], actual_venue), title)
 
 
 def _pdf_card_texts(page) -> tuple[list[str], int, int]:
@@ -2731,15 +2791,17 @@ def parse_athletics_news_listing(max_details: int = 100) -> tuple[list[Event], d
                 _, detail = fut.result()
             except Exception:
                 detail = {}
-            if detail.get("http_status"):
+            if detail_fetch_ok(detail):
                 status["detail_success"] += 1
+            else:
+                status["detail_failed"] = status.get("detail_failed", 0) + 1
             title = detail.get("title") or listed_title
             if detail.get("is_non_event_page") or is_non_event_page(title, detail.get("text", ""), u):
-                _record_rejection(status, "non_event_page")
+                _record_rejection(status, "non_event_page", title)
                 continue
             spans = detail.get("spans") or []
             if not spans:
-                _record_rejection(status, "no_event_date")
+                _record_rejection(status, "no_event_date", title)
                 continue
             # 公開日だけでなく「開催日」「実施日」等から抽出された開催日がある記事に限定。
             _append_direct_event(events, status, title=title, spans=spans,
@@ -2827,79 +2889,6 @@ def parse_tsuruoka_source() -> tuple[list[Event], dict[str, Any]]:
                 out.append(ev); status["accepted"] += 1
     status["status"] = "ok" if out else ("no_event_candidates" if not status["candidate_blocks"] else "zero_valid_events")
     return out, status
-
-
-def parse_kviewer_api() -> tuple[list[Event], dict[str, Any]]:
-    api_url = os.environ.get("KVIEWER_API_URL", "").strip()
-    status = {"name": "江戸川区スポーツKintone/KViewer", "status": "not_configured",
-              "viewer_url": KVIEWER_PUBLIC_URL, "accepted": 0,
-              "note": "KViewerの外部公開API URLが未設定のため未取得"}
-    if not api_url:
-        # 公開ビューURLも確認し、未設定を単なる0件として隠さない。
-        viewer_html, viewer_meta = fetch_text(KVIEWER_PUBLIC_URL, timeout=25)
-        status["viewer_probe"] = viewer_meta
-        if viewer_html:
-            viewer_soup = BeautifulSoup(viewer_html, "html.parser")
-            status["viewer_title"] = norm(viewer_soup.title.get_text(" ", strip=True)) if viewer_soup.title else ""
-            status["viewer_table_count"] = len(viewer_soup.find_all("table"))
-            status["viewer_link_count"] = len(viewer_soup.find_all("a", href=True))
-            status["status"] = "public_view_accessible_api_not_configured"
-        else:
-            status["status"] = "public_view_unreachable_api_not_configured"
-        return [], status
-    raw, meta = fetch_text(api_url, timeout=25)
-    status.update(meta)
-    if not raw:
-        status["status"] = "failed"
-        return [], status
-    try:
-        obj = json.loads(raw)
-    except Exception as e:
-        status["status"] = "invalid_json"; status["error"] = str(e)
-        return [], status
-    records = obj.get("records", obj.get("data", [])) if isinstance(obj, dict) else obj
-    if isinstance(records, dict):
-        records = records.get("records", [])
-    if not isinstance(records, list):
-        status["status"] = "schema_unrecognized"
-        status["error"] = "records/data が配列ではありません"
-        status["response_keys"] = sorted(obj.keys()) if isinstance(obj, dict) else []
-        return [], status
-    status["record_count"] = len(records)
-    status["record_fields"] = sorted(records[0].keys()) if records and isinstance(records[0], dict) else []
-    if records:
-        field_names = {norm(k).casefold() for k in status["record_fields"]}
-        title_keys = {norm(k).casefold() for k in ("イベント名", "title", "event_name", "名称")}
-        date_keys = {norm(k).casefold() for k in ("開催日", "開催日時", "開始日", "date", "start_date")}
-        if not field_names.intersection(title_keys) or not field_names.intersection(date_keys):
-            status["status"] = "schema_unrecognized"
-            status["error"] = "イベント名/開催日フィールドを特定できません"
-            return [], status
-    events: list[Event] = []
-    for row in records:
-        if not isinstance(row, dict):
-            continue
-        def pick(keys):
-            for k in keys:
-                v = row.get(k)
-                if isinstance(v, dict): v = v.get("value")
-                if v not in (None, ""): return norm(v)
-            return ""
-        title = pick(("イベント名", "title", "event_name", "名称"))
-        dtext = pick(("開催日", "開催日時", "開始日", "date", "start_date"))
-        venue = pick(("会場", "場所", "施設名", "venue"))
-        address = pick(("住所", "所在地", "address"))
-        link = pick(("URL", "詳細URL", "url")) or api_url
-        original_spans = parse_date_spans(dtext)
-        was_multi_day_or_multi_date = len(original_spans) > 1 or any(a != b for a, b in original_spans)
-        spans = expand_recurring_spans(dtext, original_spans)
-        for span in spans:
-            ev = make_event(title, span, venue, address, link, "Kintone公開API",
-                            category="区内スポーツ", priority=(9 if len(spans) > 1 or was_multi_day_or_multi_date else 3))
-            if ev: events.append(ev)
-    status["status"] = "ok" if events else ("zero_records" if not records else "zero_valid_events")
-    status["accepted"] = len(events)
-    return events, status
 
 
 
@@ -3004,6 +2993,97 @@ def filter_events_by_lookahead(events: Iterable[Event], today: date | None = Non
         else:
             kept.append(ev)
     return kept, removed
+
+
+EVENT_CSV_SOURCES = ("江戸川区イベントカレンダーCSV", "東京都OpenData江戸川区イベント一覧CSV")
+OFFICIAL_CALENDAR_SOURCE = "江戸川区公式イベントカレンダー"
+# 0件でも「異常」とは限らない除外理由（過去開催・公式HTMLとの重複・日付なし等）。
+BENIGN_REJECTIONS = frozenset({
+    "past_event", "official_html_has_same_detail_url", "replaced_by_explicit_asahi_sessions",
+    "date_too_far", "application_closed", "non_event_page", "non_event_or_empty_title", "annual_overview_page",
+    "no_upcoming_sessions"})
+
+
+def diagnose_source(rep: dict[str, Any]) -> dict[str, Any]:
+    """取得元1件を 通信失敗 / 解析失敗 / ルール除外 / 正常 に切り分ける。"""
+    status = rep.get("status")
+    accepted = int(rep.get("accepted", 0) or 0)
+    cand = max(int(rep.get(k, 0) or 0) for k in ("candidate_rows", "candidate_links", "candidate_urls"))
+    rejected = {k: int(v) for k, v in (rep.get("rejected") or {}).items()}
+    top = sorted(rejected.items(), key=lambda kv: -kv[1])[:3]
+    http_ok = 200 <= int(rep.get("http_status") or 0) < 300
+    fetched = http_ok or int(rep.get("bytes", 0) or 0) > 0 or int(rep.get("calendar_months_successful", 0) or 0) > 0
+
+    def out(verdict: str, reason: str) -> dict[str, Any]:
+        return {"verdict": verdict, "reason": reason, "top_rejections": top}
+
+    if status == "not_configured":
+        return out("not_configured", str(rep.get("note") or "未設定"))
+    if status == "dependency_missing":
+        return out("dependency_missing", str(rep.get("error") or ""))
+    if status == "schema_unrecognized":
+        return out("parse_failed", "CSV列構成を認識できません: " + ",".join(map(str, rep.get("headers", [])[:8])))
+    if rejected.get("edogawa_course_section_missing") or rejected.get("course_dates_not_found"):
+        return out("parse_failed", "取得できたが対象講座/日程の記述を解析できません（ページ構造変更の疑い）")
+    if accepted > 0:
+        return out("ok", "")
+    if status in ("failed", "calendar_fetch_failed", "detail_fetch_failed", "no_month_pages") and not (fetched and cand):
+        return out("communication_failed", str(rep.get("error") or rep.get("tls_fallback_error") or status))
+    if cand == 0:
+        if fetched:
+            return out("parse_zero_candidates", "取得は成功したが候補が0（掲載なし、またはHTML構造変更）")
+        return out("communication_failed", str(rep.get("error") or status))
+    actionable = {k: v for k, v in rejected.items() if k.split(":")[0] not in BENIGN_REJECTIONS}
+    if actionable:
+        k, v = max(actionable.items(), key=lambda kv: kv[1])
+        return out("filtered_by_rules", f"候補{cand}件が除外ルールで0件（最多: {k} x{v}）")
+    return out("no_upcoming_or_duplicate", f"候補{cand}件は過去開催・重複・日付なし等の正常な除外のみ")
+
+
+def evaluate_primary_health(reports: dict[str, Any], events: list[Event], months: int) -> dict[str, Any]:
+    """公開可否(FATAL)の判定。どの条件で止まったか、一次取得元ごとの診断付きで返す。
+
+    一次取得元は イベントCSV2種 + 公式カレンダー。会場カタログCSV(公共施設一覧等)は含めない。
+    """
+    srcs = reports.get("sources", {})
+    official = srcs.get(OFFICIAL_CALENDAR_SOURCE, {})
+    primary_names = (*EVENT_CSV_SOURCES, OFFICIAL_CALENDAR_SOURCE)
+
+    def acc(name: str) -> int:
+        return int(srcs.get(name, {}).get("accepted", 0) or 0)
+
+    recognized_csv = any(srcs.get(n, {}).get("status") == "ok" and acc(n) > 0 for n in EVENT_CSV_SOURCES)
+    csv_schema_recognized = any(
+        srcs.get(n, {}).get("status") in ("ok", "zero_valid_rows") and srcs.get(n, {}).get("headers")
+        and int(srcs.get(n, {}).get("candidate_rows", 0) or 0) > 0 for n in EVENT_CSV_SOURCES)
+    cal_ok = int(official.get("calendar_months_successful", 0) or 0)
+    cal_req = int(official.get("calendar_months_requested", months) or months)
+    calendar_healthy = cal_ok >= max(1, int(cal_req * 0.6 + 0.999))
+    primary_event_success = any(acc(n) > 0 for n in primary_names)
+    per_source = {n: diagnose_source(srcs[n]) for n in primary_names if n in srcs}
+    failed: list[str] = []
+    if not events:
+        failed.append("no_events: 統合後イベントが0件")
+    if not primary_event_success:
+        failed.append("no_primary_event: 江戸川区イベントCSV・東京都OpenDataイベントCSV・公式カレンダーの採用件数がすべて0")
+    if has_unmapped_single_venue_event(events):
+        failed.append("single_venue_event_without_coordinates: 単一会場イベントに座標がない")
+    warnings: list[str] = []
+    if not (recognized_csv or calendar_healthy):
+        warnings.append(f"一次取得元の稼働が不十分: イベントCSV採用0・公式カレンダー月取得 {cal_ok}/{cal_req}")
+    return {
+        "event_csv_schema_recognized": csv_schema_recognized,
+        "recognized_event_csv": recognized_csv,
+        "calendar_months_successful": cal_ok,
+        "calendar_months_requested": cal_req,
+        "calendar_healthy": calendar_healthy,
+        "healthy": recognized_csv or calendar_healthy,
+        "primary_event_success": primary_event_success,
+        "fatal": bool(failed),
+        "failed_conditions": failed,
+        "health_warnings": warnings,
+        "per_source": per_source,
+    }
 
 
 def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list[Event], dict[str, Any]]:
@@ -3127,10 +3207,17 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
         "without_coordinates": sum(1 for e in merged if e.latitude is None or e.longitude is None),
         "strict_edogawa_only": True,
     }
-    uid_values = [make_uid(e) for e in merged]
+    uid_values = assign_uids(merged)
+    collisions = uid_collision_groups(merged)
     reports["quality_audit"] = {
         "unique_uid_count": len(set(uid_values)),
         "duplicate_uid_count": len(uid_values) - len(set(uid_values)),
+        "uid_collisions_resolved": sum(len(g) for g in collisions.values()),
+        "uid_collision_details": [
+            {"base_uid": uid, "events": [{"title": e.title, "start_date": e.start_date,
+                                          "start_time": e.start_time, "end_time": e.end_time,
+                                          "venue": e.venue, "url": e.url, "source": e.source} for e in grp]}
+            for uid, grp in list(collisions.items())[:20]],
         "missing_coordinates": sum(1 for e in merged if not e.multi_venue and (e.latitude is None or e.longitude is None)),
         "multi_venue_without_single_point": sum(1 for e in merged if e.multi_venue),
         "invalid_date_ranges": sum(1 for e in merged if e.end_date < e.start_date),
@@ -3138,6 +3225,10 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
             if not e.verified_location or (not e.multi_venue and not verify_edogawa_location(e.address, e.venue)[0])),
         "events_checked": len(merged),
     }
+    if reports["quality_audit"]["uid_collisions_resolved"]:
+        reports["warnings"].append(
+            f"UID衝突{reports['quality_audit']['uid_collisions_resolved']}件を検出し、終了時刻・会場・タイトルで区別して一意化しました"
+            "（詳細: quality_audit.uid_collision_details）。")
     if reports["quality_audit"]["duplicate_uid_count"]:
         reports["warnings"].append("UID重複が残っています。重複統合処理を確認してください。")
     if reports["quality_audit"]["invalid_date_ranges"]:
@@ -3151,14 +3242,16 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
         if old_count > 0 and now_count == 0 and source_report.get("status") not in ("not_configured",):
             source_report["regression_warning"] = True
             reports["warnings"].append(f"{source_name}: 前回{old_count}件→今回0件。HTML変更/掲載なし/日付条件を確認")
-        has_candidates = (int(source_report.get("candidate_links", 0) or 0) > 0
-                          or int(source_report.get("candidate_rows", 0) or 0) > 0)
-        has_successful_details = int(source_report.get("detail_success", 0) or 0) > 0
-        if now_count == 0 and has_candidates and (has_successful_details or "CSV" in source_name):
+        diag = diagnose_source(source_report)
+        source_report["diagnosis"] = diag
+        if now_count == 0 and diag["verdict"] == "filtered_by_rules":
             source_report["unexpected_zero"] = True
-            reports["warnings"].append(f"{source_name}: 候補データがあるのに0件。列対応/フィルター/日付/会場抽出の取りこぼしを要確認")
+            reports["warnings"].append(f"{source_name}: {diag['reason']}。列対応/フィルター/会場抽出を要確認")
+        elif diag["verdict"] in ("communication_failed", "parse_failed"):
+            reports["warnings"].append(f"{source_name}: {diag['verdict']} — {diag['reason']}")
     for source_name, source_report in reports["sources"].items():
         print(f"[SOURCE] {source_name}: status={source_report.get('status')} "
+              f"verdict={source_report.get('diagnosis', {}).get('verdict')} "
               f"accepted={source_report.get('accepted', 0)} "
               f"candidates={source_report.get('candidate_rows', source_report.get('candidate_links', source_report.get('candidate_urls', '-')))}")
     if any(x.get("unexpected_zero") for x in reports["sources"].values()):
@@ -3195,23 +3288,57 @@ def fold_ics(line: str) -> str:
 
 def make_uid(ev: Event) -> str:
     # タイトルや終了日が修正されても、同じ詳細ページ・同一開催日のイベントは同じUIDを維持。
-    seed = "|".join((normalize_event_url(ev.url), ev.start_date, ev.start_time or ""))
+    # 詳細URLが無い／CSV配信ファイルのURLしか無い行は、全行が同じURLになるためタイトル+会場で区別する。
+    url_part = normalize_event_url(ev.url)
+    if not url_part or url_part in _feed_urls():
+        url_part = "title:" + _title_fingerprint(ev.title) + "|" + norm(ev.venue).casefold()
+    seed = "|".join((url_part, ev.start_date, ev.start_time or ""))
     return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32] + "@edogawa-events.local"
+
+
+def uid_collision_groups(events: Iterable[Event]) -> dict[str, list[Event]]:
+    """基本UID(make_uid)が衝突しているイベント群。診断用。"""
+    groups: dict[str, list[Event]] = {}
+    for ev in events:
+        groups.setdefault(make_uid(ev), []).append(ev)
+    return {uid: grp for uid, grp in groups.items() if len(grp) > 1}
+
+
+def assign_uids(events: list[Event]) -> list[str]:
+    """出力用UID。衝突した場合だけ終了日時・会場・タイトルで決定的に区別し、常に一意にする。"""
+    base = [make_uid(e) for e in events]
+    counts: dict[str, int] = {}
+    for uid in base:
+        counts[uid] = counts.get(uid, 0) + 1
+    used: set[str] = set()
+    result: list[str] = []
+    for ev, uid in zip(events, base):
+        if counts[uid] > 1:
+            extra = "|".join((_title_fingerprint(ev.title), norm(ev.venue).casefold(), ev.end_date, ev.end_time or ""))
+            uid = hashlib.sha256((uid + "|" + extra).encode("utf-8")).hexdigest()[:32] + "@edogawa-events.local"
+        candidate, n = uid, 1
+        while candidate in used:  # 完全に同一の内容が残った場合の最終手段
+            n += 1
+            candidate = uid.replace("@", f"-{n}@")
+        used.add(candidate)
+        result.append(candidate)
+    return result
 
 
 def build_ics(events: list[Event], generated_at: str | None = None, execution_id: str | None = None) -> str:
     generated = datetime.fromisoformat(generated_at) if generated_at else datetime.now(JST)
     now_utc = generated.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Edogawa Ward Events//JP v3.2.20//EN",
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Edogawa Ward Events//JP v3.2.21//EN",
              "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:江戸川区内イベントカレンダー",
              "X-WR-TIMEZONE:Asia/Tokyo",
              "X-WR-CALDESC:開催場所が江戸川区内と確認できたイベントのみを収録した非公式カレンダー"]
     if execution_id:
         lines.append(f"X-EDOGAWA-EXECUTION-ID:{execution_id}")
     lines.append("X-EDOGAWA-GENERATED-AT:" + generated.isoformat())
-    for ev in events:
+    uids = assign_uids(events)
+    for ev, uid in zip(events, uids):
         sd, ed = date.fromisoformat(ev.start_date), date.fromisoformat(ev.end_date)
-        lines.extend(["BEGIN:VEVENT", f"UID:{make_uid(ev)}", f"DTSTAMP:{now_utc}", "SEQUENCE:0", "TRANSP:OPAQUE"])
+        lines.extend(["BEGIN:VEVENT", f"UID:{uid}", f"DTSTAMP:{now_utc}", "SEQUENCE:0", "TRANSP:OPAQUE"])
         if ev.start_time and ev.end_time:
             sh, sm = map(int, ev.start_time.split(":")); eh, em = map(int, ev.end_time.split(":"))
             st = datetime.combine(sd, dtime(sh, sm), tzinfo=JST).astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -3245,8 +3372,8 @@ def build_ics(events: list[Event], generated_at: str | None = None, execution_id
 
 def to_map_json(events: list[Event], reports: dict[str, Any], mode: str = "live") -> dict[str, Any]:
     items = []
-    for ev in events:
-        items.append({"id": make_uid(ev), "title": ev.title, "category": normalize_category(ev.category),
+    for ev, uid in zip(events, assign_uids(events)):
+        items.append({"id": uid, "title": ev.title, "category": normalize_category(ev.category),
                       "start_date": ev.start_date, "end_date": ev.end_date,
                       "start_time": ev.start_time, "end_time": ev.end_time,
                       "all_day": ev.all_day, "timezone": "Asia/Tokyo",
@@ -3299,11 +3426,11 @@ def validate_outputs(ics_text: str, events: list[Event]) -> None:
         raise RuntimeError("iCal structure validation failed")
     if ics_text.count("BEGIN:VEVENT") != ics_text.count("END:VEVENT"):
         raise RuntimeError("VEVENT count mismatch")
-    if "PRODID:-//Edogawa Ward Events//JP v3.2.20//EN" not in ics_text:
+    if "PRODID:-//Edogawa Ward Events//JP v3.2.21//EN" not in ics_text:
         raise RuntimeError("iCal version marker mismatch")
     if not events:
         raise RuntimeError("No verified Edogawa events. Previous outputs are preserved.")
-    uid_values = [make_uid(e) for e in events]
+    uid_values = assign_uids(events)
     if len(uid_values) != len(set(uid_values)):
         raise RuntimeError("Duplicate event UIDs found")
     cutoff = TODAY + timedelta(days=MAX_EVENT_DISPLAY_DAYS)
@@ -3331,36 +3458,6 @@ def validate_outputs(ics_text: str, events: list[Event]) -> None:
             raise RuntimeError(f"Out-of-area coordinates found: {e.title} / {e.latitude}, {e.longitude}")
 
 
-def bootstrap_events() -> list[Event]:
-    """調査した個別詳細ページで開催日・住所が確認できたイベントのみ。網羅版ではない。"""
-    rows = [
-        ("ペット防災セミナー", "2026-12-12", "2026-12-12", "臨海町2丁目地先", "東京都江戸川区臨海町2丁目地先", "https://www.city.edogawa.tokyo.jp/event/20261212petbosai.html", "14:00", "15:00"),
-        ("介護の担い手研修", "2026-12-12", "2026-12-12", "葛西区民館 集会室第1", "東京都江戸川区中葛西3丁目10番1号", "https://www.city.edogawa.tokyo.jp/event/261212kaigo.html", "09:30", "14:35"),
-        ("介護の担い手研修", "2026-12-13", "2026-12-13", "葛西区民館 集会室第1", "東京都江戸川区中葛西3丁目10番1号", "https://www.city.edogawa.tokyo.jp/event/261212kaigo.html", "09:30", "15:40"),
-        ("人形劇『ねずみのすもう』", "2026-12-12", "2026-12-12", "上一色コミュニティセンター", "東京都江戸川区上一色2丁目6番10号", "https://www.city.edogawa.tokyo.jp/event/261212nezumi-2.html", "14:00", "14:45"),
-        ("冬の親子ポニー飼育体験", "2026-12-12", "2026-12-12", "なぎさポニーランド", "東京都江戸川区南葛西7丁目3番", "https://www.city.edogawa.tokyo.jp/event/261206pony.html", "10:00", "11:45"),
-        ("サウンド・オブ・サイエンス", "2026-12-12", "2026-12-12", "子ども未来館", "東京都江戸川区篠崎町3丁目12番10号", "https://www.city.edogawa.tokyo.jp/event/2612sound_of_science.html", "14:00", "16:00"),
-        ("はじめてロボット教室", "2026-12-12", "2026-12-12", "子ども未来館", "東京都江戸川区篠崎町3丁目12番10号", "https://www.city.edogawa.tokyo.jp/event/2612robot.html", "14:00", "16:00"),
-        ("江戸川区郷土資料室企画展「利根川と江戸川区」", "2026-12-12", "2027-03-14", "江戸川区郷土資料室", "東京都江戸川区篠崎町7丁目20番19号 篠崎ツインプレイス3階", "https://www.city.edogawa.tokyo.jp/event/2026kikaku.html", None, None),
-        ("一之江抹香亭 江戸園芸植物展示「春の七草展」", "2026-12-12", "2026-12-28", "一之江抹香亭", "東京都江戸川区一之江5丁目13番16号", "https://www.city.edogawa.tokyo.jp/event/makko1212.html", "09:00", "17:00"),
-        ("一之江抹香亭 江戸園芸植物展示「春の七草展」", "2027-01-04", "2027-01-07", "一之江抹香亭", "東京都江戸川区一之江5丁目13番16号", "https://www.city.edogawa.tokyo.jp/event/makko1212.html", "09:00", "17:00"),
-        ("西洋美術史への扉", "2026-12-12", "2026-12-12", "しのざき文化プラザ", "東京都江戸川区篠崎町7丁目20番9号", "https://www.city.edogawa.tokyo.jp/event/26art.html", "14:00", "15:15"),
-        ("西洋美術史への扉", "2027-01-09", "2027-01-09", "しのざき文化プラザ", "東京都江戸川区篠崎町7丁目20番9号", "https://www.city.edogawa.tokyo.jp/event/26art.html", "17:00", "18:15"),
-        ("西洋美術史への扉", "2027-01-23", "2027-01-23", "しのざき文化プラザ", "東京都江戸川区篠崎町7丁目20番9号", "https://www.city.edogawa.tokyo.jp/event/26art.html", "14:00", "15:15"),
-        ("西洋美術史への扉", "2027-02-13", "2027-02-13", "しのざき文化プラザ", "東京都江戸川区篠崎町7丁目20番9号", "https://www.city.edogawa.tokyo.jp/event/26art.html", "14:00", "15:15"),
-        ("西洋美術史への扉", "2027-03-06", "2027-03-06", "しのざき文化プラザ", "東京都江戸川区篠崎町7丁目20番9号", "https://www.city.edogawa.tokyo.jp/event/26art.html", "14:00", "15:15"),
-        ("認知症サポーター養成講座", "2026-12-12", "2026-12-12", "うらら一之江", "東京都江戸川区一之江7丁目50番6号", "https://www.city.edogawa.tokyo.jp/event/ninsapo261212.html", "13:30", "15:00"),
-        ("第12回 新川みどりとごちそう市＆ミニミニ動物園", "2026-12-06", "2026-12-06", "新川さくら館", "東京都江戸川区船堀7丁目15番12号", "https://www.city.edogawa.tokyo.jp/event/2612_gochiso.html", "10:00", "15:00"),
-    ]
-    events = []
-    for title, sd, ed, venue, address, url, st, et in rows:
-        image = "https://www.city.edogawa.tokyo.jp/images/75173/market_zoo1.jpg" if "ごちそう市" in title else None
-        ev = make_event(title, (date.fromisoformat(sd), date.fromisoformat(ed)), venue, address, url,
-                        "公式ページ確認済み・プレビュー", category="区公式", start_time=st,
-                        end_time=et, image_url=image, priority=1)
-        if ev: events.append(ev)
-    return merge_events(events)
-
 
 def has_unmapped_single_venue_event(events: list[Event]) -> bool:
     """単一会場イベントの座標欠落だけを公開前チェック対象にする。
@@ -3377,77 +3474,25 @@ def has_unmapped_single_venue_event(events: list[Event]) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="江戸川区内イベントiCal/JSON生成")
     parser.add_argument("--months", type=int, default=12, help="公式カレンダーの取得対象月数")
-    parser.add_argument("--bootstrap-preview", action="store_true", help="調査済みイベントだけのプレビュー生成")
     parser.add_argument("--skip-supplements", action="store_true", help="補完サイトの取得を省略")
     args = parser.parse_args()
-    if args.bootstrap_preview:
-        bootstrap_all = bootstrap_events()
-        events, removed_beyond_window = filter_events_by_lookahead(bootstrap_all)
-        reports = {"app_version": APP_VERSION, "mode": "bootstrap-preview", "complete": False,
-                   "warning": "2026-11-26時点で個別詳細ページを確認できたイベントのみ。全件収集ではありません。",
-                   "sources": {}, "date_window": {"today": TODAY.isoformat(),
-                       "max_start_date": (TODAY + timedelta(days=MAX_EVENT_DISPLAY_DAYS)).isoformat(),
-                       "max_lookahead_days": MAX_EVENT_DISPLAY_DAYS,
-                       "removed_beyond_window": removed_beyond_window},
-                   "totals": {"unique_events_before_date_window": len(bootstrap_all),
-                       "removed_beyond_60_days": removed_beyond_window,
-                       "unique_events": len(events), "strict_edogawa_only": True}}
-        mode = "bootstrap-preview"
-        reports["generated_at"] = datetime.now(JST).isoformat()
-        reports["execution_id"] = hashlib.sha256(reports["generated_at"].encode("utf-8")).hexdigest()[:16]
-        ics = build_ics(events, reports["generated_at"], reports["execution_id"]).replace(
-            "X-WR-CALNAME:江戸川区内イベントカレンダー",
-            "X-WR-CALNAME:江戸川区内イベントカレンダー（確認済みプレビュー・未完成）"
-        )
-        payload = to_map_json(events, reports, mode=mode)
-        validate_outputs(ics, events)
-        atomic_write_bundle({OUTPUT_PREVIEW_ICS: ics,
-                             OUTPUT_PREVIEW_JSON: json.dumps(payload, ensure_ascii=False, indent=2),
-                             OUTPUT_PREVIEW_STATUS: json.dumps(reports, ensure_ascii=False, indent=2)})
-        print(f"Generated preview: {OUTPUT_PREVIEW_ICS.name} ({len(events)} events)")
-        print(f"Generated preview: {OUTPUT_PREVIEW_JSON.name}")
-        print(f"Mode: {mode}; complete: false; strict Edogawa-only filter: ON")
-        return 0
-    else:
-        events, reports = scrape_all(months=args.months, include_supplements=not args.skip_supplements)
-        mode = "live"
-        official = reports["sources"].get("江戸川区公式イベントカレンダー", {})
-        csv_schema_recognized = any(
-            "CSV" in n and s.get("status") in ("ok", "zero_valid_rows") and s.get("headers")
-            and int(s.get("candidate_rows", 0) or 0) > 0
-            for n, s in reports["sources"].items()
-        )
-        recognized_csv = any(
-            "CSV" in n and s.get("status") == "ok" and int(s.get("accepted", 0) or 0) > 0
-            for n, s in reports["sources"].items()
-        )
-        primary_event_success = any(
-            int(reports["sources"].get(n, {}).get("accepted", 0) or 0) > 0
-            for n in ("江戸川区イベントカレンダーCSV", "東京都OpenData江戸川区イベント一覧CSV",
-                      "江戸川区公式イベントカレンダー")
-        )
-        calendar_success = int(official.get("calendar_months_successful", 0) or 0)
-        calendar_requested = int(official.get("calendar_months_requested", args.months) or args.months)
-        calendar_healthy = calendar_success >= max(1, int(calendar_requested * 0.6 + 0.999))
-        reports["primary_source_health"] = {
-            "event_csv_schema_recognized": csv_schema_recognized,
-            "recognized_event_csv": recognized_csv,
-            "calendar_months_successful": calendar_success,
-            "calendar_months_requested": calendar_requested,
-            "calendar_healthy": calendar_healthy,
-            "healthy": recognized_csv or calendar_healthy,
-            "primary_event_success": primary_event_success,
-        }
-        if (not events or not reports["primary_source_health"]["healthy"] or not primary_event_success
-            or has_unmapped_single_venue_event(events)):
-            atomic_write(OUTPUT_FAILED_STATUS, json.dumps(reports, ensure_ascii=False, indent=2))
-            raise RuntimeError("イベントが0件、一次取得元の稼働確認失敗、または一次情報から有効イベントを確認できません。公開中のiCal/JSON/ステータスはすべて保持し、失敗診断のみsource_status_failed.jsonへ出力しました。")
-        if not recognized_csv:
-            reports["warnings"].append("イベントCSVは列構成を認識できても有効イベント0件の可能性があります。各CSVのrejected内訳を確認してください。公式カレンダーHTMLで補完しています。")
-        if official.get("status") != "ok" and not recognized_csv:
-            reports["warnings"].append("公式カレンダーで有効イベントを確認できません。source_status.jsonの月別・詳細ページ状態を確認してください。")
-        if any("CSV" in n and s.get("status") == "schema_unrecognized" for n, s in reports["sources"].items()):
-            reports.setdefault("warnings", []).append("CSV列構成が未認識。CSVは採用せず、公式HTMLカレンダー等で補完しました。")
+    events, reports = scrape_all(months=args.months, include_supplements=not args.skip_supplements)
+    health = evaluate_primary_health(reports, events, args.months)
+    reports["primary_source_health"] = health
+    recognized_csv = health["recognized_event_csv"]
+    official = reports["sources"].get(OFFICIAL_CALENDAR_SOURCE, {})
+    for w in health["health_warnings"]:
+        reports["warnings"].append(w)
+    if health["fatal"]:
+        atomic_write(OUTPUT_FAILED_STATUS, json.dumps(reports, ensure_ascii=False, indent=2))
+        verdicts = "; ".join(f"{n}={d['verdict']}({d['reason'][:60]})" for n, d in health["per_source"].items())
+        raise RuntimeError("公開を中止しました（公開中のiCal/JSON/ステータスは保持し、診断のみsource_status_failed.jsonへ出力）。"
+                           " 失敗条件: " + " | ".join(health["failed_conditions"]) + " ／ 一次取得元の診断: " + verdicts)
+    if not recognized_csv:
+        reports["warnings"].append("イベントCSVの採用が0件です。各CSVのdiagnosisとrejected内訳を確認してください。公式カレンダーHTMLで補完しています。")
+    if official.get("status") != "ok" and not recognized_csv:
+        reports["warnings"].append("公式カレンダーで有効イベントを確認できません。source_status.jsonの月別・詳細ページ状態を確認してください。")
+    mode = "live"
     reports["generated_at"] = datetime.now(JST).isoformat()
     reports["execution_id"] = hashlib.sha256(reports["generated_at"].encode("utf-8")).hexdigest()[:16]
     ics = build_ics(events, reports["generated_at"], reports["execution_id"])

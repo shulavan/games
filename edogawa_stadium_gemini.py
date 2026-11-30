@@ -146,7 +146,7 @@ def validate_result(data: dict[str, Any], year: int, month: int) -> list[str]:
 
 def _get(url: str, timeout: int = 25) -> requests.Response:
     response = requests.get(url, timeout=timeout, headers={
-        "User-Agent": "Mozilla/5.0 (compatible; EdogawaEventCalendar/3.2.20)",
+        "User-Agent": "Mozilla/5.0 (compatible; EdogawaEventCalendar/3.2.21)",
         "Accept-Language": "ja,en-US;q=0.8,en;q=0.6",
     })
     response.raise_for_status()
@@ -340,6 +340,17 @@ def collect_stadium_events(app: Any) -> tuple[list[Any], dict[str, Any]]:
                         for value in (start_time, end_time):
                             if value and not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
                                 raise ValueError("invalid_time")
+                        weekday = row.get("weekday")
+                        if weekday and str(weekday).strip() != "月火水木金土日"[event_date.weekday()]:
+                            raise ValueError("weekday_mismatch")
+                        confidence = row.get("confidence")
+                        if confidence is not None:
+                            try:
+                                low = float(confidence) < 0.8
+                            except (TypeError, ValueError):
+                                raise ValueError("invalid_confidence")
+                            if low:
+                                raise ValueError("low_confidence")
                         kind = app.norm(row.get("kind", "event")).lower()
                         prefix = {"reserve": "【予備日】", "closure": "【休場】",
                                   "maintenance": "【整備】"}.get(kind, "")
@@ -352,7 +363,8 @@ def collect_stadium_events(app: Any) -> tuple[list[Any], dict[str, Any]]:
                             description=notes, priority=2,
                         )
                         if not ev:
-                            raise ValueError("event_validation_or_geocoding_failed")
+                            raise ValueError(app.diagnose_rejection(
+                                title, (event_date, event_date), VENUE, ADDRESS, page["url"], notes))
                         key = (ev.start_date, app._title_fingerprint(ev.title), ev.start_time or "")
                         if key in seen:
                             raise ValueError("duplicate")

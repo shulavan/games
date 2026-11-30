@@ -1,5 +1,20 @@
 # 江戸川区イベント iCal v3.2.20
 
+## v3.2.21 変更点（検証修正版）
+
+- **CI失敗の原因**: テストが固定日付(2026-11-28等)を使い、日付が過ぎて失敗 → 生成工程が実行されなかった。`EDOGAWA_TODAY` で「今日」を固定（`tests/__init__.py`）。
+  テスト実行コマンドは `python -m unittest discover -s tests -t . -v`（`-t .` が必須）。
+- **UID**: 衝突を `quality_audit.uid_collision_details` に出力し、`assign_uids()` で必ず一意化。同URL・同日・同開始時刻で終了時刻だけ違う行は統合。
+  CSV配信URLしか持たない行は、タイトル+会場でUIDを生成（旧: 別会場の行が1件に潰れていた）。同一情報源が1URLに複数イベントを載せる場合（球場の月間予定表等）はタイトルが違えば別イベント。
+- **FATAL判定**: `evaluate_primary_health()` に集約。失敗条件と一次取得元ごとの診断(`per_source`)を例外メッセージ・`source_status_failed.json`・Actionsログに出力。
+  旧実装は会場カタログCSVが `recognized_csv` を常に真にしていた。FATAL条件は「統合後0件」「一次3系統(江戸川区CSV/東京都CSV/公式カレンダー)の採用が全て0」「単一会場の座標欠落」。
+- **診断**: 各取得元に `diagnosis.verdict`（communication_failed / parse_failed / parse_zero_candidates / filtered_by_rules / no_upcoming_or_duplicate / ok）。
+  除外理由は `past_event` `location_unverified:*` `geocode_failed_or_out_of_bounds` 等に細分化（旧: `outside_or_unverified_location` に丸め、過去行は無記録）。理由ごとの例は `rejected_samples`。
+  詳細ページ取得の成功は404等を除外して判定（旧: http_statusがあれば成功扱い）。
+- **軽量化**: 未使用のKViewer/ブートストラップ・プレビュー機能、重複テスト2ファイル、ワークフローの重複検証ステップを削除。
+- ワークフローに `geocoding_cache.json` のコミットと失敗要約ステップを追加。
+
+
 ## v3.2.20 修正: 複数会場イベントによる誤FATALを解消
 
 - 複数会場イベントは、誤った単一点GEOを付けないため座標なしで保持する仕様。
