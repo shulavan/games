@@ -1493,25 +1493,97 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     const today = keyOfMs(Date.now()), days = []; for(let i = 0; i < CAL_PANELS * 2; i++) days.push(addDays(today, i));
     return EV.filter(e => e.geo && days.some(k => onDay(e, k)));
   }
+  // 【ver1.6.3】📅は施設アイコンと同じ大きさ。施設（🎭など）と同じ場所なら、その施設のアイコンを📅にします
+  const NEAR_M = 80;
+  function distM(a, b){ const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.sqrt(x * x + y * y) * 6371000; }
+  let GROUPS = [];
+  function eventsNear(ll){ let best = null, bd = Infinity; GROUPS.forEach(g => { const d = distM(ll, g.ll); if(d < bd){ bd = d; best = g; } }); return bd <= NEAR_M ? best : null; }
+  function facilityMarkers(){
+    const out = [];
+    try{ (app._facilityMarkerByKey ? [...app._facilityMarkerByKey.values()] : []).forEach(m => { if(m && m.getLatLng && m._map === app.map) out.push(m); }); }catch(e){}
+    return out;
+  }
+  function venueName(e){ const loc = String(e.location || '').trim(); const p = placeOf(e, e.desc); return (p.venue || loc.split(/[\s　]/)[0] || '').replace(/[（(][^）)]*[）)]\s*$/, '').trim(); }
+  function paintFacility(m, g){
+    const el = m.getElement && m.getElement(); if(!el) return;
+    const poi = el.querySelector('.facility-poi'); if(!poi) return;
+    if(g){
+      if(poi.getAttribute('data-ev') !== String(g.evs.length)){
+        if(!poi.hasAttribute('data-orig')){ const t = [...poi.childNodes].filter(n => n.nodeType === 3).map(n => n.nodeValue).join(''); poi.setAttribute('data-orig', t); }
+        [...poi.childNodes].filter(n => n.nodeType === 3).forEach(n => n.remove());
+        poi.querySelector('.edo-ev-badge')?.remove();
+        poi.insertBefore(document.createTextNode('📅'), poi.firstChild);
+        if(g.evs.length > 1){ const b = document.createElement('b'); b.className = 'edo-ev-badge'; b.textContent = g.evs.length; poi.appendChild(b); }
+        poi.setAttribute('data-ev', String(g.evs.length));
+      }
+    }else if(poi.hasAttribute('data-ev')){
+      [...poi.childNodes].filter(n => n.nodeType === 3).forEach(n => n.remove());
+      poi.querySelector('.edo-ev-badge')?.remove();
+      poi.insertBefore(document.createTextNode(poi.getAttribute('data-orig') || ''), poi.firstChild);
+      poi.removeAttribute('data-ev'); poi.removeAttribute('data-orig');
+    }
+  }
   function syncMapEvents(){
     try{
       if(!app.map || !window.L || !EV) return;
       const list = upcoming();
       const k = keyOfMs(Date.now()) + ':' + EV_AT + ':' + list.length;
-      if(EV_LAYER && EV_LAYER._map === app.map && EV_LAYER_KEY === k) return;
-      if(EV_LAYER){ try{ EV_LAYER.remove(); }catch(e){} }
-      EV_LAYER = L.layerGroup(); EV_LAYER_KEY = k;
-      const groups = {};
-      list.forEach(e => { const g = e.geo.lat.toFixed(5) + ',' + e.geo.lng.toFixed(5); (groups[g] = groups[g] || []).push(e); });
-      Object.keys(groups).forEach(g => {
-        const evs = groups[g].sort((a, b) => (keyOfFirst(a) - keyOfFirst(b)) || (timeSort(a) - timeSort(b)));
-        const html = '<div class="edo-ev-mpin">📅' + (evs.length > 1 ? '<b>' + evs.length + '</b>' : '') + '</div>';
-        const mk = L.marker([evs[0].geo.lat, evs[0].geo.lng], { icon:L.divIcon({ className:'', html, iconSize:[28, 28], iconAnchor:[14, 14] }), zIndexOffset:-200, keyboard:false, title:evs.map(e => e.summary).join(' / ') });
-        mk.on('click', ev => { try{ if(ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent); }catch(_){} showList(evs); });
-        EV_LAYER.addLayer(mk);
+      if(!(EV_LAYER && EV_LAYER._map === app.map && EV_LAYER_KEY === k)){
+        if(EV_LAYER){ try{ EV_LAYER.remove(); }catch(e){} }
+        EV_LAYER = L.layerGroup(); EV_LAYER_KEY = k;
+        // 同じ会場（40m以内）のイベントは1つにまとめます
+        const clusters = [];
+        list.forEach(e => { const ll = { lat:e.geo.lat, lng:e.geo.lng }; const c = clusters.find(c => distM(c.ll, ll) <= 40); if(c) c.evs.push(e); else clusters.push({ ll, evs:[e] }); });
+        GROUPS = clusters.map(c => {
+          const evs = c.evs.sort((a, b) => (keyOfFirst(a) - keyOfFirst(b)) || (timeSort(a) - timeSort(b)));
+          const ll = { lat:evs[0].geo.lat, lng:evs[0].geo.lng };
+          let label = '';
+          try{ label = app._facilityLabelHtml ? app._facilityLabelHtml({ name:venueName(evs[0]) || 'イベント' }, '🏛️') : ''; }catch(e){}
+          const html = '<div class="facility-poi-wrap edo-ev-poi"><div class="facility-poi">📅' + (evs.length > 1 ? '<b class="edo-ev-badge">' + evs.length + '</b>' : '') + '</div>' + label + '</div>';
+          const mk = L.marker([ll.lat, ll.lng], { icon:L.divIcon({ className:'facility-poi-icon', html, iconSize:[78, 78], iconAnchor:[39, 39] }), zIndexOffset:-90, keyboard:false, title:evs.map(e => e.summary).join(' / ') });
+          mk.on('click', ev => { try{ if(ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent); }catch(_){} openGroup(evs); });
+          EV_LAYER.addLayer(mk);
+          return { ll, evs, mk };
+        });
+        EV_LAYER.addTo(app.map);
+      }
+      // 施設と同じ場所：施設のアイコンを📅にして、別の📅は出しません
+      const fac = facilityMarkers(), used = new Set();
+      fac.forEach(m => { const g = eventsNear(m.getLatLng()); paintFacility(m, g); if(g) used.add(g); });
+      GROUPS.forEach(g => {
+        const hide = used.has(g);
+        if(hide && EV_LAYER.hasLayer(g.mk)) EV_LAYER.removeLayer(g.mk);
+        if(!hide && !EV_LAYER.hasLayer(g.mk)) EV_LAYER.addLayer(g.mk);
       });
-      EV_LAYER.addTo(app.map);
     }catch(err){ console.warn('[v213] map events', err); }
+  }
+  const orf = app.renderFacilityMarkers && app.renderFacilityMarkers.bind(app);
+  if(orf){ app.renderFacilityMarkers = function(...a){ const r = orf(...a); try{ setTimeout(syncMapEvents, 0); }catch(e){} return r; }; }
+  function openGroup(evs){ if(evs.length === 1) showDetail(evs[0]); else showList(evs); }
+  // 施設の詳細：近くにイベントがあれば、1件ならイベントの詳細、2件以上なら住所の下にイベントの一覧を入れます
+  const osf = app.showFacilityDetail && app.showFacilityDetail.bind(app);
+  if(osf){
+    app.showFacilityDetail = function(loc, ...rest){
+      const g = (loc && Number.isFinite(+loc.lat)) ? eventsNear({ lat:+loc.lat, lng:+loc.lng }) : null;
+      if(g && g.evs.length === 1){ showDetail(g.evs[0]); return; }
+      const r = osf(loc, ...rest);
+      try{
+        document.getElementById('facility-events')?.remove();
+        if(g){
+          const box = document.createElement('div'); box.id = 'facility-events';
+          box.innerHTML = '<div class="fe-h">📅 この場所のイベント（' + g.evs.length + '件）</div>' +
+            g.evs.map((e, i) => '<button type="button" class="fe-pick" data-i="' + i + '"><span class="pd">' + esc(fmtRange(e)) + '</span><span class="pn">' + esc(e.summary) + '</span></button>').join('');
+          box.querySelectorAll('.fe-pick').forEach(b => b.onclick = () => showDetail(g.evs[Number(b.getAttribute('data-i'))]));
+          const anchor = document.getElementById('facility-address-row') || document.getElementById('facility-modal-title');
+          if(anchor){
+            const after = anchor.id === 'facility-address-row' ? anchor : null;
+            if(after) after.parentNode.insertBefore(box, after.nextSibling);
+            else document.querySelector('#facility-modal .p-4.pt-3')?.prepend(box);
+          }
+        }
+      }catch(err){ console.warn('[v213] facility events', err); }
+      return r;
+    };
   }
   // 14日のうち最初に開催される日（並べ替え用）
   function keyOfFirst(e){ const today = keyOfMs(Date.now()); for(let i = 0; i < CAL_PANELS * 2; i++){ const k = addDays(today, i); if(onDay(e, k)) return k; } return 99999999; }
@@ -1751,7 +1823,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   setInterval(() => { const el = document.getElementById('edo-today-ev'); if(el && el.classList.contains('show')) renderToday(); }, 60000);
 
   // 点検用
-  window.__EDOGAWA_CAL = { luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
+  window.__EDOGAWA_CAL = { _setEV:t => { EV = parseICS(t); EV_AT = Date.now(); syncMapEvents(); }, groups:() => GROUPS, luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
 })();
 </script>
 <style id="edogawa-v213-css">
@@ -1861,6 +1933,13 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 #edo-ev-modal .lucky .ve{font-size:36px;line-height:1}
 #edo-ev-modal .lucky small{display:block;font-size:11.5px;font-weight:800;opacity:.85}
 @keyframes edoLucky{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.05);opacity:1}100%{transform:scale(1)}}
+.facility-poi .edo-ev-badge{position:absolute;right:-4px;top:-4px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:#ef4444;color:#fff;font-size:14px;line-height:24px;text-align:center;font-weight:900;font-family:system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.edo-ev-poi .facility-poi{border-color:#ef4444}
+#facility-events{margin:4px 0 6px}
+#facility-events .fe-h{font-size:13px;font-weight:900;margin:2px 0 6px}
+#facility-events .fe-pick{display:block;width:100%;text-align:left;border:1px solid rgba(148,163,184,.45);background:rgba(148,163,184,.12);color:inherit;border-radius:12px;padding:8px 10px;margin-top:6px}
+#facility-events .fe-pick .pd{display:block;font-size:11.5px;font-weight:800;opacity:.8}
+#facility-events .fe-pick .pn{display:block;font-size:13.5px;font-weight:900;line-height:1.45}
 </style>
 
 <script id="edogawa-v39-footer">(function(){"use strict";const app=window.EdogawaSugoroku;if(!app)return;function relabel(){const btn=document.getElementById("roll-dice-btn");const label=document.getElementById("roll-dice-btn-label");if(!btn||!label)return;const cp=app.players?.[app.currentPlayerIdx];if(!cp)return;const dieIcon=btn.querySelector("span:first-child");let stateText="";if(cp.skipTurn)stateText=cp.skipTurnType==="railTransfer"?"🚉 乗換中 1回休み":"🛌 1回休み";else if(cp.wheelchairTurns>0)stateText=`🦽 ケガ中 あと${cp.wheelchairTurns}回`;const box=document.getElementById("active-player-footer");const nlen=String(cp.name||"").length;if(box){box.classList.toggle("is-long-name",nlen>=5);box.classList.toggle("is-long-name6",nlen>=6)}const badge=document.getElementById("active-player-status-badge");if(badge){if(cp.skipTurn)badge.textContent="1回休み";else if(cp.wheelchairTurns>0)badge.textContent=`ケガ あと${cp.wheelchairTurns}回`}if(stateText){btn.classList.add("is-state-only");if(dieIcon)dieIcon.style.display="none";label.innerHTML=stateText}else{btn.classList.remove("is-state-only");if(dieIcon)dieIcon.style.display=""}}EdoU.hook.after("updateHUD",(function(){try{relabel()}catch(e){}}));app._v38Relabel=relabel})();</script>
