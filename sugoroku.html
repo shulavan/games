@@ -1384,19 +1384,156 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     }).join('\n').trim();
     const place = placeOf(e, desc);
     // 【ver1.6.3】画像のあるイベントは、いちばん上に横幅いっぱいで表示（上の部分は説明と一緒にスクロール、下のボタンは固定）
-    m.innerHTML = '<div class="bx" role="dialog" aria-modal="true"><div class="sc">' +
+    // 【ver1.6.3】上に「シェア」「✕」（閉じる）。下は「くわしく見る」と「カレンダーに登録」／「参加した内容を投稿」
+    m.innerHTML = '<div class="bx" role="dialog" aria-modal="true"><div class="hdr"><span class="hdr-t">📅 イベント</span>' +
+      '<button type="button" class="shr" aria-label="シェア" title="このイベントをシェア"><img alt="シェア" referrerpolicy="no-referrer"></button>' +
+      '<button type="button" class="cl" aria-label="閉じる" title="閉じる">✕</button></div><div class="sc">' +
       (img ? '<img class="im" alt="" src="' + esc(img) + '" referrerpolicy="no-referrer" loading="eager">' : '') +
       '<div class="tl">📅 ' + esc(e.summary) + '</div>' +
       '<div class="row">🕘 ' + esc(fmtRange(e)) + '</div>' +
       (e.location || place.addr || place.venue ? '<div class="row">📍 ' + locationHtml(e, place) + '</div>' : '') +
       (desc ? (() => { const h = descHtml(desc, place, e); return h ? '<div class="ds">' + h + '</div>' : ''; })() : '') + '</div><div class="ft">' +
       (e.url ? '<a class="lk" href="' + esc(e.url) + '" target="_blank" rel="noopener">🔗 くわしく見る（江戸川区のページ）</a>' : '') +
-      '<div class="bt"><button type="button" class="reg">📅 予定登録</button><button type="button" class="cl">閉じる</button></div></div></div>';
+      '<div class="bt"><button type="button" class="reg"><span class="r1">📅 カレンダーに登録</span><span class="r2"></span></button></div></div></div>';
     const im = m.querySelector('.im'); if(im) im.onerror = () => im.remove();
     m.querySelector('.sc').scrollTop = 0;
     m.classList.add('show');
     m.querySelector('.cl').onclick = () => m.classList.remove('show');
-    m.querySelector('.reg').onclick = () => registerEvent(e);
+    const si = m.querySelector('.shr img'); if(si) si.src = shareIcon(m.querySelector('.bx'));
+    m.querySelector('.shr').onclick = () => shareEvent(e);
+    setupAction(e, m);
+  }
+
+  // ---------- 【ver1.6.3】シェア（このイベントの詳細を開くURL：sugoroku.html?ev=…） ----------
+  const SHARE_IMG = { white:'https://shulavan.github.io/img/shareWhite.png', black:'https://shulavan.github.io/img/shareBlack.png' };
+  function shareIcon(bx){
+    try{ const c = getComputedStyle(bx).backgroundColor.match(/\d+(\.\d+)?/g).map(Number); const lum = (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000; return lum > 150 ? SHARE_IMG.black : SHARE_IMG.white; }catch(e){ return SHARE_IMG.white; }
+  }
+  function evKey(e){ return String(e.uid || e.summary || '').split('@')[0].replace(/[^0-9A-Za-z_-]/g, '').slice(0, 40); }
+  function shareUrl(e){ return location.origin + location.pathname + '?ev=' + encodeURIComponent(evKey(e)); }
+  function shareText(e){
+    const t = String(e.summary || '').replace(/\s*\[[^\]]*\]\s*$/, '');
+    return '📅 ' + t + '\n🕘 ' + fmtRange(e) + (e.location ? '\n📍 ' + e.location : '') + '\n江戸川双六でイベントを見る👇';
+  }
+  async function shareEvent(e){
+    const url = shareUrl(e), text = shareText(e), title = String(e.summary || 'イベント').replace(/\s*\[[^\]]*\]\s*$/, '');
+    try{ if(navigator.share){ await navigator.share({ title, text, url }); return; } }catch(err){ if(err && err.name === 'AbortError') return; }
+    try{ await navigator.clipboard.writeText(text + '\n' + url); }catch(err){}
+    const w = window.open('https://line.me/R/msg/text/?' + encodeURIComponent(text + '\n' + url), '_blank', 'noopener');
+    if(!w) toast('🔗 イベントのURLをコピーしました。LINEなどに貼りつけて送ってください。');
+  }
+  // 共有されたURL（?ev=…）で開いたら、トップページが出たところでそのイベントを表示します
+  (function(){
+    let key = ''; try{ key = new URLSearchParams(location.search).get('ev') || ''; }catch(e){}
+    if(!key) return;
+    try{ const u = new URL(location.href); u.searchParams.delete('ev'); history.replaceState(null, '', u.toString()); }catch(e){}
+    const t0 = Date.now();
+    const tryOpen = () => {
+      const lobby = document.getElementById('lobby-screen');
+      if(Date.now() - t0 > 60000) return;
+      if(!lobby || lobby.classList.contains('hidden') || !EV){ setTimeout(tryOpen, 500); return; }
+      const e = EV.find(x => evKey(x) === key.replace(/[^0-9A-Za-z_-]/g, ''));
+      if(!e){ toast('📅 このイベントは見つかりませんでした（終了したイベントかもしれません）'); return; }
+      openEvent(e);
+    };
+    setTimeout(tryOpen, 600);
+  })();
+
+  // ---------- 【ver1.6.3】「カレンダーに登録」／「参加した内容を投稿」と宝くじのプレゼント ----------
+  //   ・イベントの場所の近くにいない／いまの時間のイベントでない → 「カレンダーに登録」：宝くじ 連番10枚・バラ10枚
+  //   ・イベントの場所の近く（300m以内）で、今日のいまの時間帯のイベント → 「参加した内容を投稿」：投稿すると 連番500枚・バラ500枚
+  //   ・プレゼントは、どちらもイベントごとに1回まで
+  const REWARD_KEY = 'edogawa_event_reward_v1', NEAR_EVENT_M = 300;
+  function rewardState(){ try{ return JSON.parse(localStorage.getItem(REWARD_KEY) || 'null') || { cal:{}, post:{} }; }catch(e){ return { cal:{}, post:{} }; } }
+  function rewardSave(o){ try{ localStorage.setItem(REWARD_KEY, JSON.stringify(o)); }catch(e){} }
+  function happeningNow(e){
+    const now = Date.now(), k = keyOfMs(now);
+    if(!onDay(e, k)) return false;
+    if(e.start.allDay) return true;
+    const hm = ms => { const p = jstParts(ms); return p.hh * 60 + p.mi; };
+    const n = hm(now), st = hm(e.start.ms), en = e.end && !e.end.allDay ? hm(e.end.ms) : 24 * 60;
+    return n >= st - 30 && n <= (en > st ? en : 24 * 60) + 30;                // 30分前から、終わって30分後まで
+  }
+  function setupAction(e, m){
+    const btn = m.querySelector('.reg'); if(!btn) return;
+    const id = e.uid || e.summary, st = rewardState();
+    const paint = mode => {
+      btn.classList.toggle('post', mode === 'post');
+      btn.querySelector('.r1').textContent = mode === 'post' ? '✍️ 参加した内容を投稿' : '📅 カレンダーに登録';
+      const got = mode === 'post' ? st.post[id] : st.cal[id];
+      btn.querySelector('.r2').textContent = got ? '🎁 プレゼントは受け取りずみ' : (mode === 'post' ? '🎁 宝くじ 連番500枚・バラ500枚プレゼント' : '🎁 宝くじ 連番10枚・バラ10枚プレゼント');
+      btn.onclick = () => mode === 'post' ? postParticipation(e, m) : calendarRegister(e);
+    };
+    paint('cal');
+    if(!e.geo || !happeningNow(e) || typeof app.visitedGetPosition !== 'function') return;
+    Promise.resolve(app.visitedGetPosition()).then(pos => {
+      if(!pos || !m.classList.contains('show') || m.__ev !== id) return;
+      if(distM({ lat:pos.lat, lng:pos.lng }, e.geo) <= NEAR_EVENT_M + Math.min(200, Number(pos.acc) || 0)) paint('post');
+    }).catch(() => {});
+    m.__ev = id;
+  }
+  // 宝くじのプレゼント（ゲーム中なら今の自分に、そうでなければ次に遊ぶときに入ります）
+  const GIFT_KEY = 'edogawa_post_gift_v1';
+  function giftLottery(renban, bara, title, kind){
+    const lobby = document.getElementById('lobby-screen');
+    const inGame = !!(lobby && lobby.classList.contains('hidden') && (app.players || []).length);
+    const p = inGame && !(app.isMultiplayer && !app.isHost) ? localPlayer() : null;
+    let later = false;
+    if(p && app.lotteryStore){
+      const L = app.lotteryStore(p), pad5 = () => String(Math.floor(10000 + Math.random() * 89990));
+      const tk = [];
+      for(let i = 0; i < renban; i += 10){ const b = pad5(); for(let j = 0; j < 10 && i + j < renban; j++) tk.push({ type:'連番', number:b + j, gift:true }); }
+      for(let i = 0; i < bara; i++) tk.push({ type:'バラ', number:pad5() + Math.floor(Math.random() * 10), gift:true });
+      L.tickets = (L.tickets || []).concat(tk);
+      L.renban = (Number(L.renban) || 0) + renban; L.bara = (Number(L.bara) || 0) + bara;
+      L.giftRenban = (Number(L.giftRenban) || 0) + renban; L.giftBara = (Number(L.giftBara) || 0) + bara;
+      try{ app.addLog && app.addLog('🎁 ' + p.name + '：' + kind + 'のお礼に宝くじ（連番' + renban + '枚・バラ' + bara + '枚）をもらいました。次の購入・抽選の分に入ります。'); }catch(err){}
+      try{ app.saveGameState && app.saveGameState(); app.updateHUD && app.updateHUD(); }catch(err){}
+    }else{
+      later = true;
+      try{ const g = JSON.parse(localStorage.getItem(GIFT_KEY) || 'null') || { renban:0, bara:0 }; g.renban = (g.renban | 0) + renban; g.bara = (g.bara | 0) + bara; localStorage.setItem(GIFT_KEY, JSON.stringify(g)); }catch(err){}
+    }
+    let el = document.getElementById('edo-post-gift');
+    if(!el){ el = document.createElement('div'); el.id = 'edo-post-gift'; el.setAttribute('data-app', '1'); document.body.appendChild(el); }
+    el.innerHTML = '<div class="pg-ic">🎁🎫</div><div class="pg-t">' + esc(title) + '</div><div class="pg-s">' + esc(kind) + 'のお礼に、江戸川ジャンボ宝くじ<br><b>連番' + renban + '枚・バラ' + bara + '枚</b>をプレゼント</div>' +
+      '<div class="pg-n">' + (later ? '次にゲームを遊ぶときに、次の購入・抽選の分に入ります' : '次の購入・抽選の分に入ります') + '</div>';
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(el.__t); el.__t = setTimeout(() => el.classList.remove('show'), 4500); el.onclick = () => el.classList.remove('show');
+    return { renban, bara, later };
+  }
+  function calendarRegister(e){
+    registerEvent(e);
+    const id = e.uid || e.summary, st = rewardState();
+    if(st.cal[id]) return;
+    st.cal[id] = Date.now(); rewardSave(st);
+    setTimeout(() => giftLottery(10, 10, 'カレンダーに登録しました！', '📅 イベントの予定登録'), 900);
+    const m = document.getElementById('edo-ev-modal'); const r2 = m && m.querySelector('.reg .r2'); if(r2) r2.textContent = '🎁 プレゼントは受け取りずみ';
+  }
+  async function postParticipation(e, m){
+    if(typeof app.openFacilityReviewFor !== 'function'){ calendarRegister(e); return; }
+    const p = placeOf(e, e.desc), name = p.venue || String(e.location || '').split(/[\s　]/)[0] || 'イベント会場';
+    m.classList.remove('show');
+    const ok = await app.openFacilityReviewFor({ name, lat:e.geo.lat, lng:e.geo.lng, emoji:'📅' });
+    if(!ok) return;
+    try{
+      if(app.visitedPinDraft) app.visitedPinDraft.edoEvent = e.uid || e.summary;
+      const t = String(e.summary || '').replace(/\s*\[[^\]]*\]\s*$/, '');
+      const ti = document.getElementById('visited-pin-form-title'); if(ti) ti.textContent = '📅 イベントに参加した内容を投稿';
+      const lo = document.getElementById('visited-pin-form-location'); if(lo) lo.textContent = t + '（' + name + '）';
+      const no = document.getElementById('visited-pin-note'); if(no && !no.value) no.value = '「' + t + '」に参加しました！\n';
+    }catch(err){}
+  }
+  // 投稿が保存されたとき：イベント参加の投稿なら、ふだんのお礼の代わりに 連番500枚・バラ500枚
+  const opg = app.__edoPostGift;
+  if(typeof opg === 'function'){
+    app.__edoPostGift = function(...a){
+      const id = app.visitedPinDraft && app.visitedPinDraft.edoEvent;
+      if(id){
+        const st = rewardState();
+        if(!st.post[id]){ st.post[id] = Date.now(); rewardSave(st); return giftLottery(500, 500, '投稿ありがとうございます！', '📅 イベント参加の投稿'); }
+      }
+      return opg.apply(this, a);
+    };
   }
   function openMapNow(){
     // 投稿マップ（行ったところ）の画面にします（通信を待たずに地図を出します）
@@ -1996,6 +2133,16 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 .edo-cal-panel .ev{position:relative;border-width:0 !important}
 .edo-cal-panel .ev+.ev::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:rgba(148,163,184,.45);pointer-events:none}
 .edo-cal-panel .ev.adfirst::before{height:2px;background:rgba(100,116,139,.85)}
+#edo-ev-modal .hdr{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:10px 12px 8px;border-bottom:1px solid rgba(148,163,184,.3)}
+#edo-ev-modal .hdr-t{flex:1 1 auto;font-size:13px;font-weight:900;opacity:.8}
+#edo-ev-modal .hdr button{flex:0 0 40px;width:40px;height:40px;border-radius:12px;border:1px solid rgba(148,163,184,.5);background:rgba(148,163,184,.14);color:inherit;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:900;line-height:1;padding:0;cursor:pointer}
+#edo-ev-modal .hdr .shr img{width:22px;height:22px;display:block;pointer-events:none}
+#edo-ev-modal .bx>.sc{padding-top:12px !important}
+#edo-ev-modal .im{margin-top:-12px !important}
+#edo-ev-modal .bt .reg{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:52px}
+#edo-ev-modal .bt .reg .r1{font-size:15px;font-weight:900}
+#edo-ev-modal .bt .reg .r2{font-size:11px;font-weight:800;opacity:.85}
+#edo-ev-modal .bt .reg.post{background:linear-gradient(180deg,#22c55e,#15803d);color:#fff}
 </style>
 
 <script id="edogawa-v39-footer">(function(){"use strict";const app=window.EdogawaSugoroku;if(!app)return;function relabel(){const btn=document.getElementById("roll-dice-btn");const label=document.getElementById("roll-dice-btn-label");if(!btn||!label)return;const cp=app.players?.[app.currentPlayerIdx];if(!cp)return;const dieIcon=btn.querySelector("span:first-child");let stateText="";if(cp.skipTurn)stateText=cp.skipTurnType==="railTransfer"?"🚉 乗換中 1回休み":"🛌 1回休み";else if(cp.wheelchairTurns>0)stateText=`🦽 ケガ中 あと${cp.wheelchairTurns}回`;const box=document.getElementById("active-player-footer");const nlen=String(cp.name||"").length;if(box){box.classList.toggle("is-long-name",nlen>=5);box.classList.toggle("is-long-name6",nlen>=6)}const badge=document.getElementById("active-player-status-badge");if(badge){if(cp.skipTurn)badge.textContent="1回休み";else if(cp.wheelchairTurns>0)badge.textContent=`ケガ あと${cp.wheelchairTurns}回`}if(stateText){btn.classList.add("is-state-only");if(dieIcon)dieIcon.style.display="none";label.innerHTML=stateText}else{btn.classList.remove("is-state-only");if(dieIcon)dieIcon.style.display=""}}EdoU.hook.after("updateHUD",(function(){try{relabel()}catch(e){}}));app._v38Relabel=relabel})();</script>
