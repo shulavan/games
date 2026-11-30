@@ -1632,6 +1632,10 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     return (mobile ? 'https://calendar.google.com/calendar/r/eventedit?text=' : 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=') + encodeURIComponent(calText(e)) + '&dates=' + dates +
       '&details=' + encodeURIComponent(calDetails(e)) + '&location=' + encodeURIComponent(e.location || '') + '&ctz=Asia%2FTokyo';
   }
+  function gcalAppIntent(e){
+    const u = googleCalUrl(e);
+    return 'intent://' + u.replace(/^https:\/\//, '') + '#Intent;scheme=https;package=com.google.android.calendar;S.browser_fallback_url=' + encodeURIComponent(u) + ';end';
+  }
   function androidIntent(e){
     const o = occurrence(e);
     const b = o.allDay ? Date.UTC(Math.floor(o.startK / 10000), Math.floor(o.startK / 100) % 100 - 1, o.startK % 100) : o.st;
@@ -1648,9 +1652,11 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const android = /Android/i.test(ua);
     try{
-      // Android：Chrome からは標準カレンダーの「予定を追加」画面を直接は呼び出せない（ブラウザから開けるアプリ画面に限られる）ため、
-      //   Googleカレンダーの予定作成リンク（アプリが入っていればアプリで、なければスマホ向けの画面で開きます）を使います
-      if(android){ openUrl(googleCalUrl(e, true), true); toast('📅 Googleカレンダーの予定追加画面を開きました。「保存」を押すと登録できます'); return; }
+      // Android：Chrome からは標準カレンダーの「予定を追加」画面を直接は呼び出せないため、
+      //   Googleカレンダーアプリに予定作成リンク（render?action=TEMPLATE）を渡して、アプリの予定作成画面を開きます
+      //   （r/eventedit だとアプリは開いても予定作成にならない／ブラウザ経由だとパソコン版の画面になるため）
+      //   アプリが入っていないときは、ブラウザで予定作成画面を開きます
+      if(android){ openUrl(gcalAppIntent(e)); toast('📅 Googleカレンダーの予定作成画面を開きました。「保存」を押すと登録できます'); return; }
       if(ios){ openUrl('data:text/calendar;charset=utf-8,' + encodeURIComponent(icsOf(e))); toast('📅「カレンダーに追加」を押すと登録できます'); return; }
       openUrl(googleCalUrl(e), true); toast('📅 Googleカレンダーの予定追加画面を開きました。「保存」を押すと登録できます');
     }catch(err){ console.warn('[v213]', err); }
@@ -2055,7 +2061,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   setInterval(() => { const el = document.getElementById('edo-today-ev'); if(el && el.classList.contains('show')) renderToday(); }, 60000);
 
   // 点検用
-  window.__EDOGAWA_CAL = { googleCalUrl, androidIntent, occurrence, _setEV:t => { EV = parseICS(t); EV_AT = Date.now(); syncMapEvents(); }, groups:() => GROUPS, luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
+  window.__EDOGAWA_CAL = { googleCalUrl, gcalAppIntent, androidIntent, occurrence, _setEV:t => { EV = parseICS(t); EV_AT = Date.now(); syncMapEvents(); }, groups:() => GROUPS, luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
 })();
 </script>
 <style id="edogawa-v213-css">
