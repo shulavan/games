@@ -1594,21 +1594,52 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Edogawa Sugoroku//JP', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT'].concat(body, ['END:VEVENT', 'END:VCALENDAR']).map(fold).join('\r\n') + '\r\n';
   }
   function toast(t){ try{ if(app.showToast) return app.showToast(t); }catch(e){} let el = document.getElementById('edo-ev-toast'); if(!el){ el = document.createElement('div'); el.id = 'edo-ev-toast'; document.body.appendChild(el); } el.textContent = t; el.classList.add('show'); clearTimeout(el.__t); el.__t = setTimeout(() => el.classList.remove('show'), 3200); }
+  // 【ver1.6.3】カレンダーに登録：.ics を渡すだけだと、受け取ったあと開かずに終わることが多いので、
+  //   端末ごとに「カレンダーの新しい予定の画面」を直接開きます（あとは「保存」を押すだけ）
+  //     Android：端末の標準カレンダーの予定追加画面（開けないときは Google カレンダーの追加画面）
+  //     iPhone ：「カレンダーに追加」の画面（.ics）
+  //     パソコン：Google カレンダーの追加画面（新しいタブ）
+  //   何日も続く「時間あり」のイベント（展示会など）は、今日から近い開催日の1日分を登録します
+  function occurrence(e){
+    const s = e.start, en = e.end;
+    if(s.allDay){ const endK = en && en.allDay ? en.k : addDays(s.k, 1); return { allDay:true, startK:s.k, endK }; }
+    const sk = keyOfMs(s.ms), ek = en && !en.allDay ? keyOfMs(Math.max(s.ms, en.ms - 1)) : sk;
+    if(ek === sk || !en || en.allDay) return { allDay:false, st:s.ms, en:en && !en.allDay ? en.ms : s.ms + 3600000 };
+    const today = keyOfMs(Date.now());
+    let k = sk; for(let i = 0; i < 400; i++){ const d = addDays(today, i); if(d > ek) break; if(d >= sk){ k = d; break; } }
+    const tod = ms => ms - msOfKey(keyOfMs(ms));
+    let a = msOfKey(k) + tod(s.ms), b = msOfKey(k) + tod(en.ms); if(b <= a) b = a + 3600000;
+    return { allDay:false, st:a, en:b };
+  }
+  function gTime(ms){ return new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
+  function calText(e){ return String(e.summary || '').replace(/\s*\[[^\]]*\]\s*$/, ''); }
+  function calDetails(e){ return (String(e.desc || '').replace(/^詳細:\s*https?:\/\/\S+\s*/, '').trim().slice(0, 1200) + (e.url ? '\n\n' + e.url : '')).trim(); }
+  function googleCalUrl(e){
+    const o = occurrence(e);
+    const dates = o.allDay ? (o.startK + '/' + o.endK) : (gTime(o.st) + '/' + gTime(o.en));
+    return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(calText(e)) + '&dates=' + dates +
+      '&details=' + encodeURIComponent(calDetails(e)) + '&location=' + encodeURIComponent(e.location || '') + '&ctz=Asia%2FTokyo';
+  }
+  function androidIntent(e){
+    const o = occurrence(e);
+    const b = o.allDay ? Date.UTC(Math.floor(o.startK / 10000), Math.floor(o.startK / 100) % 100 - 1, o.startK % 100) : o.st;
+    const en = o.allDay ? Date.UTC(Math.floor(o.endK / 10000), Math.floor(o.endK / 100) % 100 - 1, o.endK % 100) : o.en;
+    const q = v => encodeURIComponent(String(v || '').slice(0, 900)).replace(/;/g, '%3B');
+    return 'intent:#Intent;action=android.intent.action.INSERT;type=vnd.android.cursor.item/event;' +
+      'S.title=' + q(calText(e)) + ';S.eventLocation=' + q(e.location) + ';S.description=' + q(calDetails(e)) + ';' +
+      'l.beginTime=' + b + ';l.endTime=' + en + ';' + (o.allDay ? 'B.allDay=true;' : '') +
+      'S.browser_fallback_url=' + encodeURIComponent(googleCalUrl(e)) + ';end';
+  }
+  function openUrl(u, newTab){ if(typeof app.__edoOpenUrl === 'function') return app.__edoOpenUrl(u, newTab); if(newTab){ const w = window.open(u, '_blank', 'noopener'); if(w) return; } location.href = u; }
   async function registerEvent(e){
-    const text = icsOf(e);
-    let copied = false;
-    try{ if(navigator.clipboard && navigator.clipboard.writeText){ await navigator.clipboard.writeText(text); copied = true; } }catch(err){}
+    const ua = navigator.userAgent;
+    const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const android = /Android/i.test(ua);
     try{
-      const blob = new Blob([text], { type:'text/calendar;charset=utf-8' });
-      const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      if(ios){ location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(text); }   // iPhone は「カレンダーに追加」画面になります
-      else{
-        const u = URL.createObjectURL(blob), a = document.createElement('a');
-        a.href = u; a.download = 'edogawa-event.ics'; document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(u), 30000);
-      }
+      if(android){ openUrl(androidIntent(e)); toast('📅 カレンダーの予定追加画面を開きました。「保存」を押すと登録できます'); return; }
+      if(ios){ openUrl('data:text/calendar;charset=utf-8,' + encodeURIComponent(icsOf(e))); toast('📅「カレンダーに追加」を押すと登録できます'); return; }
+      openUrl(googleCalUrl(e), true); toast('📅 Googleカレンダーの予定追加画面を開きました。「保存」を押すと登録できます');
     }catch(err){ console.warn('[v213]', err); }
-    toast(copied ? '📅 カレンダーに登録するファイルを開きました（予定の内容はコピーもしました）' : '📅 カレンダーに登録するファイルを開きました');
   }
 
   // ---------- 【ver1.6.3】双六マップにも、今日から14日間のイベントを📅で表示 ----------
@@ -2010,7 +2041,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   setInterval(() => { const el = document.getElementById('edo-today-ev'); if(el && el.classList.contains('show')) renderToday(); }, 60000);
 
   // 点検用
-  window.__EDOGAWA_CAL = { _setEV:t => { EV = parseICS(t); EV_AT = Date.now(); syncMapEvents(); }, groups:() => GROUPS, luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
+  window.__EDOGAWA_CAL = { googleCalUrl, androidIntent, occurrence, _setEV:t => { EV = parseICS(t); EV_AT = Date.now(); syncMapEvents(); }, groups:() => GROUPS, luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
 })();
 </script>
 <style id="edogawa-v213-css">
