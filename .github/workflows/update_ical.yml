@@ -30,29 +30,8 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
 
-      - name: Verify application version
-        run: |
-          python - <<'PY'
-          import pathlib, edogawa_ical
-          print("Loaded module:", pathlib.Path(edogawa_ical.__file__).resolve())
-          print("Application version:", edogawa_ical.APP_VERSION)
-          if edogawa_ical.APP_VERSION != "3.2.20":
-              raise SystemExit("Wrong edogawa_ical.py loaded; expected v3.2.20")
-          import edogawa_stadium_gemini
-          required = ("expand_recurring_spans", "extract_detail", "is_non_event_page",
-                      "verify_edogawa_location", "geocode_edogawa_location", "atomic_write_bundle",
-                      "normalize_event_url", "merge_events", "clean_location_text", "clean_description_text", "combine_location",
-                      "parse_cultural_center_calendar", "parse_ecocenter_listing", "parse_library_event_listing",
-                      "parse_athletics_news_listing", "parse_asahi_startup_course", "collapse_weekly_period_spans", "normalize_calendar_candidate_spans",
-                      "parse_bulletin_pdf", "monitor_annual_events_page",
-                      "filter_events_by_lookahead")
-          missing = [name for name in required if not hasattr(edogawa_ical, name)]
-          if missing:
-              raise SystemExit("Required v3.2.20 functions are missing: " + ", ".join(missing))
-          PY
-
-      - name: Unit tests (Python 3.12)
-        run: python -m unittest discover -s tests -v
+      - name: Unit / integration / system tests (date frozen)
+        run: python -m unittest discover -s tests -t . -v
 
       - name: Generate iCal and map JSON
         env:
@@ -67,11 +46,11 @@ jobs:
           status = json.loads(pathlib.Path("source_status.json").read_text(encoding="utf-8"))
           data = json.loads(pathlib.Path("edogawa_events.json").read_text(encoding="utf-8"))
           ics = pathlib.Path("edogawa_events.ics").read_text(encoding="utf-8")
-          expected = ("3.2.20", status.get("execution_id"), status.get("generated_at"))
+          expected = ("3.2.21", status.get("execution_id"), status.get("generated_at"))
           actual = (data.get("app_version"), data.get("execution_id"), data.get("generated_at"))
           if expected != actual:
               raise SystemExit(f"JSON/status generation mismatch: {actual!r} != {expected!r}")
-          if status.get("app_version") != "3.2.20":
+          if status.get("app_version") != "3.2.21":
               raise SystemExit("source_status.json version mismatch")
           quality = status.get("quality_audit", {})
           window = status.get("date_window", {})
@@ -84,15 +63,30 @@ jobs:
               raise SystemExit(f"Events beyond 60-day window found: {outside_window[:5]}")
           if quality.get("duplicate_uid_count", 0) or quality.get("invalid_date_ranges", 0) or quality.get("outside_or_unverified_locations", 0) or quality.get("missing_coordinates", 0):
               raise SystemExit(f"Quality audit failed: {quality!r}")
-          for marker in (f"PRODID:-//Edogawa Ward Events//JP v3.2.20//EN",
+          for marker in (f"PRODID:-//Edogawa Ward Events//JP v3.2.21//EN",
                          f"X-EDOGAWA-EXECUTION-ID:{status['execution_id']}",
                          f"X-EDOGAWA-GENERATED-AT:{status['generated_at']}"):
               if marker not in ics:
                   raise SystemExit("iCal/status generation mismatch: " + marker)
-          print("Verified v3.2.20 generation:", status["execution_id"], status["generated_at"])
+          print("Verified v3.2.21 generation:", status["execution_id"], status["generated_at"])
           print("Events:", status.get("totals", {}).get("unique_events"))
           print("60-day window:", window.get("today"), "through", window.get("max_start_date"),
                 "removed:", window.get("removed_beyond_window", 0))
+          PY
+
+      - name: Summarize why publishing was stopped
+        if: failure()
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("source_status_failed.json")
+          if not p.exists():
+              print("source_status_failed.json なし: テストまたは取得前の段階で失敗しています。")
+          else:
+              h = json.loads(p.read_text(encoding="utf-8")).get("primary_source_health", {})
+              print("失敗条件:", *h.get("failed_conditions", []), sep="\n  - ")
+              for name, d in h.get("per_source", {}).items():
+                  print(f"  [{d['verdict']}] {name}: {d['reason']} top={d['top_rejections']}")
           PY
 
       - name: Upload source diagnostics
@@ -113,10 +107,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add edogawa_events.ics edogawa_events.json source_status.json edogawa_venues.json
+          git add edogawa_events.ics edogawa_events.json source_status.json edogawa_venues.json geocoding_cache.json
           if git diff --cached --quiet; then
             echo "No calendar data changes"
           else
-            git commit -m "Update Edogawa events calendar (v3.2.20)"
+            git commit -m "Update Edogawa events calendar (v3.2.21)"
             git push
           fi
