@@ -1584,9 +1584,55 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     showDetail(e);
     const m = document.getElementById('edo-ev-modal'); if(!m) return;
     m.classList.add('jump');
-    const back = () => { try{ if(app.panToCurrentPlayer) app.panToCurrentPlayer(); }catch(err){} };
-    const cl = m.querySelector('.cl'); if(cl){ const o = cl.onclick; cl.onclick = ev => { if(o) o.call(cl, ev); back(); }; }
-    m.__onOutside = back;
+    // 閉じても地図はイベント会場の場所のまま（自分のコマへは戻しません）
+    tryLucky(e, m);
+  }
+
+  // ---------- 【ver1.6.3】今日のイベントの「当たり」：1日1回、今日のイベントの中から1つだけ ----------
+  //   当たりのイベントの詳細を「今日のイベント」から開くと、のりもの（🚲🚗🚃🚅）がもらえます（次のサイコロ1回だけ倍）
+  const LUCKY_KEY = 'edogawa_lucky_event_v1';
+  const LUCKY_ODDS = [ { emoji:'🚲', name:'自転車', mult:2, p:.50 }, { emoji:'🚗', name:'自動車', mult:3, p:.30 }, { emoji:'🚃', name:'電車', mult:4, p:.15 }, { emoji:'🚅', name:'新幹線', mult:5, p:.05 } ];
+  function luckyState(){ try{ return JSON.parse(localStorage.getItem(LUCKY_KEY) || 'null') || {}; }catch(e){ return {}; } }
+  function luckySave(o){ try{ localStorage.setItem(LUCKY_KEY, JSON.stringify(o)); }catch(e){} }
+  function luckyUid(){
+    const k = keyOfMs(Date.now()), st = luckyState(), evs = EV ? eventsOn(EV, k) : [];
+    if(!evs.length) return null;
+    const ids = evs.map(e => e.uid || e.summary);
+    if(st.day === k && ids.indexOf(st.uid) >= 0) return st;
+    const o = { day:k, uid:ids[Math.floor(Math.random() * ids.length)], claimed:false };   // その日の当たりを1つだけ決めます
+    luckySave(o); return o;
+  }
+  function localPlayer(){
+    const ps = (app.players || []).filter(Boolean);
+    const cur = ps[app.currentPlayerIndex || 0];
+    const mine = p => p && !p.isCpu && (!app.myUid || !p.uid || p.uid === app.myUid);
+    return mine(cur) ? cur : (ps.find(mine) || null);
+  }
+  function pickVehicle(){
+    let r = Math.random() * LUCKY_ODDS.reduce((a, v) => a + v.p, 0);
+    for(const v of LUCKY_ODDS){ r -= v.p; if(r < 0) return v; }
+    return LUCKY_ODDS[0];
+  }
+  function tryLucky(e, m){
+    try{
+      const lobby = document.getElementById('lobby-screen');
+      if(!lobby || !lobby.classList.contains('hidden') || document.body.classList.contains('edo-visited-only')) return;   // 双六の画面だけ
+      const st = luckyUid(); if(!st || st.claimed || st.uid !== (e.uid || e.summary)) return;
+      const p = localPlayer(); if(!p || p.isFlying) return;                                                       // 飛んでいるあいだは、あとで受け取れます
+      const v = pickVehicle();
+      p.vehicle = { emoji:v.emoji, name:v.name, mult:v.mult };
+      st.claimed = true; st.got = v.emoji; luckySave(st);
+      try{ app.setPlayerIconState && app.setPlayerIconState(p, { bubbleText:v.emoji + ' ゲット！' }); }catch(err){}
+      try{ app.addLog && app.addLog('🎉 [今日のイベント] ' + p.name + ' は「' + e.summary.replace(/\s*\[[^\]]*\]\s*$/, '') + '」で ' + v.emoji + ' ' + v.name + '（次のサイコロ' + v.mult + '倍・1回限り）を獲得！'); }catch(err){}
+      try{ app.updateHUD && app.updateHUD(); app.saveGameState && app.saveGameState(); }catch(err){}
+      try{ window.sound && sound.playChime && sound.playChime(); }catch(err){}
+      const sc = m.querySelector('.sc');
+      if(sc){
+        const b = document.createElement('div'); b.className = 'lucky';
+        b.innerHTML = '<div class="lk1">🎉 ラッキーイベント！</div><div class="lk2"><span class="ve">' + v.emoji + '</span><span><b>' + esc(v.name) + '</b> をゲット！<small>次のサイコロ【1回限り】出目が' + v.mult + '倍</small></span></div>';
+        sc.insertBefore(b, sc.querySelector('.tl'));
+      }
+    }catch(err){ console.warn('[v213] lucky', err); }
   }
   function renderToday(){
     const el = document.getElementById('edo-today-ev'); if(!el) return;
@@ -1663,7 +1709,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   setInterval(() => { const el = document.getElementById('edo-today-ev'); if(el && el.classList.contains('show')) renderToday(); }, 60000);
 
   // 点検用
-  window.__EDOGAWA_CAL = { openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
+  window.__EDOGAWA_CAL = { luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
 })();
 </script>
 <style id="edogawa-v213-css">
@@ -1754,6 +1800,13 @@ body.edo-today-mode.edo-has-items #visited-roll-stack>#roll-dice-btn{display:non
 #edo-dice-bubble small{display:block;font-size:11px;font-weight:800;opacity:.8}
 #edo-dice-bubble::after{content:"";position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);border:8px solid transparent;border-top-color:#0f172a;border-bottom:0}
 #edo-dice-bubble.show{opacity:1;transform:translate(-50%,0) scale(1);pointer-events:auto;cursor:pointer}
+body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{display:none !important}
+#edo-ev-modal .lucky{margin:0 0 10px;padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,#fde68a,#f59e0b);color:#3b2300;box-shadow:0 4px 14px rgba(245,158,11,.4);animation:edoLucky .6s ease-out}
+#edo-ev-modal .lucky .lk1{font-size:14px;font-weight:900}
+#edo-ev-modal .lucky .lk2{display:flex;align-items:center;gap:10px;margin-top:4px;font-size:14px;font-weight:800;line-height:1.4}
+#edo-ev-modal .lucky .ve{font-size:36px;line-height:1}
+#edo-ev-modal .lucky small{display:block;font-size:11.5px;font-weight:800;opacity:.85}
+@keyframes edoLucky{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.05);opacity:1}100%{transform:scale(1)}}
 </style>
 
 <script id="edogawa-v39-footer">(function(){"use strict";const app=window.EdogawaSugoroku;if(!app)return;function relabel(){const btn=document.getElementById("roll-dice-btn");const label=document.getElementById("roll-dice-btn-label");if(!btn||!label)return;const cp=app.players?.[app.currentPlayerIdx];if(!cp)return;const dieIcon=btn.querySelector("span:first-child");let stateText="";if(cp.skipTurn)stateText=cp.skipTurnType==="railTransfer"?"🚉 乗換中 1回休み":"🛌 1回休み";else if(cp.wheelchairTurns>0)stateText=`🦽 ケガ中 あと${cp.wheelchairTurns}回`;const box=document.getElementById("active-player-footer");const nlen=String(cp.name||"").length;if(box){box.classList.toggle("is-long-name",nlen>=5);box.classList.toggle("is-long-name6",nlen>=6)}const badge=document.getElementById("active-player-status-badge");if(badge){if(cp.skipTurn)badge.textContent="1回休み";else if(cp.wheelchairTurns>0)badge.textContent=`ケガ あと${cp.wheelchairTurns}回`}if(stateText){btn.classList.add("is-state-only");if(dieIcon)dieIcon.style.display="none";label.innerHTML=stateText}else{btn.classList.remove("is-state-only");if(dieIcon)dieIcon.style.display=""}}EdoU.hook.after("updateHUD",(function(){try{relabel()}catch(e){}}));app._v38Relabel=relabel})();</script>
