@@ -236,6 +236,8 @@ def clean_location_text(value: str) -> str:
     """会場欄のナビ・交通案内・重複を除去する。"""
     text = norm(value)
     text = re.split(r"\s*ホームページ\s*", text, maxsplit=1)[0]
+    # 住所欄に続けて貼り付けられた別項目（講師・開館時間・休館日・問合せ）を落とす。
+    text = re.split(r"\s+(?:出演者|講師|開館時間|休館日|問合せ|お問い合わせ)", text, maxsplit=1)[0]
     text = re.split(r"(?:【(?:電車|バス|車|徒歩|公共交通機関)|(?:電車|バス|車|公共交通機関)をご利用の場合|アクセス方法|交通アクセス|公共交通機関)", text, maxsplit=1)[0]
     return text.strip(" ・|｜")
 
@@ -1310,16 +1312,22 @@ def _collapse_same_facility(regs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def detect_multi_venue_event(title: str, venue: str, address: str, description: str) -> tuple[bool, list[dict[str, Any]]]:
     """Detect events whose venue field describes multiple ward venues or ward-wide venues."""
     combined = " ".join((norm(title), norm(venue), norm(address), norm(description)))
-    registered = registered_venues_in_text(" ".join((venue, address, description)))
+    location_text = " ".join((norm(title), norm(venue), norm(address)))
+    # 施設名を数えるのは「会場・住所欄」だけ。説明文の問合せ先・主催者・関連リンクに出る施設名
+    # （例: 会場=グリーンパレス、問合せ=鹿骨健康サポートセンター）を会場として数えると、
+    # 1会場のイベントが「複数会場」と誤判定され、地図ピンと住所が消える。
+    registered = registered_venues_in_text(" ".join((venue, address)))
     if len(registered) >= 2:
         return True, registered
+    registered_any = registered or registered_venues_in_text(" ".join((venue, address, description)))
     ward_wide_markers = ("区内各館", "区内各図書館", "区立図書館", "各図書館", "区内各所",
                          "複数会場", "複数の会場", "各会場", "区内各施設", "区内各銭湯")
-    if registered and any(x in combined for x in ward_wide_markers):
-        return True, registered
+    if registered_any and any(x in location_text for x in ward_wide_markers):
+        return True, registered_any
     venue_parts = [x for x in re.split(r"[、,，;/／]", norm(venue)) if norm(x)]
-    if registered and len(venue_parts) >= 2 and ("区内" in combined or re.search(r"\d+\s*会場", combined)):
-        return True, registered
+    # 会場欄が「、」区切りで複数ある場合は、説明文の「区内5会場」等も裏付けとして使う。
+    if registered_any and len(venue_parts) >= 2 and ("区内" in combined or re.search(r"\d+\s*会場", combined)):
+        return True, registered_any
     # Known ward-wide public campaigns whose source text describes multiple activities.
     if ("障害者週間" in title and "図書館" in combined and
             any(x in combined for x in ("ライトアップ", "展示", "区内"))):
