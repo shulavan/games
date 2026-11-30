@@ -209,6 +209,31 @@ class FacilityListingIntegration(unittest.TestCase):
         self.assertIn("no_event_date", diag["reason"])
 
 
+class RegistryDuplicateIntegration(unittest.TestCase):
+    """本番台帳はオープンデータ施設一覧で拡張される。同一施設の二重登録で「複数会場」に誤判定しないこと。"""
+    def prod_like(self):
+        v = dict(app.VENUES)
+        v["江戸川区球場"] = {"name": "江戸川区球場", "address": "東京都江戸川区西葛西7丁目2番1号", "latitude": 35.6587,
+                         "longitude": 139.8610, "coordinate_quality": "tokyo_open_data"}
+        v["江戸川球場"] = {"name": "オーエンススタジアム江戸川（江戸川区球場）", "address": "東京都江戸川区西葛西7丁目2番1号",
+                        "coordinate_quality": "address_geocoding_required"}
+        return v
+
+    def test_same_facility_registered_twice_is_not_multi_venue(self):
+        with patch.object(app, "VENUES", self.prod_like()):
+            self.assertEqual(len(app.registered_venues_in_text("江戸川区球場")), 1)
+            e = app.make_event("北小岩地区少年野球大会", SPAN, "江戸川区球場", "東京都江戸川区西葛西7丁目2番1号",
+                               "https://www.edogawa-3field.jp/x/", "球場", category="区内スポーツ")
+        self.assertFalse(e.multi_venue)
+        self.assertIsNotNone(e.latitude)
+
+    def test_genuinely_different_facilities_are_still_multi_venue(self):
+        regs = app.registered_venues_in_text("中央図書館、小岩図書館、葛西図書館")
+        self.assertEqual(len(regs), 3)
+        d = app.detect_multi_venue_event("スタンプラリー", "中央図書館、小岩図書館", "", "")
+        self.assertTrue(d[0])
+
+
 # ---------------------------------------------------------------- 結合: Gemini球場
 class StadiumIntegration(unittest.TestCase):
     def test_without_api_key_is_not_configured(self):
@@ -219,8 +244,9 @@ class StadiumIntegration(unittest.TestCase):
 
     @staticmethod
     def venues_without_coordinates():
-        """本番実行でedogawa_venues.jsonに球場の座標が保存されても結果が変わらないよう、座標を除いた台帳で検証する。"""
-        return {k: {a: b for a, b in v.items() if a not in ("latitude", "longitude")} for k, v in app.VENUES.items()}
+        """本番で更新される edogawa_venues.json に依存しないよう、球場だけの最小台帳（座標なし）で検証する。"""
+        return {"球場": {"name": "オーエンススタジアム江戸川（江戸川区球場）", "address": "東京都江戸川区西葛西7丁目2番1号",
+                      "coordinate_quality": "address_geocoding_required"}}
 
     def test_geocode_failure_is_reported_as_such_not_as_generic_validation_error(self):
         """球場は座標未登録(address_geocoding_required)のため、ジオコーディング失敗で全イベントが落ちる。"""
