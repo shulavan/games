@@ -234,6 +234,34 @@ class RegistryDuplicateIntegration(unittest.TestCase):
         self.assertTrue(d[0])
 
 
+class MultiVenueFalsePositiveIntegration(unittest.TestCase):
+    """公開中の実イベント文面から再現: 問合せ先・主催者・関連リンクの施設名で「複数会場」に誤判定しない。"""
+    def test_contact_facility_in_description_does_not_make_event_multi_venue(self):
+        d = date(2026, 12, 4)
+        e = app.make_event("「いつまでも動けるからだづくり」パネル展", (d, d), "グリーンパレス本館1階ロビー",
+                           "江戸川区松島1丁目38番1号", "https://www.city.edogawa.tokyo.jp/event/08undopanelten.html", "区公式",
+                           description="問合せ 鹿骨健康サポートセンター 電話:03-3678-8711 主催 江戸川区健康部健康サービス課")
+        self.assertFalse(e.multi_venue)
+        self.assertIsNotNone(e.latitude)
+        self.assertTrue(e.address)
+
+    def test_event_with_several_places_in_venue_field_is_still_multi_venue(self):
+        d = date(2026, 12, 20)
+        e = app.make_event("特産正月用花の展示即売会", (d, d), "区役所本庁舎前庭、船堀駅南口広場、JR小岩駅南口", "",
+                           "https://example.invalid/e", "test", description="区内3会場で開催")
+        self.assertTrue(e.multi_venue)
+        self.assertIsNone(e.latitude)
+
+
+class LocationCleaningUnit(unittest.TestCase):
+    def test_trailing_fields_are_removed_from_location_text(self):
+        self.assertEqual(app.clean_location_text("江戸川区臨海町2丁目地先 出演者(講師) NPO法人 社会動物環境整備協会 副理事長"),
+                         "江戸川区臨海町2丁目地先")
+        self.assertEqual(app.clean_location_text("〒133-0061 江戸川区篠崎町3丁目12番10号(篠崎ポニーランド隣) 開館時間 午前9時から午後5時 休館日 アカデミー"),
+                         "〒133-0061 江戸川区篠崎町3丁目12番10号(篠崎ポニーランド隣)")
+        self.assertEqual(app.clean_location_text("タワーホール船堀5階 小ホール"), "タワーホール船堀5階 小ホール")
+
+
 # ---------------------------------------------------------------- 結合: Gemini球場
 class StadiumIntegration(unittest.TestCase):
     def test_without_api_key_is_not_configured(self):
