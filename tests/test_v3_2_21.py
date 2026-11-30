@@ -217,6 +217,11 @@ class StadiumIntegration(unittest.TestCase):
         self.assertEqual((events, st["status"]), ([], "not_configured"))
         self.assertEqual(app.diagnose_source(st)["verdict"], "not_configured")
 
+    @staticmethod
+    def venues_without_coordinates():
+        """本番実行でedogawa_venues.jsonに球場の座標が保存されても結果が変わらないよう、座標を除いた台帳で検証する。"""
+        return {k: {a: b for a, b in v.items() if a not in ("latitude", "longitude")} for k, v in app.VENUES.items()}
+
     def test_geocode_failure_is_reported_as_such_not_as_generic_validation_error(self):
         """球場は座標未登録(address_geocoding_required)のため、ジオコーディング失敗で全イベントが落ちる。"""
         page = {"title": "令和8年12月", "url": "https://www.edogawa-3field.jp/baseball/taikaiguid/2026-12/", "year": "2026", "month": "12"}
@@ -226,7 +231,8 @@ class StadiumIntegration(unittest.TestCase):
              patch.object(stadium, "_discover_month_pages", return_value=[page]), \
              patch.object(stadium, "_assets_for_page", return_value=[("https://x/i.png", b"x", "image/png")]), \
              patch.object(stadium, "_gemini_extract", return_value=rows), \
-             patch.object(app, "geocode_edogawa_location", return_value=(None, None, None)):
+             patch.object(app, "geocode_edogawa_location", return_value=(None, None, None)), \
+             patch.object(app, "VENUES", self.venues_without_coordinates()):
             events, st = stadium.collect_stadium_events(app)
         self.assertEqual(events, [])
         self.assertEqual(st["months"][0]["rejected"], {"geocode_failed_or_out_of_bounds": 1})
