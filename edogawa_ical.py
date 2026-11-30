@@ -920,6 +920,17 @@ def extract_detail(html: str, page_url: str, default_venue: str | None = None) -
         for line_span in line_spans:
             for daily_span in expand_recurring_spans(date_line, [line_span]):
                 sessions.append({"span": daily_span, "start_time": line_start, "end_time": line_end})
+    # 日付行に時刻が無く、本文に「各日13時30分~16時30分に開催」とだけある案内（連続講座など）。
+    if not is_archive_period and sessions and not any(x.get("start_time") for x in sessions):
+        body = norm(" ".join(lines[:200]))
+        idx = body.find("各日")
+        if idx >= 0:
+            each_start, each_end = parse_time_range(body[idx:idx + 40])
+            if each_start:
+                for x in sessions:
+                    x["start_time"], x["end_time"] = each_start, each_end
+                if not time_start:
+                    time_start, time_end = each_start, each_end
     # 「障害者週間」等は公式カレンダーの日別セルで同一URLが複数日に
     # 登録されることがある。日別の終日セッションが連続している場合だけ、
     # 週間イベントとして1つの期間に戻す。時刻付き/不連続日程は変更しない。
@@ -1568,6 +1579,122 @@ def _events_are_same(a: Event, b: Event) -> bool:
     return ta == tb or difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.88
 
 
+# 連続イベント(時刻あり)の扱い:
+#  * この日数以内: 1日1レコードに分割（休館日を除き、最終日の早じまい等を反映）
+#  * これを超える長期展示: 時刻付きの1本にせず終日の期間イベントにし、開館時間は説明に記載
+MULTIDAY_SPLIT_MAX_DAYS = 31
+_WEEKDAYS = "月火水木金土日"
+# 「祝日の場合は開館」判定用（2026〜2027年のみ。範囲外は祝日扱いしない）
+JP_HOLIDAYS = {date(*x) for x in (
+    (2026, 1, 1), (2026, 1, 12), (2026, 2, 11), (2026, 2, 23), (2026, 3, 20), (2026, 4, 29), (2026, 5, 3),
+    (2026, 5, 4), (2026, 5, 5), (2026, 5, 6), (2026, 7, 20), (2026, 8, 11), (2026, 9, 21), (2026, 9, 22),
+    (2026, 9, 23), (2026, 10, 12), (2026, 11, 3), (2026, 11, 23),
+    (2027, 1, 1), (2027, 1, 11), (2027, 2, 11), (2027, 2, 23), (2027, 3, 21), (2027, 3, 22), (2027, 4, 29),
+    (2027, 5, 3), (2027, 5, 4), (2027, 5, 5), (2027, 7, 19), (2027, 8, 11), (2027, 9, 20), (2027, 9, 23),
+    (2027, 10, 11), (2027, 11, 3), (2027, 11, 23))}
+
+
+def _md_to_date(month: int, day: int, anchor: date) -> date | None:
+    try:
+        cand = date(anchor.year, month, day)
+        if cand < anchor - timedelta(days=200):
+            cand = date(anchor.year + 1, month, day)
+        return cand
+    except ValueError:
+        return None
+
+
+def closure_rules(text: str, anchor: date) -> tuple[set[int], set[date], bool]:
+    """本文から休館曜日・休館日・「祝日は開館」を抽出する。 -> (曜日番号, 休館日, 祝日開館)"""
+    t = norm(text)
+    weekdays: set[int] = set()
+    dates: set[date] = set()
+    holiday_open = False
+    for m in re.finditer(r"([月火水木金土日])曜日?\s*(?:は)?\s*(?:休館|休園|休み|定休)", t):
+        weekdays.add(_WEEKDAYS.index(m.group(1)))
+    for m in re.finditer(r"(?:休館日|休園日|定休日|休場日|休館)[::\s]*([^\n]{0,60})", t):
+        seg = m.group(1)
+        # 日付に添えた曜日「12月29日(火曜日)」を毎週の休館曜日と取り違えない
+        seg_weekly = re.sub(r"\d{1,2}月\d{1,2}日", "", re.sub(r"\([^)]*\)", "", seg))
+        for w in re.findall(r"([月火水木金土日])曜", seg_weekly):
+            weekdays.add(_WEEKDAYS.index(w))
+        for r in re.finditer(r"(\d{1,2})月(\d{1,2})日(?:\([^)]*\))?\s*(?:~|〜|から|-)\s*(?:(\d{1,2})月)?(\d{1,2})日", seg):
+            a = _md_to_date(int(r.group(1)), int(r.group(2)), anchor)
+            b = _md_to_date(int(r.group(3) or r.group(1)), int(r.group(4)), anchor)
+            if a and b and a <= b and (b - a).days <= 31:
+                dates.update(a + timedelta(days=i) for i in range((b - a).days + 1))
+        for r in re.finditer(r"(\d{1,2})月(\d{1,2})日", seg):
+            one = _md_to_date(int(r.group(1)), int(r.group(2)), anchor)
+            if one:
+                dates.add(one)
+        if "祝" in seg and ("開館" in seg or "開園" in seg or "開場" in seg):
+            holiday_open = True
+    return weekdays, dates, holiday_open
+
+
+def _hhmm(h: str, m: str | None) -> str | None:
+    h_i, m_i = int(h), int(m or 0)
+    return f"{h_i:02d}:{m_i:02d}" if 0 <= h_i <= 24 and 0 <= m_i < 60 else None
+
+
+def day_time_overrides(text: str, first: date, last: date) -> dict[date, tuple[str | None, str | None]]:
+    """「最終日は17時まで」「13日は16時まで」「初日は13時から」等の日別の例外 -> {日: (開始, 終了)}（Noneは変更なし）。"""
+    t = norm(text)
+    out: dict[date, tuple[str | None, str | None]] = {}
+    m = re.search(r"最終日(?:は|の)?\s*(?:午後)?(\d{1,2})時(?:(\d{1,2})分)?\s*(?:まで|閉場|閉会|閉館|終了)", t)
+    if m and _hhmm(m.group(1), m.group(2)):
+        out[last] = (None, _hhmm(m.group(1), m.group(2)))
+    m = re.search(r"初日(?:は|の)?\s*(?:午後)?(\d{1,2})時(?:(\d{1,2})分)?\s*(?:から|開始|開場|開館)", t)
+    if m and _hhmm(m.group(1), m.group(2)):
+        out[first] = (_hhmm(m.group(1), m.group(2)), None)
+    for r in re.finditer(r"(\d{1,2})日[(（]?[日月火水木金土]?[)）]?\s*(?:は|のみ)\s*(?:午後)?(\d{1,2})時(?:(\d{1,2})分)?\s*(?:まで|閉場|閉会|閉館|終了)", t):
+        hh = _hhmm(r.group(2), r.group(3))
+        for n in range((last - first).days + 1):
+            day = first + timedelta(days=n)
+            if hh and day.day == int(r.group(1)):
+                out[day] = (None, hh)
+    return out
+
+
+def split_multiday_timed(events: list[Event]) -> list[Event]:
+    """時刻付きの連続イベントを、日ごとの時刻・休館日に合わせて整える。"""
+    import dataclasses
+    result: list[Event] = []
+    for ev in events:
+        sd, ed = date.fromisoformat(ev.start_date), date.fromisoformat(ev.end_date)
+        if not (ev.start_time and ev.end_time):
+            result.append(ev)
+            continue
+        overrides = day_time_overrides(ev.description, sd, ed)
+        if sd == ed:  # 単日: 「13日は16時まで」等の例外だけ反映
+            st, et = overrides.get(sd, (None, None))
+            if et and et > ev.start_time:
+                ev = dataclasses.replace(ev, end_time=et)
+            result.append(ev)
+            continue
+        weekdays, closed_dates, holiday_open = closure_rules(ev.description, sd)
+        days = (ed - sd).days + 1
+        if days > MULTIDAY_SPLIT_MAX_DAYS:
+            note = f"【開催時間】{ev.start_time}〜{ev.end_time}（期間中の毎日）"
+            if weekdays:
+                note += f" 休館: 毎週{''.join(_WEEKDAYS[i] for i in sorted(weekdays))}曜日"
+            result.append(dataclasses.replace(ev, start_time=None, end_time=None, description=note + "\n" + ev.description))
+            continue
+        for n in range(days):
+            day = sd + timedelta(days=n)
+            if day < TODAY:
+                continue
+            if day in closed_dates or (day.weekday() in weekdays and not (holiday_open and day in JP_HOLIDAYS)):
+                continue
+            st, et = overrides.get(day, (None, None))
+            st, et = st or ev.start_time, et or ev.end_time
+            if et <= st:
+                st, et = ev.start_time, ev.end_time
+            result.append(dataclasses.replace(ev, start_date=day.isoformat(), end_date=day.isoformat(),
+                                              start_time=st, end_time=et))
+    return result
+
+
 def merge_events(events: Iterable[Event]) -> list[Event]:
     """URL・開催日単位で統合。公式HTMLの開催情報とCSV個別画像を優先して良いとこ取り。"""
     merged: list[Event] = []
@@ -2131,8 +2258,12 @@ def parse_city_calendar(months: int = 12) -> tuple[list[Event], dict[str, Any]]:
         for span in spans:
             if span[1] < TODAY:
                 continue
+            span_start, span_end = event_start_time, event_end_time
+            session = next((x for x in (d.get("sessions") or []) if x["span"] == span), None)
+            if session and not is_week_period and (session.get("start_time") or session.get("end_time")):
+                span_start, span_end = session.get("start_time"), session.get("end_time")  # 日ごとに時刻が違う案内
             ev = make_event(title, span, venue, address, url, "江戸川区公式イベントカレンダー",
-                            category="区公式", start_time=event_start_time, end_time=event_end_time,
+                            category="区公式", start_time=span_start, end_time=span_end,
                             image_url=d.get("image_url") or item.get("image"), priority=(9 if len(spans) > 1 or was_multi_day_or_multi_date else 1),
                             description=d.get("text", "")[:2000])
             if ev:
@@ -3220,7 +3351,7 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
         all_events.extend(tsuruoka_events); reports["sources"]["鶴岡市・江戸川区内物産展"] = tsuruoka_status
         # Kintone/KViewer は内容・取得仕様の確認が終わるまで収集対象外。
 
-    merged_before_window = merge_events(all_events)
+    merged_before_window = merge_events(split_multiday_timed(all_events))
     merged, lookahead_removed = filter_events_by_lookahead(merged_before_window)
     cutoff_date = TODAY + timedelta(days=MAX_EVENT_DISPLAY_DAYS)
     reports["date_window"] = {
