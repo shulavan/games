@@ -38,9 +38,9 @@ class V3220FatalGateTests(unittest.TestCase):
         )
         self.assertFalse(app.has_unmapped_single_venue_event([event]))
 
-    def test_version_and_prodid_are_3220(self):
-        self.assertEqual(app.APP_VERSION, "3.2.20")
-        self.assertIn("PRODID:-//Edogawa Ward Events//JP v3.2.20//EN", app.build_ics([]))
+    def test_version_and_prodid_are_3221(self):
+        self.assertEqual(app.APP_VERSION, "3.2.21")
+        self.assertIn("PRODID:-//Edogawa Ward Events//JP v3.2.21//EN", app.build_ics([]))
 
 
 if __name__ == "__main__":
