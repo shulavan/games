@@ -387,6 +387,54 @@ class ImageSelectionUnit(unittest.TestCase):
         self.assertIn("IMAGE;VALUE=URI;DISPLAY=BADGE:https://www.city.edogawa.tokyo.jp/images/75056/r7tenjifuukei.jpg", unfold(app.build_ics([e2])))
 
 
+ECO_PAGE = """<html><head><title>法大生と探検！自然の宝探し</title></head><body>
+<header><a href="/"><img src="https://edogawa-ecocenter.jp/img/brand.png" alt="認定NPO法人 えどがわエコセンター"></a></header>
+<div class="contents"><h2>法大生と探検！自然の宝探し</h2>
+<img src="https://edogawa-ecocenter.jp/files/open/event/6af5753011g55t8p1wtti_image.jpg" alt="関連画像"><p>日付 2026年12月06日</p></div>
+<div class="footer"><a href="/"><img src="https://edogawa-ecocenter.jp/img/brand.png"></a>
+<a href="https://x.com/ecocenter00"><img src="https://edogawa-ecocenter.jp/img/banner_x.png" alt="X公式アカウント"></a>
+<a href="https://lin.ee/x"><img src="https://scdn.line-apps.com/n/line_add_friends/btn/ja.png" alt="友だち追加"></a></div></body></html>"""
+
+
+class ImageBackfillIntegration(unittest.TestCase):
+    def test_ecocenter_detail_image_ignores_brand_banner_and_line_button(self):
+        with patch.object(app, "fetch_text", return_value=(ECO_PAGE, OK_META)):
+            self.assertEqual(app.fetch_image_for_page("https://edogawa-ecocenter.jp/event/detail/1391/"),
+                             "https://edogawa-ecocenter.jp/files/open/event/6af5753011g55t8p1wtti_image.jpg")
+
+    def test_backfill_fills_only_imageless_events_and_skips_feeds_and_pdfs(self):
+        a = ev("自然の宝探し", "https://edogawa-ecocenter.jp/event/detail/1391/")
+        b = ev("既に画像あり", "https://example.jp/b", source="x")
+        b.image_url = "https://example.jp/b.jpg"
+        c = ev("PDFのみ", "https://example.jp/flyer.pdf", source="y")
+        d = ev("CSV配信", app.CITY_EVENT_CSV, source="z", venue=CITYHALL)
+        calls = []
+
+        def fake(url, timeout=15, **kw):
+            calls.append(url)
+            return ECO_PAGE, OK_META
+        with patch.object(app, "fetch_text", side_effect=fake):
+            stats = app.backfill_images([a, b, c, d])
+        self.assertEqual(calls, ["https://edogawa-ecocenter.jp/event/detail/1391/"])
+        self.assertEqual(stats, {"attempted": 1, "pages_with_image": 1, "events_filled": 1})
+        self.assertTrue(a.image_url.endswith("6af5753011g55t8p1wtti_image.jpg"))
+        self.assertEqual(b.image_url, "https://example.jp/b.jpg")
+        self.assertIsNone(c.image_url)
+
+    def test_backfill_failure_does_not_break_events(self):
+        a = ev("自然の宝探し", "https://edogawa-ecocenter.jp/event/detail/1391/")
+        with patch.object(app, "fetch_text", side_effect=RuntimeError("boom")):
+            self.assertEqual(app.backfill_images([a])["events_filled"], 0)
+        self.assertIsNone(a.image_url)
+
+    def test_city_page_with_cms_image_matches_reported_cases(self):
+        html = ('<html><head><meta property="og:image" content="https://www.city.edogawa.tokyo.jp/shared/site_rn/images/sns/logo.png"></head><body><main>'
+                '<h1>個別のリハビリ・運動相談</h1><img src="/shared/images/icon/sdgs3.png" alt="3.すべての人に健康と福祉を">'
+                '<img src="/images/68925/minnadekintore.jpg" alt="みんなで筋トレロゴマーク"></main></body></html>')
+        self.assertEqual(app.extract_detail(html, "https://www.city.edogawa.tokyo.jp/event/08undosodan6.html")["image_url"],
+                         "https://www.city.edogawa.tokyo.jp/images/68925/minnadekintore.jpg")
+
+
 # ---------------------------------------------------------------- 結合: Gemini球場
 class StadiumIntegration(unittest.TestCase):
     def test_without_api_key_is_not_configured(self):
