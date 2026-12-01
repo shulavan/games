@@ -1463,7 +1463,7 @@ def _source_rank(ev: Event) -> int:
 
 _CHROME_IMAGE_RE = re.compile(
     r"(?:/shared/(?:site_rn/)?images/|/site_rn/|/icon/|[/_-](?:logo|icon|btn|button|banner|dummy|noimage|"
-    r"no_image|default|spacer|pixel|1x1|brand|sdgs\d*|sns_\w+|qr\w*)(?:[._/-]|\d|$))", re.I)
+    r"no_image|default|spacer|pixel|1x1|brand|twitter|facebook|instagram|youtube|tweet|share|social|x_?icon|sdgs\d*|sns_\w+|qr\w*)(?:[._/-]|\d|$))", re.I)
 
 
 def is_site_chrome_image(url: str | None) -> bool:
@@ -3101,8 +3101,8 @@ def parse_tsuruoka_source() -> tuple[list[Event], dict[str, Any]]:
     soup = BeautifulSoup(html, "html.parser")
     h1 = soup.find("h1")
     base_title = norm(h1.get_text(" ", strip=True)) if h1 else "鶴岡市観光物産展"
-    images = soup.find_all("meta", property="og:image")
-    image_url = urljoin(url, images[0].get("content", "")) if images and images[0].get("content") else None
+    # 鶴岡市ページの og:image はXなどの共通アイコンで、物産展固有の画像ではないため使わない（画像なし）。
+    image_url = None
     out: list[Event] = []
     seen: set[tuple[str, str]] = set()
     for block in soup.find_all(["tr", "li", "p", "div", "section"]):
@@ -3272,6 +3272,8 @@ def diagnose_source(rep: dict[str, Any]) -> dict[str, Any]:
         return out("not_configured", str(rep.get("note") or "未設定"))
     if status == "dependency_missing":
         return out("dependency_missing", str(rep.get("error") or ""))
+    if status == "no_schedule_yet":
+        return out("no_schedule_yet", str(rep.get("note") or "対象月の予定表がまだ公開されていません"))
     if status == "schema_unrecognized":
         return out("parse_failed", "CSV列構成を認識できません: " + ",".join(map(str, rep.get("headers", [])[:8])))
     if rejected.get("edogawa_course_section_missing") or rejected.get("course_dates_not_found"):
