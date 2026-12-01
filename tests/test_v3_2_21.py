@@ -1,4 +1,4 @@
-"""v3.2.21: UID一意化・統合・拒否理由・FATAL判定・通信/解析切り分けの単体/結合/システムテスト。"""
+"""v3.2.22: UID一意化・統合・拒否理由・FATAL判定・通信/解析切り分けの単体/結合/システムテスト。"""
 import json
 import os
 import sys
@@ -716,7 +716,7 @@ class PrimaryHealthIntegration(unittest.TestCase):
         self.assertFalse(h["recognized_event_csv"])          # 旧実装は会場カタログCSVで True になっていた
         self.assertIn("no_primary_event", h["failed_conditions"][0])
         self.assertEqual(h["per_source"]["江戸川区イベントカレンダーCSV"]["verdict"], "communication_failed")
-        self.assertEqual(h["per_source"]["東京都OpenData江戸川区イベント一覧CSV"]["verdict"], "no_upcoming_or_duplicate")
+        self.assertNotIn("東京都OpenData江戸川区イベント一覧CSV", h["per_source"])    # 日付が無いデータのため一次取得元から外した
 
     def test_any_one_primary_source_with_events_is_enough(self):
         h = self.health({"江戸川区公式イベントカレンダー": {"status": "ok", "accepted": 40,
@@ -773,7 +773,7 @@ class SystemTests(unittest.TestCase):
         self.assertEqual(status["execution_id"], data["execution_id"])
         self.assertIn(f"X-EDOGAWA-EXECUTION-ID:{status['execution_id']}", ics)
         sources = status["sources"]
-        self.assertEqual(sources["東京都OpenData江戸川区イベント一覧CSV"]["diagnosis"]["verdict"], "no_upcoming_or_duplicate")
+        self.assertEqual(sources["東京都OpenData江戸川区イベント一覧CSV"]["diagnosis"]["verdict"], "retired")
         self.assertEqual(sources["江戸川区公式イベントカレンダー"]["diagnosis"]["verdict"], "communication_failed")
         self.assertEqual(sources["江戸川区立図書館"]["diagnosis"]["verdict"], "communication_failed")
         self.assertFalse(status["primary_source_health"]["fatal"])
