@@ -464,6 +464,11 @@ class PeriodWithSubEventTimesUnit(unittest.TestCase):
 
 
 class StadiumIntegration(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(stadium, "CACHE_FILE", Path(tempfile.mkdtemp()) / "cache.json")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_without_api_key_is_not_configured(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
             events, st = stadium.collect_stadium_events(app)
@@ -518,6 +523,11 @@ class StadiumIntegration(unittest.TestCase):
 
 
 class StadiumHardeningIntegration(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(stadium, "CACHE_FILE", Path(tempfile.mkdtemp()) / "cache.json")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     PAGE = """<html><body><header><img src="/img/logo.png"></header><main>
     <a href="/reserve/"><img src="/images/btn_yoyaku.png"></a><img src="/images/menu_btn3.png">
     <img src="/upload/2026_12_schedule.png" alt="12月大会等予定表"><a href="/upload/2026_12_detail.pdf">詳細PDF</a>
@@ -559,6 +569,96 @@ class StadiumHardeningIntegration(unittest.TestCase):
         self.assertEqual(saved["2026-12"]["gemini"], rows)
         self.assertEqual(st["months"][0]["extracted"], 1)
         self.assertIn("2026-12-05 第1試合 A対B", st["months"][0]["sample"])
+
+
+INDEX_NOV_ONLY = """<html><body><main>
+<h1><a href="/baseball/taikaiguid/2026nov/">2026(令和8)年　11月　大会等予定表</a></h1><p>2026年10月3日 掲載記事</p>
+<img src="/wp-content/uploads/2026/10/slide51.jpg">
+<h1><a href="/baseball/taikaiguid/venus/">ヴィーナスリーグ公式戦・試合概要</a></h1><p>2026年6月1日 掲載記事</p><p>6月13日に5試合が行われます。</p>
+</main></body></html>"""
+
+INDEX_WITH_POST = """<html><body><main>
+<h1><a href="/baseball/taikaiguid/2026nov/">2026(令和8)年　11月　大会等予定表</a></h1><p>2026年10月3日 掲載記事</p>
+<h1><a href="/baseball/taikaiguid/cup/">冬季大会のお知らせ</a></h1><p>2026年11月20日 掲載記事</p>
+<p>来週の日曜10時から冬季大会の決勝戦を行います。</p>
+<h1><a href="/baseball/taikaiguid/old/">昔の告知</a></h1><p>2025年3月26日 掲載記事</p><p>4月1日に開催</p>
+</main></body></html>"""
+
+
+class StadiumScheduleStateIntegration(unittest.TestCase):
+    """12/1時点の実サイト: 最新の月間予定表は11月分のみ（12月分は未公開）。"""
+    def setUp(self):
+        patcher = patch.object(stadium, "CACHE_FILE", Path(tempfile.mkdtemp()) / "cache.json")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_collect(self, index_html, today, client_text=None, extra=None):
+        resp = MagicMock(text=index_html, content=b"x" * 200, headers={"Content-Type": "image/jpeg"})
+        client = MagicMock()
+        if client_text is not None:
+            client.models.generate_content.return_value = MagicMock(text=client_text)
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "dummy"}), patch("google.genai.Client", return_value=client), \
+             patch.object(stadium, "_get", return_value=resp), patch.object(app, "TODAY", today), \
+             patch.object(app, "geocode_edogawa_location", return_value=(35.656, 139.867, "test")), \
+             patch.object(stadium, "RAW_OUTPUT", Path(tempfile.mkdtemp()) / "raw.json"):
+            events, st = stadium.collect_stadium_events(app)
+        return events, st, client
+
+    def test_no_current_or_future_month_page_is_reported_as_not_published_yet_not_as_error(self):
+        index = INDEX_NOV_ONLY.replace("2026年6月1日", "2025年6月1日")      # 古い告知記事は対象外
+        events, st, client = self.run_collect(index, date(2026, 12, 1))
+        self.assertEqual(events, [])
+        self.assertEqual(st["status"], "no_schedule_yet")
+        self.assertEqual(st["latest_published_month"], "2026-11")
+        self.assertIn("まだ公開されていません", st["note"])
+        client.models.generate_content.assert_not_called()                # 無駄なAPI呼び出しをしない
+        self.assertEqual(app.diagnose_source(st)["verdict"], "no_schedule_yet")
+
+    def test_same_assets_are_not_sent_to_gemini_again(self):
+        rows = json.dumps({"events": [{"date": "2026-11-28", "title": "決勝戦", "start_time": "10:00", "end_time": "",
+                                       "kind": "event", "notes": "", "weekday": "土", "confidence": 0.9}]})
+        e1, st1, c1 = self.run_collect(INDEX_NOV_ONLY, date(2026, 11, 26), rows)
+        self.assertEqual(c1.models.generate_content.call_count, 1)
+        self.assertEqual(st1["months"][0]["cache"], "miss")
+        e2, st2, c2 = self.run_collect(INDEX_NOV_ONLY, date(2026, 11, 26), rows)
+        self.assertEqual(c2.models.generate_content.call_count, 0)         # 2回目はキャッシュ
+        self.assertEqual(st2["months"][0]["cache"], "hit")
+        self.assertEqual(len(e2), 1)
+
+    def test_recent_text_post_with_relative_date_is_resolved_by_gemini_and_validated(self):
+        # 掲載日2026-11-20(金)の「来週の日曜」= 2026-11-29(日)。曜日と整合しない読取りは除外される。
+        rows = json.dumps({"events": [
+            {"date": "2026-11-29", "title": "冬季大会 決勝戦", "start_time": "10:00", "end_time": "", "kind": "event",
+             "notes": "", "weekday": "日", "confidence": 0.9},
+            {"date": "2026-11-28", "title": "誤読", "start_time": "", "end_time": "", "kind": "event",
+             "notes": "", "weekday": "日", "confidence": 0.9}]})
+        posts = stadium._discover_posts(INDEX_WITH_POST, type("A", (), {"TODAY": date(2026, 11, 26), "norm": staticmethod(app.norm)}))
+        self.assertEqual([p["title"] for p in posts], ["冬季大会のお知らせ"])   # 月間予定表・古い記事は除く
+        self.assertEqual(posts[0]["posted"], "2026-11-20")
+        index = INDEX_WITH_POST.replace('<a href="/baseball/taikaiguid/2026nov/">2026(令和8)年　11月　大会等予定表</a>', "お知らせ一覧")
+        events, st, client = self.run_collect(index, date(2026, 11, 26), rows)
+        self.assertEqual([(e.start_date, e.start_time) for e in events], [("2026-11-29", "10:00")])
+        self.assertEqual(st["posts"][0]["rejected"], {"weekday_mismatch": 1})
+        prompt = client.models.generate_content.call_args.kwargs["contents"][0]
+        self.assertIn("掲載日は2026-11-20", prompt)                         # 相対日付の基準日を渡している
+
+
+class TsuruokaImageUnit(unittest.TestCase):
+    def test_x_icon_from_og_image_is_not_used_for_tsuruoka_events(self):
+        html = """<html><head><meta property="og:image" content="https://www.city.tsuruoka.lg.jp/shared/images/x_icon.png"></head>
+        <body><h1>鶴岡市観光物産展</h1><p>2026年12月3日・12月4日 西葛西駅南口広場</p></body></html>"""
+        with patch.object(app, "fetch_text", return_value=(html, {"http_status": 200})), \
+             patch.object(app, "lookup_venue", return_value={"address": "東京都江戸川区西葛西6丁目", "latitude": 35.664, "longitude": 139.859}), \
+             patch.object(app, "TODAY", date(2026, 11, 27)):
+            events, _ = app.parse_tsuruoka_source()
+        self.assertTrue(events)
+        self.assertTrue(all(e.image_url is None for e in events))
+
+    def test_social_share_icons_are_site_chrome(self):
+        for url in ("https://e.jp/img/icon_x.png", "https://e.jp/img/twitter.png", "https://e.jp/img/share_facebook.png",
+                    "https://e.jp/img/x_icon.png"):
+            self.assertTrue(app.is_site_chrome_image(url), url)
+        self.assertFalse(app.is_site_chrome_image("https://e.jp/images/75056/shared-photo.jpg"))
 
 
 # ---------------------------------------------------------------- 結合: FATAL判定
