@@ -50,7 +50,7 @@ UTC = timezone.utc
 # テスト・再現実行用に EDOGAWA_TODAY=YYYY-MM-DD で「今日」を固定できる（未設定なら実日付）。
 TODAY = (date.fromisoformat(os.environ["EDOGAWA_TODAY"]) if os.environ.get("EDOGAWA_TODAY")
          else datetime.now(JST).date())
-APP_VERSION = "3.2.21"
+APP_VERSION = "3.2.22"
 
 OUTPUT_ICS = ROOT / "edogawa_events.ics"
 OUTPUT_JSON = ROOT / "edogawa_events.json"
@@ -2540,6 +2540,7 @@ def parse_listing_source(cfg: dict[str, Any]) -> tuple[list[Event], dict[str, An
             spans = parse_date_spans(rec.get("context", ""), base_year=d.get("published_year"))
         if not spans:
             _record_rejection(status, no_date_reason(d.get("text", "")), title)
+            _queue_ai_candidate(status, cfg, title, rec["url"], d.get("text", ""))
             continue
         was_multi_day_or_multi_date = len(spans) > 1 or any(a != b for a, b in spans)
         spans = expand_recurring_spans(d.get("text", "") + " " + rec.get("context", ""), spans)
@@ -2605,6 +2606,25 @@ def lookup_library_venue(context: str) -> dict[str, Any] | None:
 def _status_for_direct_source(name: str, url: str) -> dict[str, Any]:
     return {"name": name, "url": url, "status": "failed", "candidate_links": 0,
             "detail_success": 0, "accepted": 0, "rejected": {}}
+
+
+# 規則では開催日を読めなかった記事を、AI(Gemini)の告知文解釈に回す施設サイト。
+AI_FALLBACK_SOURCES = frozenset({"葛西臨海公園", "葛西海浜公園", "魔法の文学館", "TRXフリーマーケット", "江戸川まいぷれ",
+                                 "篠崎公園", "大島小松川公園", "江戸川レクリエーション公園", "新川さくら館"})
+AI_CANDIDATES_PER_SOURCE = 8
+
+
+def _queue_ai_candidate(status: dict[str, Any], cfg: dict[str, Any], title: str, url: str, text: str,
+                        venue: str | None = None) -> None:
+    """日付を規則で読めなかった記事を、AI解釈の候補として保持する（実行はscrape_allの最後にまとめて行う）。"""
+    if cfg.get("name") not in AI_FALLBACK_SOURCES and not cfg.get("ai"):
+        return
+    queue = status.setdefault("ai_candidates", [])
+    if len(queue) >= AI_CANDIDATES_PER_SOURCE or not text or not re.search(r"\d", text):
+        return
+    queue.append({"source": cfg.get("name", ""), "title": title, "url": url, "text": norm(text)[:3000],
+                  "venue": venue or cfg.get("default_venue") or "", "category": cfg.get("category", "区内公共・文化"),
+                  "priority": cfg.get("priority", 3)})
 
 
 def no_date_reason(text: str) -> str:
@@ -3089,7 +3109,9 @@ def parse_athletics_news_listing(max_details: int = 100) -> tuple[list[Event], d
                 continue
             spans = detail.get("spans") or []
             if not spans:
-                _record_rejection(status, "no_event_date", title)
+                _record_rejection(status, no_date_reason(detail.get("text", "")), title)
+                _queue_ai_candidate(status, {"name": "江戸川陸上競技場", "category": "区内スポーツ", "priority": 4,
+                                             "ai": True}, title, u, detail.get("text", ""), "江戸川陸上競技場")
                 continue
             # 公開日だけでなく「開催日」「実施日」等から抽出された開催日がある記事に限定。
             _append_direct_event(events, status, title=title, spans=spans,
@@ -3283,7 +3305,7 @@ def filter_events_by_lookahead(events: Iterable[Event], today: date | None = Non
     return kept, removed
 
 
-EVENT_CSV_SOURCES = ("江戸川区イベントカレンダーCSV", "東京都OpenData江戸川区イベント一覧CSV")
+EVENT_CSV_SOURCES = ("江戸川区イベントカレンダーCSV",)
 OFFICIAL_CALENDAR_SOURCE = "江戸川区公式イベントカレンダー"
 # 0件でも「異常」とは限らない除外理由（過去開催・公式HTMLとの重複・日付なし等）。
 BENIGN_REJECTIONS = frozenset({
@@ -3309,6 +3331,8 @@ def diagnose_source(rep: dict[str, Any]) -> dict[str, Any]:
         return out("not_configured", str(rep.get("note") or "未設定"))
     if status == "dependency_missing":
         return out("dependency_missing", str(rep.get("error") or ""))
+    if status == "retired":
+        return out("retired", str(rep.get("note") or "使用しない取得元"))
     if status == "no_schedule_yet":
         return out("no_schedule_yet", str(rep.get("note") or "対象月の予定表がまだ公開されていません"))
     if status == "schema_unrecognized":
@@ -3438,9 +3462,13 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
         stadium_status = {"name": "江戸川区球場・Gemini大会予定表", "status": "failed",
                           "accepted": 0, "error": f"{type(stadium_error).__name__}: {stadium_error}"}
     reports["sources"][stadium_status.get("name", "江戸川区球場・Gemini大会予定表")] = stadium_status
+    # 東京都OpenDataのイベント一覧CSV(131237_event.csv)は、全行で開始日・終了日が空のため利用できない
+    # （2026-12-01確認: 111行すべて日付なし）。日付付きの区公式CSV(event_info.csv)を使用する。
+    reports["sources"]["東京都OpenData江戸川区イベント一覧CSV"] = {
+        "name": "東京都OpenData江戸川区イベント一覧CSV", "status": "retired", "accepted": 0, "url": TOKYO_EVENT_CSV,
+        "note": "全行で開始日・終了日が空のため、イベント日程の取得元としては使用しない（区公式イベントCSVで代替）"}
     for name, url, prio in (
         ("江戸川区イベントカレンダーCSV", CITY_EVENT_CSV, 1),
-        ("東京都OpenData江戸川区イベント一覧CSV", TOKYO_EVENT_CSV, 1),
     ):
         events, status = parse_csv_source(url, name, priority=prio, suppress_urls=official_detail_urls)
         before = len(events)
@@ -3474,6 +3502,18 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
         tsuruoka_events, tsuruoka_status = parse_tsuruoka_source()
         all_events.extend(tsuruoka_events); reports["sources"]["鶴岡市・江戸川区内物産展"] = tsuruoka_status
         # Kintone/KViewer は内容・取得仕様の確認が終わるまで収集対象外。
+        # 書式が一定でない資料(月間PDF)と、規則で日付を読めなかった施設の告知文は、AI(Gemini)で解釈する。
+        ai_candidates: list[dict[str, Any]] = []
+        for src_status in reports["sources"].values():
+            ai_candidates.extend(src_status.pop("ai_candidates", []))
+        try:
+            from edogawa_ai_sources import collect_ai_events
+            ai_events, ai_status = collect_ai_events(sys.modules[__name__], ai_candidates)
+            all_events.extend(ai_events)
+        except Exception as ai_error:
+            ai_status = {"name": "AI資料・告知文（Gemini）", "status": "failed", "accepted": 0,
+                         "error": f"{type(ai_error).__name__}: {ai_error}"}
+        reports["sources"][ai_status.get("name", "AI資料・告知文（Gemini）")] = ai_status
 
     merged_before_window = merge_events(split_multiday_timed(all_events))
     merged, lookahead_removed = filter_events_by_lookahead(merged_before_window)
@@ -3620,7 +3660,7 @@ def assign_uids(events: list[Event]) -> list[str]:
 def build_ics(events: list[Event], generated_at: str | None = None, execution_id: str | None = None) -> str:
     generated = datetime.fromisoformat(generated_at) if generated_at else datetime.now(JST)
     now_utc = generated.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Edogawa Ward Events//JP v3.2.21//EN",
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Edogawa Ward Events//JP v3.2.22//EN",
              "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:江戸川区内イベントカレンダー",
              "X-WR-TIMEZONE:Asia/Tokyo",
              "X-WR-CALDESC:開催場所が江戸川区内と確認できたイベントのみを収録した非公式カレンダー"]
@@ -3718,7 +3758,7 @@ def validate_outputs(ics_text: str, events: list[Event]) -> None:
         raise RuntimeError("iCal structure validation failed")
     if ics_text.count("BEGIN:VEVENT") != ics_text.count("END:VEVENT"):
         raise RuntimeError("VEVENT count mismatch")
-    if "PRODID:-//Edogawa Ward Events//JP v3.2.21//EN" not in ics_text:
+    if "PRODID:-//Edogawa Ward Events//JP v3.2.22//EN" not in ics_text:
         raise RuntimeError("iCal version marker mismatch")
     if not events:
         raise RuntimeError("No verified Edogawa events. Previous outputs are preserved.")
@@ -3775,7 +3815,11 @@ def main() -> int:
     official = reports["sources"].get(OFFICIAL_CALENDAR_SOURCE, {})
     for w in health["health_warnings"]:
         reports["warnings"].append(w)
-    gemini = next((v for k, v in reports["sources"].items() if "Gemini" in k), None)
+    ai_src = reports["sources"].get("AI資料・告知文（Gemini）")
+    if ai_src and ai_src.get("status") in ("not_configured", "dependency_missing", "failed"):
+        reports["warnings"].append(f"AI資料・告知文(Gemini): {ai_src.get('status')} — {ai_src.get('note') or ai_src.get('error') or ''}。"
+                                   "子育てひろば・図書館・施設告知のAI解釈は行われていません。")
+    gemini = next((v for k, v in reports["sources"].items() if "球場" in k and "Gemini" in k), None)
     if gemini is not None and gemini.get("status") in ("not_configured", "dependency_missing", "failed", "no_month_pages"):
         reports["warnings"].append(f"江戸川区球場(Gemini): {gemini.get('status')} — "
                                    f"{gemini.get('note') or gemini.get('error') or ''}。球場の大会予定は収集されていません。")
