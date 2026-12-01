@@ -661,6 +661,43 @@ class TsuruokaImageUnit(unittest.TestCase):
         self.assertFalse(app.is_site_chrome_image("https://e.jp/images/75056/shared-photo.jpg"))
 
 
+class LogDrivenDiagnosticsUnit(unittest.TestCase):
+    """本番ログ(2026-12-01)で見えた状況の診断: 東京都CSV111件が全て no_title_or_date、施設サイトが no_event_date。"""
+    def test_csv_no_title_or_date_keeps_row_samples_and_column_mapping(self):
+        text = CSV_HEAD + "13,東京都,江戸川区,,不明,,,,タワーホール船堀,船堀4丁目1番1号,35.68,139.86,,,説明\n"
+        with patch.object(app, "fetch_text", return_value=(text, OK_META)):
+            _, st = app.parse_csv_source("https://example.jp/e.csv", "テストCSV")
+        self.assertEqual(st["rejected"], {"no_title_or_date": 1})
+        sample = st["row_samples"]["no_title_or_date"][0]
+        self.assertEqual((sample["title"], sample["start_raw"]), ("", "不明"))
+        self.assertEqual(sample["title_col"], "イベント名")
+
+    def test_year_less_dates_are_reported_separately_from_no_date(self):
+        self.assertEqual(app.no_date_reason("12月5日(土)10時から開催"), "date_without_year")
+        self.assertEqual(app.no_date_reason("12/5 開催"), "date_without_year")
+        self.assertEqual(app.no_date_reason("開催のお知らせ"), "no_event_date")
+        self.assertEqual(app.no_date_reason("2026年11月28日 掲載"), "no_event_date")      # 年付き(掲載日)は年なし扱いにしない
+
+    def test_tls_fallback_tries_next_profile_and_reports_all_errors(self):
+        import requests as rq
+        calls = []
+
+        def fake_get(self, url, **kw):
+            calls.append(1)
+            if len(calls) == 1:
+                raise rq.exceptions.SSLError("handshake failure")
+            resp = MagicMock(content=b"abc", status_code=200, apparent_encoding="utf-8", text="ok")
+            resp.raise_for_status = lambda: None
+            return resp
+        with patch.object(rq.Session, "get", fake_get):
+            self.assertEqual(app.fetch_library_tls12("https://www.library.city.edogawa.tokyo.jp/x"), ("ok", 3, 200))
+        self.assertEqual(app.fetch_library_tls12.last_profile, app.TLS_FALLBACK_PROFILES[1][0])
+        with patch.object(rq.Session, "get", side_effect=rq.exceptions.SSLError("handshake failure")):
+            with self.assertRaises(RuntimeError) as cm:
+                app.fetch_library_tls12("https://www.library.city.edogawa.tokyo.jp/x")
+        self.assertIn("TLS1.2/seclevel1", str(cm.exception)); self.assertIn("TLS1.0+/seclevel0/legacy", str(cm.exception))
+
+
 # ---------------------------------------------------------------- 結合: FATAL判定
 class PrimaryHealthIntegration(unittest.TestCase):
     CATALOG = {"東京都OpenData公共施設一覧CSV": {"status": "ok", "accepted": 500, "headers": ["a"], "candidate_rows": 500}}
