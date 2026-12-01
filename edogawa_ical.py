@@ -50,7 +50,7 @@ UTC = timezone.utc
 # テスト・再現実行用に EDOGAWA_TODAY=YYYY-MM-DD で「今日」を固定できる（未設定なら実日付）。
 TODAY = (date.fromisoformat(os.environ["EDOGAWA_TODAY"]) if os.environ.get("EDOGAWA_TODAY")
          else datetime.now(JST).date())
-APP_VERSION = "3.2.22"
+APP_VERSION = "3.2.23"
 
 OUTPUT_ICS = ROOT / "edogawa_events.ics"
 OUTPUT_JSON = ROOT / "edogawa_events.json"
@@ -237,7 +237,7 @@ def clean_location_text(value: str) -> str:
     text = norm(value)
     text = re.split(r"\s*ホームページ\s*", text, maxsplit=1)[0]
     # 住所欄に続けて貼り付けられた別項目（講師・開館時間・休館日・問合せ）を落とす。
-    text = re.split(r"\s+(?:出演者|講師|開館時間|休館日|問合せ|お問い合わせ)", text, maxsplit=1)[0]
+    text = re.split(r"\s+(?:出演者|講師|開館時間|休館日|問合せ|お問い合わせ|託児は|託児\()", text, maxsplit=1)[0]
     text = re.split(r"(?:【(?:電車|バス|車|徒歩|公共交通機関)|(?:電車|バス|車|公共交通機関)をご利用の場合|アクセス方法|交通アクセス|公共交通機関)", text, maxsplit=1)[0]
     return text.strip(" ・|｜")
 
@@ -900,6 +900,11 @@ def extract_detail(html: str, page_url: str, default_venue: str | None = None) -
         if any(cue in line for cue in event_cues) and parse_date_spans(line, base_year=published_year, require_year=True):
             if line not in date_lines:
                 date_lines.append(line)
+    # 内容欄などの「2026年12月3日 9時から16時、12月9日 13時から16時、…」を日付ごとの行に分ける。
+    for line in lines:
+        fragments = expand_yearless_date_fragments(line)
+        if fragments and not any(term in line for term in publication_terms) and not is_contingency_date_line(line):
+            date_lines = [x for x in date_lines if x != line] + [f for f in fragments if f not in date_lines]
     date_text = " ".join(x for x in date_lines if not is_contingency_date_line(x))
     spans = parse_date_spans(date_text, base_year=published_year, require_year=True)
     # 時刻は開催日時欄だけから取る。申込期間・開館時間を誤って開催時刻にしない。
@@ -1187,6 +1192,35 @@ def save_geocode_cache() -> None:
         except OSError:
             pass
 
+def expand_yearless_date_fragments(line: str) -> list[str]:
+    """「2026年12月3日(木)9時00分から16時00分、12月9日(水)13時00分から16時00分」のように、
+    2つ目以降の日付に年が無い1行を、年付きの断片（日付+時刻ごと）に分ける。条件を満たさなければ空。"""
+    t = norm(line)
+    parts = re.split(r"[、,，]\s*(?=\d{1,2}月\s*\d{1,2}日)", t)
+    if len(parts) < 2:
+        return []
+    year: int | None = None
+    prev_month = 0
+    out: list[str] = []
+    for part in parts:
+        ym = re.search(r"(\d{4})年\s*(\d{1,2})月", part)
+        mm = re.match(r"\s*(\d{1,2})月\s*\d{1,2}日", part)
+        if ym:
+            year, prev_month = int(ym.group(1)), int(ym.group(2))
+        elif mm and year:
+            month = int(mm.group(1))
+            if month < prev_month:
+                year += 1
+            prev_month = month
+            part = f"{year}年{part.strip()}"
+        else:
+            return []
+        if not parse_time_range(part)[0]:
+            return []
+        out.append(part)
+    return out
+
+
 def expand_recurring_spans(text: str, spans: list[tuple[date, date]]) -> list[tuple[date, date]]:
     """開催可能日を1日単位に展開。定期開催・既知の休館日/休講日も反映する。
 
@@ -1348,7 +1382,8 @@ def detect_multi_venue_event(title: str, venue: str, address: str, description: 
                          "複数会場", "複数の会場", "各会場", "区内各施設", "区内各銭湯")
     if registered_any and any(x in location_text for x in ward_wide_markers):
         return True, registered_any
-    venue_parts = [x for x in re.split(r"[、,，;/／]", norm(venue)) if norm(x)]
+    venue_parts = [x for x in re.split(r"[、,，;/／]", norm(venue))
+                   if norm(x) and len(norm(x)) <= 30 and not re.search(r"ください|ます|です|ので|ため|場合|にて|ご参加", norm(x))]
     # 会場欄が「、」区切りで複数ある場合は、説明文の「区内5会場」等も裏付けとして使う。
     if registered_any and len(venue_parts) >= 2 and ("区内" in combined or re.search(r"\d+\s*会場", combined)):
         return True, registered_any
@@ -3660,7 +3695,7 @@ def assign_uids(events: list[Event]) -> list[str]:
 def build_ics(events: list[Event], generated_at: str | None = None, execution_id: str | None = None) -> str:
     generated = datetime.fromisoformat(generated_at) if generated_at else datetime.now(JST)
     now_utc = generated.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Edogawa Ward Events//JP v3.2.22//EN",
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Edogawa Ward Events//JP v3.2.23//EN",
              "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:江戸川区内イベントカレンダー",
              "X-WR-TIMEZONE:Asia/Tokyo",
              "X-WR-CALDESC:開催場所が江戸川区内と確認できたイベントのみを収録した非公式カレンダー"]
@@ -3758,7 +3793,7 @@ def validate_outputs(ics_text: str, events: list[Event]) -> None:
         raise RuntimeError("iCal structure validation failed")
     if ics_text.count("BEGIN:VEVENT") != ics_text.count("END:VEVENT"):
         raise RuntimeError("VEVENT count mismatch")
-    if "PRODID:-//Edogawa Ward Events//JP v3.2.22//EN" not in ics_text:
+    if "PRODID:-//Edogawa Ward Events//JP v3.2.23//EN" not in ics_text:
         raise RuntimeError("iCal version marker mismatch")
     if not events:
         raise RuntimeError("No verified Edogawa events. Previous outputs are preserved.")
