@@ -435,7 +435,34 @@ class ImageBackfillIntegration(unittest.TestCase):
                          "https://www.city.edogawa.tokyo.jp/images/68925/minnadekintore.jpg")
 
 
-# ---------------------------------------------------------------- 結合: Gemini球場
+class PeriodWithSubEventTimesUnit(unittest.TestCase):
+    """公開中のパネル展ページの構造: 期間行(12時〜15時は初日/最終日の端点)＋内容欄の別行事の時刻。"""
+    HTML = """<html><body><main><h1>パネル展</h1><h2>開催日時</h2>
+    <ul><li>2026年11月30日（月曜日）12時00分から2026年12月11日（金曜日）15時00分</li></ul>
+    <h2>場所</h2><p>グリーンパレス本館1階ロビー</p><h2>住所</h2><p>江戸川区松島1丁目38番1号</p>
+    <h2>内容</h2><p>2026年12月3日（木曜日）9時00分から16時00分</p></main></body></html>"""
+
+    def test_period_row_has_no_daily_hours_and_is_not_expanded_with_subevent_times(self):
+        d = app.extract_detail(self.HTML, "https://www.city.edogawa.tokyo.jp/event/08undopanelten.html")
+        sessions = {x["span"]: x for x in d["sessions"]}
+        period = sessions[(date(2026, 11, 30), date(2026, 12, 11))]
+        self.assertEqual((period["start_time"], period["end_time"]), (None, None))
+        sub = sessions[(date(2026, 12, 3), date(2026, 12, 3))]
+        self.assertEqual((sub["start_time"], sub["end_time"]), ("09:00", "16:00"))
+
+    def test_city_calendar_makes_one_all_day_period_event_not_twelve_timed_days(self):
+        d = app.extract_detail(self.HTML, "https://www.city.edogawa.tokyo.jp/event/08undopanelten.html")
+        cal = ('<html><body><table><tr><td><a href="/event/08undopanelten.html">パネル展</a></td></tr></table></body></html>')
+        with patch.object(app, "fetch_text", return_value=(cal, OK_META)), \
+             patch.object(app, "fetch_detail_job", side_effect=lambda it: (it, {**d, "http_status": 200, "bytes": 900})):
+            events, _st = app.parse_city_calendar(months=1)
+        by_start = {e.start_date: e for e in events}
+        period = by_start["2026-11-30"]
+        self.assertEqual((period.start_date, period.end_date, period.start_time, period.end_time),
+                         ("2026-11-30", "2026-12-11", None, None))          # 終日の期間イベント
+        self.assertEqual((by_start["2026-12-03"].start_time, by_start["2026-12-03"].end_time), ("09:00", "16:00"))
+
+
 class StadiumIntegration(unittest.TestCase):
     def test_without_api_key_is_not_configured(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
@@ -459,7 +486,8 @@ class StadiumIntegration(unittest.TestCase):
              patch.object(stadium, "_assets_for_page", return_value=[("https://x/i.png", b"x", "image/png")]), \
              patch.object(stadium, "_gemini_extract", return_value=rows), \
              patch.object(app, "geocode_edogawa_location", return_value=(None, None, None)), \
-             patch.object(app, "VENUES", self.venues_without_coordinates()):
+             patch.object(app, "VENUES", self.venues_without_coordinates()), \
+             patch.object(stadium, "RAW_OUTPUT", Path(tempfile.mkdtemp()) / "raw.json"):
             events, st = stadium.collect_stadium_events(app)
         self.assertEqual(events, [])
         self.assertEqual(st["months"][0]["rejected"], {"geocode_failed_or_out_of_bounds": 1})
@@ -479,13 +507,58 @@ class StadiumIntegration(unittest.TestCase):
              patch.object(stadium, "_get", return_value=resp), patch.object(stadium, "_discover_month_pages", return_value=[page]), \
              patch.object(stadium, "_assets_for_page", return_value=[("https://x/img.png", b"x", "image/png")]), \
              patch.object(stadium, "_gemini_extract", return_value=rows), \
-             patch.object(app, "geocode_edogawa_location", return_value=(35.656, 139.867, "test")):
+             patch.object(app, "geocode_edogawa_location", return_value=(35.656, 139.867, "test")), \
+             patch.object(stadium, "RAW_OUTPUT", Path(tempfile.mkdtemp()) / "raw.json"):
             events, st = stadium.collect_stadium_events(app)
         self.assertEqual(len(events), 3)
         self.assertEqual(st["months"][0]["rejected"], {"date_outside_target_month": 1, "weekday_mismatch": 1, "low_confidence": 1})
         merged = app.merge_events(events)
         self.assertEqual(len(merged), 3)                                    # 同日2試合が1件に潰れない
         self.assertEqual(len(set(app.assign_uids(merged))), 3)
+
+
+class StadiumHardeningIntegration(unittest.TestCase):
+    PAGE = """<html><body><header><img src="/img/logo.png"></header><main>
+    <a href="/reserve/"><img src="/images/btn_yoyaku.png"></a><img src="/images/menu_btn3.png">
+    <img src="/upload/2026_12_schedule.png" alt="12月大会等予定表"><a href="/upload/2026_12_detail.pdf">詳細PDF</a>
+    </main><footer><img src="/img/bnr_facebook.png"></footer></body></html>"""
+
+    def test_decorative_images_are_not_sent_to_gemini(self):
+        resp = MagicMock(content=b"x" * 200, headers={"Content-Type": "image/png"})
+        with patch.object(stadium, "_get", return_value=resp):
+            urls = [a[0] for a in stadium._assets_for_page(self.PAGE, "https://www.edogawa-3field.jp/baseball/taikaiguid/2026-12/")]
+        self.assertEqual(urls, ["https://www.edogawa-3field.jp/upload/2026_12_schedule.png",
+                                "https://www.edogawa-3field.jp/upload/2026_12_detail.pdf"])
+
+    def test_asset_count_is_capped(self):
+        imgs = "".join(f'<img src="/upload/p{i}.png">' for i in range(20))
+        resp = MagicMock(content=b"x" * 200, headers={"Content-Type": "image/png"})
+        with patch.object(stadium, "_get", return_value=resp):
+            self.assertEqual(len(stadium._assets_for_page(f"<html><body><main>{imgs}</main></body></html>", "https://e.jp/")),
+                             stadium.MAX_ASSETS_PER_PAGE)
+
+    def test_schema_asks_for_weekday_and_confidence_so_the_validation_can_work(self):
+        props = stadium.EVENT_SCHEMA["properties"]["events"]["items"]
+        self.assertIn("weekday", props["properties"]); self.assertIn("confidence", props["properties"])
+        self.assertIn("weekday", props["required"]); self.assertIn("confidence", props["required"])
+
+    def test_raw_gemini_output_is_saved_for_inspection(self):
+        page = {"title": "令和8年12月", "url": "https://www.edogawa-3field.jp/baseball/taikaiguid/2026-12/", "year": "2026", "month": "12"}
+        rows = {"events": [{"date": "2026-12-05", "title": "第1試合 A対B", "kind": "event", "weekday": "土", "confidence": 0.95}]}
+        raw = Path(tempfile.mkdtemp()) / "raw.json"
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "dummy"}), patch("google.genai.Client"), \
+             patch.object(stadium, "_get", return_value=MagicMock(text="<html></html>")), \
+             patch.object(stadium, "_discover_month_pages", return_value=[page]), \
+             patch.object(stadium, "_assets_for_page", return_value=[("https://x/i.png", b"x", "image/png")]), \
+             patch.object(stadium, "_gemini_extract", return_value=rows), \
+             patch.object(app, "geocode_edogawa_location", return_value=(35.656, 139.867, "test")), \
+             patch.object(stadium, "RAW_OUTPUT", raw):
+            events, st = stadium.collect_stadium_events(app)
+        self.assertEqual(len(events), 1)                                  # 2026-12-05は土曜日。曜日検証を通過
+        saved = json.loads(raw.read_text(encoding="utf-8"))
+        self.assertEqual(saved["2026-12"]["gemini"], rows)
+        self.assertEqual(st["months"][0]["extracted"], 1)
+        self.assertIn("2026-12-05 第1試合 A対B", st["months"][0]["sample"])
 
 
 # ---------------------------------------------------------------- 結合: FATAL判定
