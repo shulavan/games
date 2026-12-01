@@ -2340,6 +2340,11 @@ def parse_city_calendar(months: int = 12) -> tuple[list[Event], dict[str, Any]]:
             session = next((x for x in (d.get("sessions") or []) if x["span"] == span), None)
             if session and not is_week_period and (session.get("start_time") or session.get("end_time")):
                 span_start, span_end = session.get("start_time"), session.get("end_time")  # 日ごとに時刻が違う案内
+            elif (session and not is_week_period and span[0] != span[1]
+                  and any(x.get("start_time") for x in (d.get("sessions") or []))):
+                # 「11/30 12時から12/11 15時」のような期間行には日別の営業時間が無い。
+                # 内容欄の別行事（12/3 9時〜16時等）の時刻を全日に流用しない（終日の期間イベントにする）。
+                span_start = span_end = None
             ev = make_event(title, span, venue, address, url, "江戸川区公式イベントカレンダー",
                             category="区公式", start_time=span_start, end_time=span_end,
                             image_url=d.get("image_url") or item.get("image"), priority=(9 if len(spans) > 1 or was_multi_day_or_multi_date else 1),
@@ -3731,6 +3736,10 @@ def main() -> int:
     official = reports["sources"].get(OFFICIAL_CALENDAR_SOURCE, {})
     for w in health["health_warnings"]:
         reports["warnings"].append(w)
+    gemini = next((v for k, v in reports["sources"].items() if "Gemini" in k), None)
+    if gemini is not None and gemini.get("status") in ("not_configured", "dependency_missing", "failed", "no_month_pages"):
+        reports["warnings"].append(f"江戸川区球場(Gemini): {gemini.get('status')} — "
+                                   f"{gemini.get('note') or gemini.get('error') or ''}。球場の大会予定は収集されていません。")
     if health["fatal"]:
         atomic_write(OUTPUT_FAILED_STATUS, json.dumps(reports, ensure_ascii=False, indent=2))
         verdicts = "; ".join(f"{n}={d['verdict']}({d['reason'][:60]})" for n, d in health["per_source"].items())

@@ -7,6 +7,7 @@ import json
 import os
 import re
 from datetime import date
+from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -19,6 +20,11 @@ VENUE = "江戸川区球場"
 ADDRESS = "東京都江戸川区西葛西7丁目2番1号"
 SOURCE_NAME = "江戸川区球場・Gemini大会予定表"
 MAX_ASSET_BYTES = 12 * 1024 * 1024
+MAX_ASSETS_PER_PAGE = 8  # 1か月分の予定表に必要な画像/PDFは少数。サイトの装飾画像を大量に送らない
+# Geminiが読み取った生データ（検証・調査用）。ワークフローの診断成果物に含める。
+RAW_OUTPUT = Path(os.environ.get("EDOGAWA_STADIUM_RAW", Path(__file__).with_name("stadium_gemini_raw.json")))
+_CHROME_ASSET_RE = re.compile(r"(?:[/_.-])(?:logo|icon|banner|bnr|btn|button|menu|arrow|nav|header|footer|sns|facebook|"
+                              r"instagram|twitter|noimage|brand|spacer|pixel|bg)(?:[/_.\d-]|$)")
 
 EVENT_SCHEMA = {
     "type": "OBJECT",
@@ -34,8 +40,10 @@ EVENT_SCHEMA = {
                     "end_time": {"type": "STRING", "description": "終了時刻 HH:MM。不明なら空文字"},
                     "kind": {"type": "STRING", "description": "event / reserve / closure / maintenance / other"},
                     "notes": {"type": "STRING", "description": "対戦相手、予備日、備考など画像に明記された情報"},
+                    "weekday": {"type": "STRING", "description": "表に書かれている曜日1文字（月火水木金土日）。書かれていなければ空文字"},
+                    "confidence": {"type": "NUMBER", "description": "読み取りの確かさ 0.0〜1.0。判読しづらい・推測を含むなら低くする"},
                 },
-                "required": ["date", "title", "start_time", "end_time", "kind", "notes"],
+                "required": ["date", "title", "start_time", "end_time", "kind", "notes", "weekday", "confidence"],
             },
         }
     },
@@ -199,6 +207,9 @@ def _discover_month_pages(html: str, app: Any) -> list[dict[str, str]]:
 
 def _assets_for_page(html: str, page_url: str) -> list[tuple[str, bytes, str]]:
     soup = BeautifulSoup(html, "html.parser")
+    for el in soup.find_all(["nav", "footer", "header", "aside", "script", "style", "form"]):
+        el.decompose()
+    soup = soup.find("main") or soup.find("article") or soup.body or soup
     urls: list[str] = []
     for node in soup.find_all("img"):
         src = node.get("src") or node.get("data-src") or node.get("data-original")
@@ -217,8 +228,10 @@ def _assets_for_page(html: str, page_url: str) -> list[tuple[str, bytes, str]]:
             continue
         seen.add(url)
         path = urlparse(url).path.lower()
-        if re.search(r"(?:logo|icon|banner|sns|facebook|instagram|noimage)", path):
-            continue
+        if _CHROME_ASSET_RE.search(path):
+            continue  # ボタン・メニュー・ロゴ等の装飾画像はGeminiに送らない（無料枠の節約と誤読防止）
+        if len(out) >= MAX_ASSETS_PER_PAGE:
+            break
         try:
             response = _get(url, timeout=25)
             data = response.content
@@ -258,6 +271,8 @@ def _gemini_extract(client: Any, page: dict[str, str], assets: list[tuple[str, b
 - 予定がない日を補完しない。表にある予定だけを抽出する。
 - 年月が対象月と違う日付、読み取れない日付、推測した時刻は出力しない。
 - 備考には対戦相手、予備日条件、雨天時対応など、表に明記された短い情報だけを入れる。
+- weekdayは表の日付に対応して書かれている曜日1文字。書かれていなければ空文字。曜日と日付が食い違う読み取りは出力しない。
+- confidenceは0.0〜1.0。判読しづらい文字や推測を含む行は低くする。
 - 同じセルを重複して読み取らない。ただし同じ日に別試合がある場合は両方残す。
 - 出力は指定JSONスキーマに従う。
 
@@ -312,6 +327,7 @@ def collect_stadium_events(app: Any) -> tuple[list[Any], dict[str, Any]]:
             return [], status
         client = genai.Client(api_key=api_key)
         events: list[Any] = []
+        raw_log: dict[str, Any] = {}
         seen: set[tuple[str, str, str]] = set()
         for page in pages:
             month_status = {"title": page["title"], "url": page["url"], "assets": 0,
@@ -327,6 +343,10 @@ def collect_stadium_events(app: Any) -> tuple[list[Any], dict[str, Any]]:
                     status["months"].append(month_status)
                     continue
                 parsed = _gemini_extract(client, page, assets, page_text)
+                raw_log[f"{page['year']}-{int(page['month']):02d}"] = {"url": page["url"], "assets": [a[0] for a in assets],
+                                                                      "gemini": parsed}
+                month_status["extracted"] = len(parsed["events"])
+                month_status["sample"] = [f"{r.get('date')} {r.get('title')}" for r in parsed["events"][:3]]
                 for row in parsed["events"]:
                     try:
                         event_date = date.fromisoformat(str(row.get("date", "")))
@@ -380,6 +400,14 @@ def collect_stadium_events(app: Any) -> tuple[list[Any], dict[str, Any]]:
                 month_status["status"] = "failed"
                 month_status["error"] = f"{type(exc).__name__}: {exc}"
             status["months"].append(month_status)
+            print(f"[GEMINI] {page['year']}-{int(page['month']):02d}: assets={month_status.get('assets')} "
+                  f"extracted={month_status.get('extracted', 0)} accepted={month_status['accepted']} "
+                  f"rejected={month_status['rejected']} status={month_status.get('status')} {month_status.get('error', '')}")
+        if raw_log:
+            try:
+                RAW_OUTPUT.write_text(json.dumps(raw_log, ensure_ascii=False, indent=2), encoding="utf-8")
+            except OSError:
+                pass
         status["accepted"] = len(events)
         status["status"] = "ok" if events else "zero_valid_events"
         return events, status
