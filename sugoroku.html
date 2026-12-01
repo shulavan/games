@@ -1146,7 +1146,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     if(hol) h += '<div class="hol">' + esc(hol) + '</div>';
     if(evs == null) h += '<div class="msg">' + (EV_ERR ? 'イベントを読み込めませんでした' : '読み込み中…') + '</div>';
     else if(!evs.length) h += '<div class="msg">イベントはありません</div>';
-    else h += evs.map((e, i) => '<button type="button" class="ev' + (e.start.allDay && i > 0 && !evs[i - 1].start.allDay ? ' adfirst' : '') + '" data-uid="' + esc(e.uid || e.summary) + '"><span class="tm">' + esc(timeLabel(e)) + '</span><span class="nb">' + (imageOf(e) ? '<img class="th" alt="" loading="lazy" referrerpolicy="no-referrer" src="' + esc(imageOf(e)) + '" onerror="this.remove()">' : '') + '<span class="nm">' + esc(e.summary) + '</span></span></button>').join('');
+    else h += evs.map((e, i) => '<button type="button" class="ev' + (e.start.allDay && i > 0 && !evs[i - 1].start.allDay ? ' adfirst' : '') + '" data-uid="' + esc(e.uid || e.summary) + '"><span class="tm">' + esc(timeLabel(e)) + '</span><span class="nb">' + (imageOf(e) ? '<img class="th" alt="" loading="lazy" referrerpolicy="no-referrer" src="' + esc(imageOf(e)) + '" onload="window.__edoDropTiny&&__edoDropTiny(this)" onerror="this.remove()">' : '') + '<span class="nm">' + esc(e.summary) + '</span></span></button>').join('');
     return h;
   }
   // 【ver1.6.3】今日から14日間：1枠に2日ずつ、7枠
@@ -1282,7 +1282,19 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     return ek > sk ? dk(sk) + '〜' + dk(ek) + '　' + t(s.ms) + '〜' + t(en.ms) : dk(sk) + ' ' + t(s.ms) + '〜' + t(en.ms);   // 何日も続くものは「期間　毎日の時間」
   }
   // 区のサイト共通のロゴ（イベントの写真ではないもの）は出しません
-  function isPlaceholderImg(u){ return /\/shared\/site_rn\/images\/sns\/logo\.png(\?|$)/i.test(String(u || '')); }
+  // イベントの写真ではない画像（区共通のロゴ・X／Facebook／LINE などの SNS アイコン・シェアボタン）は出しません
+  function isPlaceholderImg(u){
+    u = String(u || '');
+    if(/\/shared\/site_rn\/images\/sns\/logo\.png(\?|$)/i.test(u)) return true;
+    let p = u; try{ p = new URL(u).pathname; }catch(e){}
+    p = p.toLowerCase();
+    if(/(^|[\/_\-.])(twitter|tweet|facebook|fb|line|instagram|insta|youtube|tiktok|sns|share|social|bookmark|hatena)(?=[\/_\-.\d]|$)/.test(p)) return true;
+    if(/(icon|ico|btn|logo|sns|bnr)[_\-]?x(?=[_\-.\d]|$)|(^|[\/_\-])x[_\-]?(logo|icon|ico|btn)(?=[_\-.\d]|$)/.test(p)) return true;
+    return false;
+  }
+  // 読み込んだら小さすぎる画像（アイコン類：縦横とも200px未満）は出しません
+  function dropTiny(im){ if(im && im.naturalWidth && im.naturalWidth < 200 && im.naturalHeight < 200) im.remove(); }
+  window.__edoDropTiny = dropTiny;
   function imageOf(e){
     const c = [];
     if(e.image) c.push(e.image);
@@ -1395,7 +1407,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
       (desc ? (() => { const h = descHtml(desc, place, e); return h ? '<div class="ds">' + h + '</div>' : ''; })() : '') + '</div><div class="ft">' +
       (e.url ? '<a class="lk" href="' + esc(e.url) + '" target="_blank" rel="noopener">🔗 くわしく見る（江戸川区のページ）</a>' : '') +
       '<div class="bt"><button type="button" class="reg"><span class="r1">📅 カレンダーに登録</span><span class="r2"></span></button></div></div></div>';
-    const im = m.querySelector('.im'); if(im) im.onerror = () => im.remove();
+    const im = m.querySelector('.im'); if(im){ im.onerror = () => im.remove(); im.onload = () => dropTiny(im); if(im.complete) dropTiny(im); }
     m.querySelector('.sc').scrollTop = 0;
     m.classList.add('show');
     m.querySelector('.cl').onclick = () => m.classList.remove('show');
@@ -2061,7 +2073,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   setInterval(() => { const el = document.getElementById('edo-today-ev'); if(el && el.classList.contains('show')) renderToday(); }, 60000);
 
   // 点検用
-  window.__EDOGAWA_CAL = { googleCalUrl, gcalAppIntent, androidIntent, occurrence, _setEV:t => { EV = parseICS(t); EV_AT = Date.now(); syncMapEvents(); }, groups:() => GROUPS, luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
+  window.__EDOGAWA_CAL = { isPlaceholderImg, googleCalUrl, gcalAppIntent, androidIntent, occurrence, _setEV:t => { EV = parseICS(t); EV_AT = Date.now(); syncMapEvents(); }, groups:() => GROUPS, luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
 })();
 </script>
 <style id="edogawa-v213-css">
