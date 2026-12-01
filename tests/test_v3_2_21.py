@@ -343,6 +343,50 @@ class MultiDayTimedUnit(unittest.TestCase):
         self.assertEqual([x.start_date for x in app.split_multiday_timed([e])], ["2026-11-26", "2026-11-27", "2026-11-28"])
 
 
+PAGE = """<html><head><meta property="og:image" content="https://www.city.edogawa.tokyo.jp/shared/site_rn/images/sns/logo.png"></head>
+<body><main><h1>「いつまでも動けるからだづくり」パネル展</h1>
+<img src="https://www.city.edogawa.tokyo.jp/shared/images/icon/sdgs3.png" alt="3.すべての人に健康と福祉を">
+<p>元気に過ごすためのパネル展です。</p>
+%s
+<h2>開催日時</h2><p>2026年12月3日(木曜日)9時00分から16時00分</p>
+<h2>場所</h2><p>グリーンパレス本館1階ロビー</p></main></body></html>"""
+
+
+class ImageSelectionUnit(unittest.TestCase):
+    URL = "https://www.city.edogawa.tokyo.jp/event/08undopanelten.html"
+
+    def image(self, body_imgs):
+        return app.extract_detail(PAGE % body_imgs, self.URL)["image_url"]
+
+    def test_body_image_beats_site_logo_in_og_image(self):
+        self.assertEqual(self.image('<img src="/images/75056/r7tenjifuukei.jpg" alt="令和7年度展示風景">'),
+                         "https://www.city.edogawa.tokyo.jp/images/75056/r7tenjifuukei.jpg")
+
+    def test_site_logo_is_never_used_when_page_has_no_own_image(self):
+        self.assertIsNone(self.image(""))
+
+    def test_qr_and_tiny_and_chrome_images_are_skipped_cms_image_is_preferred(self):
+        body = ('<img src="/images/75056/qr.png" alt="QRコード"><img src="/images/75056/dot.png" width="20" height="20">'
+                '<img src="/shared/site_rn/images/main/sns_line.png"><img src="/other/photo.jpg" alt="写真">'
+                '<img src="/images/75056/flyer.jpg" alt="チラシ">')
+        self.assertEqual(self.image(body), "https://www.city.edogawa.tokyo.jp/images/75056/flyer.jpg")
+
+    def test_real_og_image_is_used_when_body_has_none(self):
+        html = ('<html><head><meta property="og:image" content="https://example.jp/files/ev.jpg"></head>'
+                '<body><main><h1>講座</h1><h2>開催日時</h2><p>2026年12月3日 10時00分から11時00分</p></main></body></html>')
+        self.assertEqual(app.extract_detail(html, "https://example.jp/e/1")["image_url"], "https://example.jp/files/ev.jpg")
+
+    def test_logo_never_reaches_ics_or_json(self):
+        e = app.make_event("パネル展", SPAN, *TOWER, "https://www.city.edogawa.tokyo.jp/event/x.html", "区公式",
+                           image_url="https://www.city.edogawa.tokyo.jp/shared/site_rn/images/sns/logo.png")
+        self.assertIsNone(e.image_url)
+        unfold = lambda ics: ics.replace("\r\n ", "")   # icsは75文字で折り返されるため展開して比較
+        self.assertNotIn("logo.png", unfold(app.build_ics([e])))
+        e2 = app.make_event("パネル展", SPAN, *TOWER, "https://www.city.edogawa.tokyo.jp/event/y.html", "区公式",
+                            image_url="https://www.city.edogawa.tokyo.jp/images/75056/r7tenjifuukei.jpg")
+        self.assertIn("IMAGE;VALUE=URI;DISPLAY=BADGE:https://www.city.edogawa.tokyo.jp/images/75056/r7tenjifuukei.jpg", unfold(app.build_ics([e2])))
+
+
 # ---------------------------------------------------------------- 結合: Gemini球場
 class StadiumIntegration(unittest.TestCase):
     def test_without_api_key_is_not_configured(self):
