@@ -2207,6 +2207,128 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 #edo-ev-modal .bt .reg .r2{font-size:11px;font-weight:800;opacity:.85}
 #edo-ev-modal .bt .reg.post{background:linear-gradient(180deg,#22c55e,#15803d);color:#fff}
 </style>
+<script id="edogawa-v214">
+/* 【ver1.6.3】取得情報：「所持金の推移」と「江戸川双六占い館」のあいだに、直近の予定（スケジュール）枠
+   ・次ターンの収入（不動産の最大収入）と、新庁舎の工事・宝くじ・固定資産税・速報 江戸川ニュース・メトロセブンの
+     いちばん近い予定を、近い順に並べます（ターン数は右揃え）
+   ・その下の「投稿」「ゴール」「不動産」「御朱印」は 2列2行のボタンにします */
+(function(){
+  "use strict";
+  const app = window.EdogawaSugoroku; if(!app) return;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  const yen = n => '￥' + Math.round(Number(n) || 0).toLocaleString('ja-JP');
+  const T = () => Math.max(0, Math.floor(Number(app.turnCount) || 0));
+  const isMine = p => !!p && !p.isCpu && !p.remoteHuman && (!app.myUid || p.uid === app.myUid);
+  function me(){ const ps = app.players || []; return ps.find(isMine) || ps[app.currentPlayerIdx] || ps[0] || null; }
+  const blocked = k => { try{ return !!(app.familyBlocked && app.familyBlocked(k)); }catch(e){ return false; } };
+  const MAX = 6;
+
+  function nextTurn(from, test, limit){ for(let t = from + 1; t <= from + (limit || 400); t++) if(test(t)) return t; return -1; }
+
+  function schedule(){
+    const p = me(); const t = T(); const rows = []; const add = (left, ic, text, sub) => { if(left > 0) rows.push({ left, ic, text, sub }); };
+    // 不動産の収入（毎ターン）
+    let income = null;
+    try{
+      const props = Array.isArray(p && p.properties) ? p.properties : [];
+      if(props.length){ const base = app.propertyTaxCalc ? app.propertyTaxCalc(p).base : props.reduce((s, x) => s + (app.propertyIncome ? app.propertyIncome(x) : 0), 0); if(base > 0) income = { ic:'🏠', text:'最大＋' + yen(base) + 'の収入', sub:'（毎ターン）' }; }
+    }catch(e){}
+    // 江戸川区役所 新庁舎
+    try{
+      if(app.cityHallStart && app.cityHallStage){
+        const s = app.cityHallStart(), st = app.cityHallStage(t);
+        if(st < 0) add(s - t, '🏛️', '江戸川区役所 新庁舎 建設決定');
+        else if(st < 10){ const k = st + 1, at = s + k * 10; add(at - t, k >= 10 ? '🏛️' : '🏗️', k >= 10 ? '江戸川区役所 新庁舎 完成' : '江戸川区役所 新庁舎 建設中 ' + k * 10 + '％'); }
+      }
+    }catch(e){}
+    // 江戸川ジャンボ宝くじ（30ターンごと：売り場 → 30ターン後に抽選会）
+    try{
+      if(app.lotteryPhaseFor && !blocked('lottery')){
+        const shop = nextTurn(t, x => app.lotteryPhaseFor(x) === 'shop', 200);
+        if(shop > 0) add(shop - t, '🎫', '江戸川ジャンボ宝くじ 発売');
+        const L = app.lotteryStore ? app.lotteryStore(p) : null;
+        const n = L ? (Number(L.renban) || 0) + (Number(L.bara) || 0) : 0;
+        if(n > 0){ const draw = nextTurn(t, x => app.lotteryPhaseFor(x) === 'draw', 200); if(draw > 0) add(draw - t, '🎊', '宝くじ抽選会', '（' + n + '枚）'); }
+      }
+    }catch(e){}
+    // 固定資産税（自分の番12回ごと）
+    try{
+      if(app.propertyTaxCalc && app.propertyTaxLeft && p){ const tx = app.propertyTaxCalc(p); if(tx.total > 0) add(app.propertyTaxLeft(p), '🏛️', '固定資産税の納付 ' + yen(tx.total)); }
+    }catch(e){}
+    // 速報 江戸川ニュース（LINEアプリの中のブラウザではお休み）
+    try{
+      const line = app.isLineBrowser && app.isLineBrowser();
+      if(app.newsTurnFor && !line && !(app.isMultiplayer && !app.isHost)){ const nt = nextTurn(t, app.newsTurnFor, 200); if(nt > 0) add(nt - t, '📺', '速報 江戸川ニュース'); }
+    }catch(e){}
+    // メトロセブン
+    try{
+      if(app.metro7StatusState){
+        const s = app.metro7StatusState();
+        if(!s.multi && !s.planned) add(s.planTurn - s.T, '🚧', 'メトロセブン 着工');
+        else if(s.next) add(s.next.left, '🚇', 'メトロセブン ' + s.next.from + '〜' + s.next.to + ' 開通');
+        else if(s.all || s.multi){ const n = (s.order || []).filter(x => x !== '東新小岩').length; rows.push({ left:Infinity, label:'全線開通', ic:'🚇', text:'メトロセブン ' + (s.order[0] || '') + '〜' + (s.order[s.order.length - 1] || '') + ' 運行中', sub:'（' + n + '駅）', m7:true }); }
+        rows.forEach(r => { if(/メトロセブン/.test(r.text)) r.m7 = true; });
+      }
+    }catch(e){}
+    rows.sort((a, b) => a.left - b.left);
+    const cap = MAX - (income ? 1 : 0); let out = rows.slice(0, cap);
+    const m7 = rows.find(r => r.m7); if(m7 && out.indexOf(m7) < 0) out = out.slice(0, cap - 1).concat([m7]);   // メトロセブンは必ず入れます
+    return { income, rows:out };
+  }
+  app.edoScheduleRows = schedule;
+
+  function render(host){
+    const s = schedule();
+    const line = (l, r) => '<div class="sch-l">' + l + '</div><div class="sch-r">' + r + '</div>';
+    let h = '';
+    if(s.income) h += line('次ターン', esc(s.income.ic) + ' ' + esc(s.income.text) + '<small>' + esc(s.income.sub) + '</small>');
+    s.rows.forEach(r => { h += line(r.label ? esc(r.label) : 'あと<b>' + r.left + '</b>ターン', esc(r.ic) + ' ' + esc(r.text) + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '')); });
+    if(!h) h = '<div class="sch-none">直近の予定はありません</div>';
+    host.innerHTML = '<div class="sch-t">🗓️ これからの予定<small>（' + T() + 'ターン目）</small></div><div class="sch-g">' + h + '</div>';
+  }
+
+  function grid(box){
+    if(!box || box.querySelector('.edo-ms-grid')) return;
+    const want = ['📌', '🏁', '🏠', '📿'];
+    const its = want.map(ic => [...box.children].find(b => b.classList && b.classList.contains('edo-ms-item') && ((b.querySelector('.edo-ms-ic') || {}).textContent || '').trim() === ic)).filter(Boolean);
+    if(its.length < 2) return;
+    const wrap = document.createElement('div'); wrap.className = 'edo-ms-grid';
+    box.insertBefore(wrap, its[0]);
+    its.forEach(b => { b.classList.add('edo-ms-cell'); wrap.appendChild(b); });
+  }
+
+  const orig = app.openGameMenuSheet;
+  if(typeof orig === 'function') app.openGameMenuSheet = function(){
+    const r = orig.apply(this, arguments);
+    try{
+      const items = document.getElementById('edo-ms-items'); if(!items) return r;
+      let host = document.getElementById('edo-schedule');
+      if(!host){ host = document.createElement('div'); host.id = 'edo-schedule'; host.setAttribute('data-edo-norc', '1'); }
+      items.parentNode.insertBefore(host, items);
+      render(host);
+      grid(items);
+    }catch(e){ console.warn('[v214]', e); }
+    return r;
+  };
+  window.__EDOGAWA_V214_TEST = { schedule, render, grid };
+})();
+</script>
+<style id="edogawa-v214-css">
+#edo-schedule{margin:0 0 12px;padding:10px 12px;border-radius:16px;border:1px solid var(--t-border,#1e293b) !important;background:var(--t-surf,rgba(2,6,23,.6)) !important;color:inherit}
+#edo-schedule .sch-t{font-size:13px;font-weight:900;margin-bottom:6px}
+#edo-schedule .sch-t small{font-size:11px;font-weight:700;opacity:.7;margin-left:4px}
+#edo-schedule .sch-g{display:grid;grid-template-columns:max-content 1fr;column-gap:10px;row-gap:5px;align-items:baseline;font-size:13px;line-height:1.35}
+#edo-schedule .sch-l{text-align:right;white-space:nowrap;font-weight:800;opacity:.85;font-variant-numeric:tabular-nums}
+#edo-schedule .sch-l b{font-size:15px;font-weight:900;margin:0 1px}
+#edo-schedule .sch-r{font-weight:800;min-width:0;overflow-wrap:anywhere}
+#edo-schedule .sch-r small{font-size:11px;font-weight:700;opacity:.75;margin-left:3px}
+#edo-schedule .sch-none{grid-column:1/-1;font-size:12px;opacity:.7}
+#edo-ms-items .edo-ms-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+#edo-ms-items .edo-ms-grid .edo-ms-item{margin:0 !important;width:auto !important;min-width:0;justify-content:center;gap:6px;padding-left:8px !important;padding-right:8px !important}
+#edo-ms-items .edo-ms-grid .edo-ms-t2,#edo-ms-items .edo-ms-grid .edo-ms-ar{display:none !important}
+#edo-ms-items .edo-ms-grid .edo-ms-tx{flex:0 1 auto !important;min-width:0}
+#edo-ms-items .edo-ms-grid .edo-ms-t1{white-space:nowrap}
+</style>
 
 <script id="edogawa-v39-footer">(function(){"use strict";const app=window.EdogawaSugoroku;if(!app)return;function relabel(){const btn=document.getElementById("roll-dice-btn");const label=document.getElementById("roll-dice-btn-label");if(!btn||!label)return;const cp=app.players?.[app.currentPlayerIdx];if(!cp)return;const dieIcon=btn.querySelector("span:first-child");let stateText="";if(cp.skipTurn)stateText=cp.skipTurnType==="railTransfer"?"🚉 乗換中 1回休み":"🛌 1回休み";else if(cp.wheelchairTurns>0)stateText=`🦽 ケガ中 あと${cp.wheelchairTurns}回`;const box=document.getElementById("active-player-footer");const nlen=String(cp.name||"").length;if(box){box.classList.toggle("is-long-name",nlen>=5);box.classList.toggle("is-long-name6",nlen>=6)}const badge=document.getElementById("active-player-status-badge");if(badge){if(cp.skipTurn)badge.textContent="1回休み";else if(cp.wheelchairTurns>0)badge.textContent=`ケガ あと${cp.wheelchairTurns}回`}if(stateText){btn.classList.add("is-state-only");if(dieIcon)dieIcon.style.display="none";label.innerHTML=stateText}else{btn.classList.remove("is-state-only");if(dieIcon)dieIcon.style.display=""}}EdoU.hook.after("updateHUD",(function(){try{relabel()}catch(e){}}));app._v38Relabel=relabel})();</script>
 </body>
