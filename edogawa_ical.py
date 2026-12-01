@@ -1463,7 +1463,7 @@ def _source_rank(ev: Event) -> int:
 
 _CHROME_IMAGE_RE = re.compile(
     r"(?:/shared/(?:site_rn/)?images/|/site_rn/|/icon/|[/_-](?:logo|icon|btn|button|banner|dummy|noimage|"
-    r"no_image|default|spacer|pixel|1x1|sdgs\d*|sns_\w+|qr\w*)(?:[._/-]|\d|$))", re.I)
+    r"no_image|default|spacer|pixel|1x1|brand|sdgs\d*|sns_\w+|qr\w*)(?:[._/-]|\d|$))", re.I)
 
 
 def is_site_chrome_image(url: str | None) -> bool:
@@ -1491,9 +1491,12 @@ def pick_detail_image(soup: BeautifulSoup, main: Any, page_url: str) -> str | No
             width = height = 0
         if (0 < width < 80) or (0 < height < 80):
             continue
-        if re.search(r"QR|バナー|アイコン|ロゴ|ボタン", norm(img.get("alt", "")), re.I):
+        is_cms_attachment = bool(re.search(r"/images/\d+/", url))
+        alt = norm(img.get("alt", ""))
+        # 「みんなで筋トレロゴマーク」のようにイベント固有のロゴは採用する。CMS添付(/images/<ページID>/)以外だけ「ロゴ」を除外。
+        if re.search(r"QR|バナー|アイコン|ボタン", alt, re.I) or (not is_cms_attachment and "ロゴ" in alt):
             continue
-        candidates.append((0 if re.search(r"/images/\d+/", url) else 1, len(candidates), url))
+        candidates.append((0 if is_cms_attachment else 1, len(candidates), url))
     if candidates:
         return min(candidates)[2]
     og = soup.find("meta", property="og:image")
@@ -1506,6 +1509,50 @@ def pick_detail_image(soup: BeautifulSoup, main: Any, page_url: str) -> str | No
 
 def _is_generic_image(url: str | None) -> bool:
     return not url or is_site_chrome_image(url)
+
+
+IMAGE_BACKFILL_MAX = 60  # 1回の実行で画像補完のために取得する詳細ページの上限
+
+
+def fetch_image_for_page(url: str) -> str | None:
+    """詳細ページを取得して、イベント固有の画像を1枚選ぶ。取得・解析に失敗したらNone。"""
+    try:
+        html, _meta = fetch_text(url, timeout=15)
+        if not html:
+            return None
+        soup = BeautifulSoup(html, "html.parser")
+        for el in soup.find_all(["nav", "footer", "header", "aside", "script", "style", "form"]):
+            el.decompose()
+        main = soup.find("main") or soup.find("article") or soup.body or soup
+        return pick_detail_image(soup, main, url)
+    except Exception:  # 画像は付加情報。失敗してもイベント自体は出力する
+        return None
+
+
+def backfill_images(events: list[Event], max_fetch: int = IMAGE_BACKFILL_MAX) -> dict[str, int]:
+    """一覧・CSV・PDF等で画像を取れなかったイベントに、詳細ページからイベント固有の画像を補う。"""
+    feeds = _feed_urls()
+    urls: list[str] = []
+    for ev in sorted(events, key=lambda e: (e.start_date, e.title)):
+        if ev.image_url or not ev.url or urlparse(ev.url).scheme.lower() not in ("http", "https"):
+            continue
+        if urlparse(ev.url).path.lower().endswith((".pdf", ".csv", ".ics")) or normalize_event_url(ev.url) in feeds:
+            continue
+        if ev.url not in urls:
+            urls.append(ev.url)
+    urls = urls[:max_fetch]
+    found: dict[str, str] = {}
+    if urls:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for url, image in zip(urls, pool.map(fetch_image_for_page, urls)):
+                if image:
+                    found[url] = image
+    filled = 0
+    for ev in events:
+        if not ev.image_url and ev.url in found:
+            ev.image_url = found[ev.url]
+            filled += 1
+    return {"attempted": len(urls), "pages_with_image": len(found), "events_filled": filled}
 
 
 def _is_city_official_url(value: str) -> bool:
@@ -2893,6 +2940,8 @@ def parse_ecocenter_listing() -> tuple[list[Event], dict[str, Any]]:
         img = a.find("img") or (context_node.find("img") if context_node else None)
         if img and img.get("src"):
             image = urljoin(url, img["src"])
+        if not image or is_site_chrome_image(image):
+            image = None  # 一覧にサムネイルが無い（詳細ページ側に画像がある）→ 後段の画像補完で詳細ページから取得
         _append_direct_event(events, status, title=title, spans=spans,
                              venue="えどがわエコセンター", url=detail_url,
                              source=name, start_time=start, end_time=end,
@@ -3384,6 +3433,7 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
 
     merged_before_window = merge_events(split_multiday_timed(all_events))
     merged, lookahead_removed = filter_events_by_lookahead(merged_before_window)
+    image_backfill = backfill_images(merged)
     cutoff_date = TODAY + timedelta(days=MAX_EVENT_DISPLAY_DAYS)
     reports["date_window"] = {
         "today": TODAY.isoformat(), "max_start_date": cutoff_date.isoformat(),
@@ -3398,6 +3448,7 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
     reports["geocoding"] = dict(GEOCODE_STATS)
     reports["totals"] = {
         "raw_records": len(all_events), "unique_events_before_date_window": len(merged_before_window),
+        "image_backfill": image_backfill,
         "removed_beyond_60_days": lookahead_removed, "unique_events": len(merged),
         "deduplicated_records": len(all_events) - len(merged),
         "with_coordinates": sum(1 for e in merged if e.latitude is not None and e.longitude is not None),
