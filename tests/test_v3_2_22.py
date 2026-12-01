@@ -1,4 +1,4 @@
-"""v3.2.22: AI(Gemini)による資料PDF・告知文の解釈、東京都CSVの廃止、候補の受け渡し。"""
+"""v3.2.23: AI(Gemini)による資料PDF・告知文の解釈、東京都CSVの廃止、候補の受け渡し。"""
 import json
 import os
 import sys
@@ -180,6 +180,44 @@ class WiringUnit(unittest.TestCase):
     def test_tokyo_event_csv_is_retired_and_not_a_primary_source(self):
         self.assertEqual(app.EVENT_CSV_SOURCES, ("江戸川区イベントカレンダーCSV",))
         self.assertEqual(app.diagnose_source({"status": "retired", "note": "x"})["verdict"], "retired")
+
+
+class IcsReviewFixesUnit(unittest.TestCase):
+    """公開中のv3.2.23 icsの確認で見つかった不備の回帰テスト。"""
+    def test_year_less_followup_dates_keep_their_own_times(self):
+        html = """<html><body><main><h1>パネル展</h1><h2>開催日時</h2>
+        <ul><li>2026年11月30日（月曜日）12時00分から2026年12月11日（金曜日）15時00分</li></ul>
+        <h2>場所</h2><p>グリーンパレス本館1階ロビー</p><h2>内容</h2>
+        <p>2026年12月3日（木曜日）9時00分から16時00分、12月9日（水曜日）13時00分から16時00分、12月11日（金曜日）13時00分から15時00分</p>
+        </main></body></html>"""
+        d = app.extract_detail(html, "https://www.city.edogawa.tokyo.jp/event/08undopanelten.html")
+        times = {s["span"][0]: (s["start_time"], s["end_time"]) for s in d["sessions"]}
+        self.assertEqual(times[date(2026, 12, 3)], ("09:00", "16:00"))
+        self.assertEqual(times[date(2026, 12, 9)], ("13:00", "16:00"))     # 公開中のicsでは9:00〜16:00になっていた
+        self.assertEqual(times[date(2026, 12, 11)], ("13:00", "15:00"))
+        self.assertEqual(times[(date(2026, 11, 30))], (None, None)) if date(2026, 11, 30) in times else None
+
+    def test_fragments_require_year_in_first_and_time_in_each(self):
+        self.assertEqual(app.expand_yearless_date_fragments("12月3日 9時00分から10時00分、12月9日 13時00分から14時00分"), [])
+        self.assertEqual(app.expand_yearless_date_fragments("2026年12月3日 9時00分から10時00分、12月9日"), [])
+        out = app.expand_yearless_date_fragments("2026年12月28日 10時00分から11時00分、1月4日 10時00分から11時00分")
+        self.assertTrue(out[1].startswith("2027年1月4日"))                 # 年またぎ
+
+    def test_sentences_in_the_venue_field_do_not_make_a_single_hall_event_multi_venue(self):
+        d = date(2026, 12, 4)
+        e = app.make_event("【ライブ配信/アーカイブ配信】人権週間行事", (d, d),
+                           "タワーホール船堀 5階 小ホール\n託児は別室にて行います。申し込まれた方は、当日受付にてお声掛けください。",
+                           "江戸川区船堀4丁目1番1号", "https://www.city.edogawa.tokyo.jp/event/261204jinken.html", "区公式",
+                           description="対象 区内在住・在勤・在学の方優先")
+        self.assertFalse(e.multi_venue)
+        self.assertIsNotNone(e.latitude)
+        self.assertNotIn("託児", e.venue)
+
+    def test_comma_separated_places_with_ward_wide_note_are_still_multi_venue(self):
+        d = date(2026, 12, 20)
+        e = app.make_event("特産正月用花の展示即売会", (d, d), "区役所本庁舎前庭、船堀駅南口広場、JR小岩駅南口", "",
+                           "https://example.invalid/e", "test", description="区内3会場で開催")
+        self.assertTrue(e.multi_venue)
 
 
 if __name__ == "__main__":
