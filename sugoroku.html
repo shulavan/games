@@ -2287,14 +2287,35 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     host.innerHTML = '<div class="sch-t">🗓️ これからの予定<small>（' + T() + 'ターン目）</small></div><div class="sch-g">' + h + '</div>';
   }
 
+  const TIERS = [['p1_front_back', '１等前後賞'], ['p1', '１等'], ['p2', '２等'], ['p3', '３等'], ['p4', '４等'], ['p5', '５等'], ['p6', '６等']];
+  function bestTier(){ try{ const L = app.lotteryStore ? app.lotteryStore(me()) : null; const h = (L && L.history) || {}; const t = TIERS.find(x => (Number(h[x[0]]) || 0) > 0); return t ? '当選' + t[1] : '当選なし'; }catch(e){ return '当選なし'; } }
+  const icOf = b => ((b.querySelector('.edo-ms-ic') || {}).textContent || '').trim();
+  function simple(b, text){
+    const ic = b.querySelector('.edo-ms-ic');
+    [...b.children].forEach(c => { if(c !== ic) c.remove(); });
+    const tx = document.createElement('span'); tx.className = 'edo-ms-tx'; tx.innerHTML = '<span class="edo-ms-t1">' + esc(text) + '</span>';
+    b.appendChild(tx); b.classList.add('edo-ms-cell');
+  }
   function grid(box){
     if(!box || box.querySelector('.edo-ms-grid')) return;
-    const want = ['📌', '🏁', '🏠', '📿'];
-    const its = want.map(ic => [...box.children].find(b => b.classList && b.classList.contains('edo-ms-item') && ((b.querySelector('.edo-ms-ic') || {}).textContent || '').trim() === ic)).filter(Boolean);
-    if(its.length < 2) return;
-    const wrap = document.createElement('div'); wrap.className = 'edo-ms-grid';
-    box.insertBefore(wrap, its[0]);
-    its.forEach(b => { b.classList.add('edo-ms-cell'); wrap.appendChild(b); });
+    const items = () => [...box.children].filter(b => b.classList && b.classList.contains('edo-ms-item'));
+    // 1段目・2段目：投稿／ゴール、御朱印／不動産
+    const want = ['📌', '🏁', '📿', '🏠'];
+    const its = want.map(ic => items().find(b => icOf(b) === ic)).filter(Boolean);
+    if(its.length >= 2){
+      const wrap = document.createElement('div'); wrap.className = 'edo-ms-grid';
+      box.insertBefore(wrap, its[0]);
+      its.forEach(b => { b.classList.add('edo-ms-cell'); wrap.appendChild(b); });
+    }
+    // 3段目：宝くじ（いちばん高い当選）／獲得バッジ
+    const lot = items().find(b => icOf(b) === '🎫');
+    const bad = box.querySelector('.edo-ms-badge');
+    if(lot || bad){
+      const wrap = document.createElement('div'); wrap.className = 'edo-ms-grid edo-ms-grid2';
+      box.insertBefore(wrap, lot || bad);
+      if(lot){ simple(lot, bestTier()); lot.setAttribute('aria-label', '宝くじ ' + bestTier()); wrap.appendChild(lot); }
+      if(bad){ const m = /(\d+)\s*\/\s*(\d+)/.exec(bad.textContent || ''); simple(bad, 'バッジ ' + (m ? m[1] + '/' + m[2] : '')); wrap.appendChild(bad); }
+    }
   }
 
   const orig = app.openGameMenuSheet;
@@ -2310,7 +2331,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     }catch(e){ console.warn('[v214]', e); }
     return r;
   };
-  window.__EDOGAWA_V214_TEST = { schedule, render, grid };
+  window.__EDOGAWA_V214_TEST = { schedule, render, grid, bestTier };
 })();
 </script>
 <style id="edogawa-v214-css">
