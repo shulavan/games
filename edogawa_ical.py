@@ -955,19 +955,7 @@ def extract_detail(html: str, page_url: str, default_venue: str | None = None) -
     address = address_text
     if not address and venue_reg:
         address = venue_reg.get("address", "")
-    image_url = None
-    og = soup.find("meta", property="og:image")
-    if og and og.get("content"):
-        image_url = urljoin(page_url, og["content"].strip())
-    if not image_url:
-        for img in main.find_all("img"):
-            src = img.get("src") or img.get("data-src") or img.get("data-original")
-            if not src or src.startswith("data:"):
-                continue
-            candidate = urljoin(page_url, src)
-            if not re.search(r"(?:logo|icon|btn|dummy|noimage|1x1)", candidate, re.I):
-                image_url = candidate
-                break
+    image_url = pick_detail_image(soup, main, page_url)
     full_text = "\n".join(lines)
     official_url = None
     for a in main.find_all("a", href=True):
@@ -1391,6 +1379,8 @@ def make_event(title: str, span: tuple[date, date], venue: str, address: str, ur
     # 公開ソース由来のURLでも、出力するリンク・画像はHTTP(S)だけに制限する。
     if url and urlparse(url).scheme.lower() not in ("http", "https"):
         return None
+    if image_url and is_site_chrome_image(image_url):
+        image_url = None  # サイト共通のロゴ等はイベント画像として出力しない
     if image_url:
         image_parsed = urlparse(str(image_url).strip())
         if image_parsed.scheme.lower() not in ("http", "https") or not image_parsed.netloc:
@@ -1471,10 +1461,51 @@ def _source_rank(ev: Event) -> int:
     return 3
 
 
+_CHROME_IMAGE_RE = re.compile(
+    r"(?:/shared/(?:site_rn/)?images/|/site_rn/|/icon/|[/_-](?:logo|icon|btn|button|banner|dummy|noimage|"
+    r"no_image|default|spacer|pixel|1x1|sdgs\d*|sns_\w+|qr\w*)(?:[._/-]|\d|$))", re.I)
+
+
+def is_site_chrome_image(url: str | None) -> bool:
+    """サイト共通のロゴ・アイコン・ボタン・SNSバナー等（イベント固有の画像ではないもの）。"""
+    return bool(url) and bool(_CHROME_IMAGE_RE.search(str(url)))
+
+
+def pick_detail_image(soup: BeautifulSoup, main: Any, page_url: str) -> str | None:
+    """詳細ページからイベント固有の画像を選ぶ。
+
+    優先順位: 本文中の画像（CMS添付 /images/<ページID>/ を最優先）→ 共通画像でない og:image → なし。
+    og:image はサイト共通ロゴが入っているページが多い（江戸川区公式は logo.png）ため最後に回す。
+    """
+    candidates: list[tuple[int, int, str]] = []
+    for img in main.find_all("img"):
+        src = img.get("src") or img.get("data-src") or img.get("data-original")
+        if not src or str(src).startswith("data:"):
+            continue
+        url = urljoin(page_url, str(src).strip())
+        if is_site_chrome_image(url) or not re.search(r"\.(?:jpe?g|png|webp|gif)(?:\?|#|$)", url, re.I):
+            continue
+        try:
+            width, height = int(img.get("width") or 0), int(img.get("height") or 0)
+        except ValueError:
+            width = height = 0
+        if (0 < width < 80) or (0 < height < 80):
+            continue
+        if re.search(r"QR|バナー|アイコン|ロゴ|ボタン", norm(img.get("alt", "")), re.I):
+            continue
+        candidates.append((0 if re.search(r"/images/\d+/", url) else 1, len(candidates), url))
+    if candidates:
+        return min(candidates)[2]
+    og = soup.find("meta", property="og:image")
+    if og and og.get("content"):
+        url = urljoin(page_url, og["content"].strip())
+        if not is_site_chrome_image(url):
+            return url
+    return None
+
+
 def _is_generic_image(url: str | None) -> bool:
-    if not url:
-        return True
-    return bool(re.search(r"(?:^|[/_-])(?:logo|icon|dummy|noimage|default)(?:[._/-]|$)", url, re.I))
+    return not url or is_site_chrome_image(url)
 
 
 def _is_city_official_url(value: str) -> bool:
