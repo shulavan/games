@@ -1427,13 +1427,19 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     const t = String(e.summary || '').replace(/\s*\[[^\]]*\]\s*$/, '');
     return '📅 ' + t + '\n🕘 ' + fmtRange(e) + (e.location ? '\n📍 ' + e.location : '') + '\n江戸川双六でイベントを見る👇';
   }
-  async function shareEvent(e){
-    const url = shareUrl(e), text = shareText(e), title = String(e.summary || 'イベント').replace(/\s*\[[^\]]*\]\s*$/, '');
+  async function shareAny(title, text, url){
     try{ if(navigator.share){ await navigator.share({ title, text, url }); return; } }catch(err){ if(err && err.name === 'AbortError') return; }
     try{ await navigator.clipboard.writeText(text + '\n' + url); }catch(err){}
     const w = window.open('https://line.me/R/msg/text/?' + encodeURIComponent(text + '\n' + url), '_blank', 'noopener');
-    if(!w) toast('🔗 イベントのURLをコピーしました。LINEなどに貼りつけて送ってください。');
+    if(!w) toast('🔗 URLをコピーしました。LINEなどに貼りつけて送ってください。');
   }
+  async function shareEvent(e){
+    return shareAny(String(e.summary || 'イベント').replace(/\s*\[[^\]]*\]\s*$/, ''), shareText(e), shareUrl(e));
+  }
+  // 【ver1.6.3】ほかのモーダル（施設・投稿・緑道）のシェアでも使います
+  app.__edoShare = shareAny;
+  app.__edoShareIcon = shareIcon;
+  app.__edoToast = t => toast(t);
   // 共有されたURL（?ev=…）で開いたら、トップページが出たところでそのイベントを表示します
   (function(){
     let key = ''; try{ key = new URLSearchParams(location.search).get('ev') || ''; }catch(e){}
@@ -1587,6 +1593,26 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     }
     setTimeout(() => { put(); showDetail(e); }, 200);
   }
+  // 【ver1.6.3】共有URLで開いたとき：投稿マップ（行ったところ）をその場所で開き、cb() で詳細を出します
+  app.__edoOpenMapAt = function(lat, lng, cb, opt){
+    PAUSE_UNTIL = Date.now() + 60000;
+    const al = window.alert; window.alert = function(){};
+    const tok = CLOSE_TOKEN; let tries = 0;
+    const put = () => {
+      try{
+        if(!app.map || !window.L){ if(tries++ < 20) setTimeout(put, 300); return; }
+        app.map.invalidateSize(); if(isFinite(lat) && isFinite(lng)) app.map.setView([lat, lng], (opt && opt.zoom) || 17, { animate:false });
+      }catch(err){ console.warn('[v213]', err); }
+    };
+    Promise.resolve().then(() => app.openVisitedOnlyMode()).catch(err => console.warn('[v213]', err))
+      .finally(() => {
+        window.alert = al;
+        if(tok !== CLOSE_TOKEN){ if(app._visitedOnlyMode) try{ app.closeVisitedOnlyMode(); }catch(err){} return; }
+        if(app._visitedOnlyMode){ setTimeout(put, 50); if(opt && opt.after) setTimeout(() => { try{ opt.after(); }catch(err){} }, 120); }
+      });
+    openMapNow();
+    setTimeout(() => { put(); try{ cb && cb(); }catch(err){ console.warn('[v213]', err); } }, 200);
+  };
   // 投稿マップを閉じたら（トップへ戻ったら）、イベントのピンと詳細を片づけます
   let WAS_OPEN = false;
   new MutationObserver(() => {
@@ -2350,6 +2376,138 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 #edo-ms-items .edo-ms-grid .edo-ms-t2,#edo-ms-items .edo-ms-grid .edo-ms-ar{display:none !important}
 #edo-ms-items .edo-ms-grid .edo-ms-tx{flex:0 1 auto !important;min-width:0}
 #edo-ms-items .edo-ms-grid .edo-ms-t1{white-space:nowrap}
+</style>
+<script id="edogawa-v215">
+/* 【ver1.6.3】地図のアイコンの詳細モーダルすべてに「シェア」ボタン（イベント詳細と同じ）
+   ・施設情報（駅・寺社・公園・お店・目的地・パチンコ店・釣りスポットなど）… sugoroku.html?fac=名前&ll=緯度,経度
+   ・投稿（行ったところ）の記録詳細 … sugoroku.html?post=投稿ID
+   ・緑道（親水緑道など）… sugoroku.html?gw=名前
+   URLを開くと、トップページが出たところで投稿マップをその場所で開き、詳細を表示します */
+(function(){
+  "use strict";
+  const app = window.EdogawaSugoroku; if(!app) return;
+  const g = id => document.getElementById(id);
+  const toast = t => { try{ app.__edoToast ? app.__edoToast(t) : console.log(t); }catch(e){} };
+  const base = () => location.origin + location.pathname;
+  const share = (title, text, url) => app.__edoShare ? app.__edoShare(title, text, url) : null;
+  const iconFor = el => { try{ return app.__edoShareIcon ? app.__edoShareIcon(el) : 'https://shulavan.github.io/img/shareWhite.png'; }catch(e){ return 'https://shulavan.github.io/img/shareWhite.png'; } };
+  function makeBtn(cls){
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'edo-shr-btn ' + (cls || ''); b.setAttribute('aria-label', 'シェア');
+    b.innerHTML = '<img alt="" src="">'; return b;
+  }
+  function paint(b, box){ const im = b.querySelector('img'); const u = iconFor(box); if(im && im.getAttribute('src') !== u) im.src = u; }
+  const num = v => Number(v);
+  const r6 = v => Math.round(num(v) * 1e6) / 1e6;
+
+  // ---------- 施設情報モーダル ----------
+  function facInfo(){ const t = app._facilityModalTarget; return t && t.name ? t : null; }
+  function facUrl(t){ let u = base() + '?fac=' + encodeURIComponent(t.name); if(isFinite(num(t.lat)) && isFinite(num(t.lng))) u += '&ll=' + r6(t.lat) + ',' + r6(t.lng); return u; }
+  function facText(t){
+    const addr = (g('facility-address') && !g('facility-address-row').classList.contains('hidden')) ? g('facility-address').textContent.trim() : (t.address || t.addr || '');
+    const ic = t.emoji || t.type || '📍';
+    return ic + ' ' + t.name + (addr ? '\n📍 ' + addr : '') + '\n江戸川双六でこの場所を見る👇';
+  }
+  function setupFac(){
+    const m = g('facility-modal'); if(!m) return;
+    const x = m.querySelector('button[onclick*="closeFacilityModal"]'); if(!x) return;
+    let b = m.querySelector('.edo-shr-btn');
+    if(!b){
+      b = makeBtn('fac'); const wrap = document.createElement('div'); wrap.className = 'edo-shr-hd';
+      x.parentNode.insertBefore(wrap, x); wrap.appendChild(b); wrap.appendChild(x);
+      b.onclick = ev => { ev.stopPropagation(); const t = facInfo(); if(t) share(t.name, facText(t), facUrl(t)); };
+    }
+    paint(b, m.firstElementChild);
+  }
+  const oShow = app.showFacilityDetail;
+  if(typeof oShow === 'function') app.showFacilityDetail = function(){ const r = oShow.apply(this, arguments); try{ setupFac(); }catch(e){ console.warn('[v215]', e); } return r; };
+
+  // ---------- 投稿（行ったところ）の記録詳細 ----------
+  let CUR_POST = null;
+  function postText(e){
+    const note = String(e.note || '').replace(/\s+/g, ' ').trim();
+    return '📌 ' + (e.ownerName || 'プレーヤー') + 'さんの投稿' + (e.visitDate ? '（' + e.visitDate + '）' : '') + (note ? '\n' + (note.length > 80 ? note.slice(0, 80) + '…' : note) : '') + '\n江戸川双六で投稿を見る👇';
+  }
+  function setupPost(){
+    const m = g('visited-pin-detail-modal'); const x = g('visited-pin-detail-close'); if(!m || !x) return;
+    let b = m.querySelector('.edo-shr-btn');
+    if(!b){
+      b = makeBtn('post'); const wrap = document.createElement('div'); wrap.className = 'edo-shr-hd';
+      x.parentNode.insertBefore(wrap, x); wrap.appendChild(b); wrap.appendChild(x);
+      b.onclick = ev => { ev.stopPropagation(); const e = CUR_POST; if(e && e.id != null) share('江戸川双六の投稿', postText(e), base() + '?post=' + encodeURIComponent(e.id)); };
+    }
+    paint(b, m.querySelector('.visited-pin-box') || m);
+  }
+  const wrapPost = () => {
+    const o = app.openVisitedEntryDetail;
+    if(typeof o !== 'function' || o.__v215) return !!o;
+    const w = function(entry){ CUR_POST = entry || null; const r = o.apply(this, arguments); try{ setupPost(); }catch(e){ console.warn('[v215]', e); } return r; };
+    w.__v215 = true; app.openVisitedEntryDetail = w; return true;
+  };
+  if(!wrapPost()){ let n = 0; const iv = setInterval(() => { if(wrapPost() || ++n > 60) clearInterval(iv); }, 500); }
+
+  // ---------- 緑道 ----------
+  const GW = () => window.__EDOGAWA_GREENWAYS || [];
+  function setupGw(){
+    const m = g('edo-gw-modal'); if(!m) return;
+    const head = m.querySelector('.edo-gw-head'), x = m.querySelector('.edo-gw-head .edo-x-btn'); if(!head || !x) return;
+    const name = (m.querySelector('.edo-gw-title') || {}).textContent || '';
+    const gw = GW().find(e => e.n === name.trim()); if(!gw) return;
+    let b = head.querySelector('.edo-shr-btn');
+    if(!b){ b = makeBtn('gw'); const wrap = document.createElement('div'); wrap.className = 'edo-shr-hd'; x.parentNode.insertBefore(wrap, x); wrap.appendChild(b); wrap.appendChild(x); }
+    b.onclick = ev => { ev.stopPropagation(); share(gw.n, '🌿 ' + gw.n + (gw.a ? '\n📍 ' + gw.a : '') + '\n江戸川双六でこの場所を見る👇', base() + '?gw=' + encodeURIComponent(gw.n)); };
+    paint(b, m.querySelector('.edo-gw-box') || m);
+  }
+  new MutationObserver(() => { try{ setupGw(); }catch(e){} }).observe(document.body, { childList:true, subtree:true });
+
+  // ---------- 共有URLで開いたとき ----------
+  (function(){
+    let q; try{ q = new URLSearchParams(location.search); }catch(e){ return; }
+    const fac = q.get('fac'), post = q.get('post'), gw = q.get('gw'), ll = q.get('ll');
+    if(!fac && !post && !gw) return;
+    try{ const u = new URL(location.href); ['fac', 'post', 'gw', 'll'].forEach(k => u.searchParams.delete(k)); history.replaceState(null, '', u.toString()); }catch(e){}
+    const t0 = Date.now();
+    const ready = () => { const lob = g('lobby-screen'); return lob && !lob.classList.contains('hidden') && app.__edoOpenMapAt; };
+    const go = () => {
+      if(Date.now() - t0 > 60000) return;
+      if(!ready()){ setTimeout(go, 500); return; }
+      if(fac){
+        const p = (ll || '').split(',').map(Number); const lat = p[0], lng = p[1];
+        app.__edoOpenMapAt(lat, lng, () => { try{ app.showFacilityDetail(Object.assign({ name:fac }, isFinite(lat) && isFinite(lng) ? { lat, lng } : {})); }catch(e){ console.warn('[v215]', e); } });
+      }else if(gw){
+        const e = GW().find(x => x.n === gw);
+        if(!e){ toast('🌿 この緑道は見つかりませんでした'); return; }
+        const pt = (e.g && e.g[Math.floor(e.g.length / 2)]) || [];
+        app.__edoOpenMapAt(pt[0], pt[1], () => { try{ app._showGreenwayDetail && app._showGreenwayDetail(e); }catch(err){ console.warn('[v215]', err); } }, { zoom:16 });
+      }else if(post){
+        // 投稿の一覧（Supabase）を読み込んでから開きます
+        let shown = false;
+        const find = () => (Array.isArray(app.visitedEntries) ? app.visitedEntries : []).find(e => String(e.id) === String(post));
+        const open = () => {
+          if(shown) return;
+          const e = find();
+          if(e){
+            shown = true;
+            try{ app.map && app.map.setView([num(e.lat), num(e.lng)], 17, { animate:false }); }catch(err){}
+            app._visitedDetailFrom = 'map'; app.openVisitedEntryDetail(e); return;
+          }
+          if(Date.now() - t0 > 30000){ shown = true; toast('📌 この投稿は見つかりませんでした（削除されたかもしれません）'); return; }
+          setTimeout(open, 500);
+        };
+        app.__edoOpenMapAt(NaN, NaN, null, { after:open });
+        setTimeout(open, 1500);
+      }
+    };
+    setTimeout(go, 600);
+  })();
+  window.__EDOGAWA_V215_TEST = { setupFac, setupPost, setupGw, facUrl, postText };
+})();
+</script>
+<style id="edogawa-v215-css">
+.edo-shr-hd{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.edo-shr-btn{width:32px;height:32px;flex:0 0 32px;border-radius:8px;border:1px solid rgba(148,163,184,.55);background:rgba(148,163,184,.14);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.edo-shr-btn img{width:18px;height:18px;display:block;pointer-events:none}
+.edo-shr-btn:active{transform:scale(.95)}
+.edo-shr-hd > button:not(.edo-shr-btn){width:32px !important;height:32px !important;flex:0 0 32px;display:flex;align-items:center;justify-content:center}
 </style>
 
 <script id="edogawa-v39-footer">(function(){"use strict";const app=window.EdogawaSugoroku;if(!app)return;function relabel(){const btn=document.getElementById("roll-dice-btn");const label=document.getElementById("roll-dice-btn-label");if(!btn||!label)return;const cp=app.players?.[app.currentPlayerIdx];if(!cp)return;const dieIcon=btn.querySelector("span:first-child");let stateText="";if(cp.skipTurn)stateText=cp.skipTurnType==="railTransfer"?"🚉 乗換中 1回休み":"🛌 1回休み";else if(cp.wheelchairTurns>0)stateText=`🦽 ケガ中 あと${cp.wheelchairTurns}回`;const box=document.getElementById("active-player-footer");const nlen=String(cp.name||"").length;if(box){box.classList.toggle("is-long-name",nlen>=5);box.classList.toggle("is-long-name6",nlen>=6)}const badge=document.getElementById("active-player-status-badge");if(badge){if(cp.skipTurn)badge.textContent="1回休み";else if(cp.wheelchairTurns>0)badge.textContent=`ケガ あと${cp.wheelchairTurns}回`}if(stateText){btn.classList.add("is-state-only");if(dieIcon)dieIcon.style.display="none";label.innerHTML=stateText}else{btn.classList.remove("is-state-only");if(dieIcon)dieIcon.style.display=""}}EdoU.hook.after("updateHUD",(function(){try{relabel()}catch(e){}}));app._v38Relabel=relabel})();</script>
