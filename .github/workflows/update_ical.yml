@@ -46,11 +46,11 @@ jobs:
           status = json.loads(pathlib.Path("source_status.json").read_text(encoding="utf-8"))
           data = json.loads(pathlib.Path("edogawa_events.json").read_text(encoding="utf-8"))
           ics = pathlib.Path("edogawa_events.ics").read_text(encoding="utf-8")
-          expected = ("3.2.21", status.get("execution_id"), status.get("generated_at"))
+          expected = ("3.2.22", status.get("execution_id"), status.get("generated_at"))
           actual = (data.get("app_version"), data.get("execution_id"), data.get("generated_at"))
           if expected != actual:
               raise SystemExit(f"JSON/status generation mismatch: {actual!r} != {expected!r}")
-          if status.get("app_version") != "3.2.21":
+          if status.get("app_version") != "3.2.22":
               raise SystemExit("source_status.json version mismatch")
           quality = status.get("quality_audit", {})
           window = status.get("date_window", {})
@@ -63,12 +63,12 @@ jobs:
               raise SystemExit(f"Events beyond 60-day window found: {outside_window[:5]}")
           if quality.get("duplicate_uid_count", 0) or quality.get("invalid_date_ranges", 0) or quality.get("outside_or_unverified_locations", 0) or quality.get("missing_coordinates", 0):
               raise SystemExit(f"Quality audit failed: {quality!r}")
-          for marker in (f"PRODID:-//Edogawa Ward Events//JP v3.2.21//EN",
+          for marker in (f"PRODID:-//Edogawa Ward Events//JP v3.2.22//EN",
                          f"X-EDOGAWA-EXECUTION-ID:{status['execution_id']}",
                          f"X-EDOGAWA-GENERATED-AT:{status['generated_at']}"):
               if marker not in ics:
                   raise SystemExit("iCal/status generation mismatch: " + marker)
-          print("Verified v3.2.21 generation:", status["execution_id"], status["generated_at"])
+          print("Verified v3.2.22 generation:", status["execution_id"], status["generated_at"])
           print("Events:", status.get("totals", {}).get("unique_events"))
           print("60-day window:", window.get("today"), "through", window.get("max_start_date"),
                 "removed:", window.get("removed_beyond_window", 0))
@@ -101,6 +101,7 @@ jobs:
             edogawa_events.json
             edogawa_venues.json
             stadium_gemini_raw.json
+            ai_sources_raw.json
           if-no-files-found: warn
           retention-days: 14
 
@@ -110,9 +111,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add edogawa_events.ics edogawa_events.json source_status.json edogawa_venues.json geocoding_cache.json
           [ -f gemini_cache.json ] && git add gemini_cache.json || true   # Gemini解釈結果のキャッシュ（同じ画像を毎日送り直さない）
+          [ -f gemini_ai_cache.json ] && git add gemini_ai_cache.json || true   # AI資料・告知文の解釈結果キャッシュ
           if git diff --cached --quiet; then
             echo "No calendar data changes"
           else
-            git commit -m "Update Edogawa events calendar (v3.2.21)"
+            git commit -m "Update Edogawa events calendar (v3.2.22)"
             git push
           fi
