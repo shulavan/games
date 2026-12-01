@@ -976,25 +976,48 @@ def extract_detail(html: str, page_url: str, default_venue: str | None = None) -
             "outside_facility_mention": outside_facility, "published_year": published_year}
 
 
+# 図書館サイトのTLSハンドシェイク失敗向けに、段階的に緩めて再試行する（証明書検証は常に有効のまま）。
+TLS_FALLBACK_PROFILES = (
+    ("TLS1.2/seclevel1", ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_2, "DEFAULT:@SECLEVEL=1", False),
+    ("TLS1.0+/seclevel0/legacy", ssl.TLSVersion.TLSv1, ssl.TLSVersion.MAXIMUM_SUPPORTED, "ALL:@SECLEVEL=0", True),
+)
+
+
 class TLS12FallbackAdapter(HTTPAdapter):
-    """一部の自治体サイト向けにTLS1.2/低セキュリティレベルを限定利用する接続アダプター。"""
+    """一部の自治体サイト向けにTLSバージョン/暗号スイートを限定して緩める接続アダプター。"""
+    def __init__(self, *args: Any, profile: tuple = TLS_FALLBACK_PROFILES[0], **kwargs: Any) -> None:
+        self._profile = profile
+        super().__init__(*args, **kwargs)
+
     def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
+        _name, min_v, max_v, ciphers, legacy = self._profile
         context = ssl.create_default_context()
-        context.minimum_version = ssl.TLSVersion.TLSv1_2
-        context.maximum_version = ssl.TLSVersion.TLSv1_2
-        context.set_ciphers("DEFAULT:@SECLEVEL=1")
+        context.minimum_version = min_v
+        context.maximum_version = max_v
+        context.set_ciphers(ciphers)
+        if legacy and hasattr(ssl, "OP_LEGACY_SERVER_CONNECT"):
+            context.options |= ssl.OP_LEGACY_SERVER_CONNECT
         pool_kwargs["ssl_context"] = context
         return super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
 
+
 def fetch_library_tls12(url: str, params: dict[str, Any] | None = None, timeout: int = 20):
-    """図書館サイトのTLSハンドシェイク失敗時のみTLS1.2で再取得する。"""
-    session = requests.Session()
-    session.headers.update(SESSION.headers)
-    session.mount("https://", TLS12FallbackAdapter())
-    response = session.get(url, params=params, timeout=timeout)
-    response.raise_for_status()
-    response.encoding = response.apparent_encoding or "utf-8"
-    return response.text, len(response.content), response.status_code
+    """図書館サイトのTLSハンドシェイク失敗時のみ、設定を段階的に緩めて再取得する。"""
+    errors: list[str] = []
+    for profile in TLS_FALLBACK_PROFILES:
+        session = requests.Session()
+        session.headers.update(SESSION.headers)
+        session.mount("https://", TLS12FallbackAdapter(profile=profile))
+        try:
+            response = session.get(url, params=params, timeout=timeout)
+            response.raise_for_status()
+            response.encoding = response.apparent_encoding or "utf-8"
+            fetch_library_tls12.last_profile = profile[0]  # type: ignore[attr-defined]
+            return response.text, len(response.content), response.status_code
+        except Exception as exc:
+            errors.append(f"[{profile[0]}] {type(exc).__name__}: {str(exc)[:160]}")
+    raise RuntimeError(" / ".join(errors))
+
 
 def fetch_text(url: str, params: dict[str, Any] | None = None, timeout: int = 15) -> tuple[str | None, dict[str, Any]]:
     """成功ページを実行中だけキャッシュし、一時的な通信障害のみ1回再試行する。"""
@@ -1029,7 +1052,9 @@ def fetch_text(url: str, params: dict[str, Any] | None = None, timeout: int = 15
             if "library.city.edogawa.tokyo.jp" in (urlparse(url).hostname or "") and isinstance(e, requests.exceptions.SSLError):
                 try:
                     body, size, code = fetch_library_tls12(url, params=params, timeout=timeout)
-                    meta.update({"http_status": code, "bytes": size, "error": None, "tls_fallback": "TLS1.2"})
+                    meta.update({"http_status": code, "bytes": size, "error": None,
+                                 "tls_fallback": (lambda p: p if isinstance(p, str) else "TLS1.2")(
+                                     getattr(fetch_library_tls12, "last_profile", None))})
                     with _FETCH_CACHE_LOCK:
                         _FETCH_CACHE[cache_key] = (body, dict(meta))
                     return body, meta
@@ -1926,6 +1951,10 @@ def parse_csv_source(url: str, name: str, priority: int = 1,
         span = _csv_date_span(start_raw, end_raw)
         if not title or not span:
             status["rejected"]["no_title_or_date"] = status["rejected"].get("no_title_or_date", 0) + 1
+            samples = status.setdefault("row_samples", {}).setdefault("no_title_or_date", [])
+            if len(samples) < 3:  # 列対応の不具合調査用: 実際に読めた値を残す
+                samples.append({"title": title[:30], "start_raw": start_raw[:40], "end_raw": end_raw[:40],
+                                "title_col": mapped.get("title"), "start_col": mapped.get("start")})
             continue
 
         municipality = get("city")
@@ -2510,7 +2539,7 @@ def parse_listing_source(cfg: dict[str, Any]) -> tuple[list[Event], dict[str, An
         if not spans and cfg.get("date_from_context"):
             spans = parse_date_spans(rec.get("context", ""), base_year=d.get("published_year"))
         if not spans:
-            _record_rejection(status, "no_event_date", title)
+            _record_rejection(status, no_date_reason(d.get("text", "")), title)
             continue
         was_multi_day_or_multi_date = len(spans) > 1 or any(a != b for a, b in spans)
         spans = expand_recurring_spans(d.get("text", "") + " " + rec.get("context", ""), spans)
@@ -2576,6 +2605,14 @@ def lookup_library_venue(context: str) -> dict[str, Any] | None:
 def _status_for_direct_source(name: str, url: str) -> dict[str, Any]:
     return {"name": name, "url": url, "status": "failed", "candidate_links": 0,
             "detail_success": 0, "accepted": 0, "rejected": {}}
+
+
+def no_date_reason(text: str) -> str:
+    """日付を取れなかった理由の細分化。月日だけ書かれていれば「年なし日付」として区別する。"""
+    t = norm(text)
+    # 「2026年11月28日」のように年付きの日付（掲載日など）は含めず、「12月5日」「12/5」だけを年なし日付とみなす
+    year_less = re.search(r"(?<![年\d])\d{1,2}月\s*\d{1,2}日|(?<![\d/])\d{1,2}/\d{1,2}(?![\d/])", t)
+    return "date_without_year" if year_less else "no_event_date"
 
 
 def _record_rejection(status: dict[str, Any], reason: str, sample: str | None = None) -> None:
