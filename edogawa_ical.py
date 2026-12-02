@@ -50,7 +50,7 @@ UTC = timezone.utc
 # テスト・再現実行用に EDOGAWA_TODAY=YYYY-MM-DD で「今日」を固定できる（未設定なら実日付）。
 TODAY = (date.fromisoformat(os.environ["EDOGAWA_TODAY"]) if os.environ.get("EDOGAWA_TODAY")
          else datetime.now(JST).date())
-APP_VERSION = "3.2.23"
+APP_VERSION = "3.2.24"
 
 OUTPUT_ICS = ROOT / "edogawa_events.ics"
 OUTPUT_JSON = ROOT / "edogawa_events.json"
@@ -630,6 +630,30 @@ def _compact_address(value: str) -> str:
     return re.sub(r"[\s　、,。・‐‑‒–—―ー－/]+", "", norm(value))
 
 
+_KANJI_DIGITS = str.maketrans("〇一二三四五六七八九", "0123456789")
+
+
+def address_key(value: str) -> tuple[str, str, str] | None:
+    """住所を (町名, 丁目, 番) に正規化する。「船堀四丁目1番1号」と「船堀4-1-1」を同じ住所として扱う。"""
+    t = norm(value).translate(_KANJI_DIGITS)
+    m = re.search(r"江戸川区\s*([^\d\s（）()]+?)\s*(\d+)\s*(?:丁目|-|‐|－)\s*(\d+)", t)
+    return (m.group(1), m.group(2), m.group(3)) if m else None
+
+
+def lookup_venue_for(text: str, address: str = "") -> dict[str, Any] | None:
+    """会場名から台帳を引く。会場欄に複数の施設名が含まれる場合（「タワーホール船堀3階 えどがわエコセンター
+    多目的ルーム」）は、イベントの住所と一致する施設を優先する（最長一致だと別の施設の位置になる）。"""
+    key = address_key(address) if address else None
+    t = norm(text)
+    if key:
+        for alias in sorted(VENUES, key=len, reverse=True):
+            if alias and alias in t and address_key(VENUES[alias].get("address", "")) == key:
+                found = dict(VENUES[alias])
+                found.setdefault("alias", alias)
+                return found
+    return lookup_venue(text)
+
+
 def verify_edogawa_location(address: str, venue: str, default_venue: str | None = None) -> tuple[bool, dict[str, Any] | None, str]:
     """開催場所そのものが江戸川区内と裏付けられる場合だけ許可する。"""
     a, v = norm(address), norm(venue)
@@ -642,9 +666,9 @@ def verify_edogawa_location(address: str, venue: str, default_venue: str | None 
     if outside_facility_mention(v):
         return False, None, "outside_facility_venue"
     if a and "江戸川区" in a:
-        return True, lookup_venue(v) or lookup_venue(a), "address_edogawa"
+        return True, lookup_venue_for(v, a) or lookup_venue(a), "address_edogawa"
 
-    reg = lookup_venue(v) or lookup_venue(a)
+    reg = lookup_venue_for(v, a) or lookup_venue(a)
     if reg and "江戸川区" in norm(reg.get("address", "")):
         if not a:
             return True, reg, "known_venue"
@@ -1375,6 +1399,14 @@ def detect_multi_venue_event(title: str, venue: str, address: str, description: 
     # （例: 会場=グリーンパレス、問合せ=鹿骨健康サポートセンター）を会場として数えると、
     # 1会場のイベントが「複数会場」と誤判定され、地図ピンと住所が消える。
     registered = registered_venues_in_text(" ".join((venue, address)))
+    venue_parts = [x for x in re.split(r"[、,，;/／]", norm(venue))
+                   if norm(x) and len(norm(x)) <= 30 and not re.search(r"ください|ます|です|ので|ため|場合|にて|ご参加", norm(x))]
+    if len(registered) >= 2 and address_key(address) and len(venue_parts) < 2:
+        # 「タワーホール船堀3階 えどがわエコセンター多目的ルーム」のように、1つの会場名の中に別の施設名（主催団体・
+        # 入居施設）が含まれる場合は、住所が一致する施設を会場とする。
+        anchored = [r for r in registered if address_key(r.get("address", "")) == address_key(address)]
+        if len(anchored) == 1:
+            registered = anchored
     if len(registered) >= 2:
         return True, registered
     registered_any = registered or registered_venues_in_text(" ".join((venue, address, description)))
@@ -1382,8 +1414,6 @@ def detect_multi_venue_event(title: str, venue: str, address: str, description: 
                          "複数会場", "複数の会場", "各会場", "区内各施設", "区内各銭湯")
     if registered_any and any(x in location_text for x in ward_wide_markers):
         return True, registered_any
-    venue_parts = [x for x in re.split(r"[、,，;/／]", norm(venue))
-                   if norm(x) and len(norm(x)) <= 30 and not re.search(r"ください|ます|です|ので|ため|場合|にて|ご参加", norm(x))]
     # 会場欄が「、」区切りで複数ある場合は、説明文の「区内5会場」等も裏付けとして使う。
     if registered_any and len(venue_parts) >= 2 and ("区内" in combined or re.search(r"\d+\s*会場", combined)):
         return True, registered_any
