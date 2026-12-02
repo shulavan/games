@@ -1587,10 +1587,13 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
         if(!app.map || !window.L){ if(tries++ < 10) setTimeout(put, 300); return; }
         app.map.invalidateSize();
         app.map.setView([e.geo.lat, e.geo.lng], 17, { animate:false });
+        // 【ver1.7.0】地図に同じイベントの📅（施設のアイコンを含む）があるときは、小さい📅のピンは出しません
+        try{ syncMapEvents(); }catch(err){}
+        if(onMapLayer(e)){ clearMark(); return; }
         if(!EV_MARK || EV_MARK.__uid !== (e.uid || e.summary)){
           clearMark();
           EV_MARK = L.marker([e.geo.lat, e.geo.lng], { icon:L.divIcon({ className:'', html:'<div class="edo-ev-pin">📅</div>', iconSize:[40, 40], iconAnchor:[20, 38] }), zIndexOffset:2000 }).addTo(app.map);
-          EV_MARK.__uid = e.uid || e.summary;
+          EV_MARK.__uid = e.uid || e.summary; EV_MARK.__ev = e;
           EV_MARK.on('click', () => showDetail(e));
         }
       }catch(err){ console.warn('[v213]', err); }
@@ -1774,6 +1777,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
       poi.removeAttribute('data-ev'); poi.removeAttribute('data-orig');
     }
   }
+  function onMapLayer(e){ const id = e && (e.uid || e.summary); return !!id && (GROUPS || []).some(g => g.evs.some(x => (x.uid || x.summary) === id)); }
   function syncMapEvents(){
     try{
       if(!app.map || !window.L || !EV) return;
@@ -1812,6 +1816,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
         if(hide && EV_LAYER.hasLayer(g.mk)) EV_LAYER.removeLayer(g.mk);
         if(!hide && !EV_LAYER.hasLayer(g.mk)) EV_LAYER.addLayer(g.mk);
       });
+      if(EV_MARK && EV_MARK.__ev && onMapLayer(EV_MARK.__ev)) clearMark();   // あとから地図の📅が出たら、小さいピンは消します
     }catch(err){ console.warn('[v213] map events', err); }
   }
   const orf = app.renderFacilityMarkers && app.renderFacilityMarkers.bind(app);
