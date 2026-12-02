@@ -2087,6 +2087,8 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     bb.style.left = (r.left + r.width / 2) + 'px';
     bb.style.bottom = (window.innerHeight - r.top + 10) + 'px';
     bb.classList.add('show');
+    // 【ver1.7.0】▼は吹き出しと同じ色に（背景色のテーマで吹き出しの色が変わっても合わせます）
+    try{ const bg = getComputedStyle(bb).backgroundColor; if(bg && !/rgba\(0, 0, 0, 0\)|transparent/.test(bg)) bb.style.setProperty('--edo-bb-bg', bg); }catch(e){}
     clearTimeout(BUB_T); BUB_T = setTimeout(() => bb.classList.remove('show'), 3000);
   }
   setInterval(() => {
@@ -2214,7 +2216,7 @@ body.edo-today-mode.edo-has-items #visited-roll-stack>#roll-dice-btn{display:non
 #edo-today-ev.edo-cal-pop .tdots i.on{background:#fbbf24}
 #edo-dice-bubble{position:fixed;z-index:65;transform:translate(-50%,6px) scale(.9);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;background:#fff;color:#0f172a;border:2px solid #0f172a;border-radius:16px;padding:7px 12px;font-size:14px;font-weight:900;white-space:nowrap;box-shadow:0 6px 16px rgba(0,0,0,.3);text-align:center;line-height:1.3}
 #edo-dice-bubble small{display:block;font-size:11px;font-weight:800;opacity:.8}
-#edo-dice-bubble::after{content:"";position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);border:8px solid transparent;border-top-color:#0f172a;border-bottom:0}
+#edo-dice-bubble::after{content:"";position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);border:9px solid transparent;border-top-color:var(--edo-bb-bg,#fff);border-bottom:0;filter:drop-shadow(0 2px 1px rgba(0,0,0,.12))}
 #edo-dice-bubble.show{opacity:1;transform:translate(-50%,0) scale(1);pointer-events:auto;cursor:pointer}
 body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{display:none !important}
 #edo-ev-modal .lucky{margin:0 0 10px;padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,#fde68a,#f59e0b);color:#3b2300;box-shadow:0 4px 14px rgba(245,158,11,.4);animation:edoLucky .6s ease-out}
@@ -2413,7 +2415,60 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     try{ app.openGameMenuSheet(); }catch(e){ console.warn('[v214]', e); }
   }, true);
   setInterval(() => { try{ const box = activeBox(); if(box) box.classList.toggle('edo-my-tap', myTurnNow()); }catch(e){} }, 800);
-  window.__EDOGAWA_V214_TEST = { schedule, render, grid, bestTier, activeBox, myTurnNow };
+  // 【ver1.7.0】マイページから開いた画面（占い・ゴール・不動産・御朱印・宝くじ・バッジ・新庁舎・メトロセブン・投稿など）を
+  //   「✕」や「戻る」で閉じたら、マイページを開いた状態に戻します（マイページの前に各画面が開くイメージ）
+  const SHEET = () => document.getElementById('edo-menu-sheet');
+  const sheetOpen = () => { const m = SHEET(); return !!m && m.classList.contains('show'); };
+  function bigVisible(el){
+    try{
+      if(!el || el.nodeType !== 1 || !el.isConnected) return false;
+      const cs = getComputedStyle(el);
+      if(cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0 || el.classList.contains('hidden')) return false;
+      if(cs.position !== 'fixed' && cs.position !== 'absolute') return false;
+      const r = el.getBoundingClientRect();
+      return r.width * r.height >= window.innerWidth * window.innerHeight * 0.2;
+    }catch(e){ return false; }
+  }
+  const SKIP_IDS = /^(edo-menu-sheet|lobby-screen|game-screen|edogawa-stat-toast|edo-center-note|edo-ev-toast|map|edo-intro-lock)$/;
+  function overlays(){ return [...document.body.children].filter(el => !SKIP_IDS.test(el.id || '') && el.tagName !== 'SCRIPT' && el.tagName !== 'STYLE' && el.tagName !== 'HEADER' && el.tagName !== 'FOOTER' && el.tagName !== 'MAIN' && bigVisible(el)); }
+  let RET = null;
+  function startReturn(){
+    const before = new Set(overlays());
+    RET = { before, tracked:new Set(), visited:false, t0:Date.now(), seen:false };
+  }
+  function tickReturn(){
+    if(!RET) return;
+    try{
+      const now = Date.now();
+      if(sheetOpen()){ if(now - RET.t0 > 1500) RET = null; return; }        // 自分でマイページを開きなおしたら終わり
+      const lob = document.getElementById('lobby-screen'); if(lob && !lob.classList.contains('hidden')){ RET = null; return; }
+      const vis = document.body.classList.contains('edo-visited-only');
+      if(vis){ RET.visited = true; RET.seen = true; }
+      // いちばん手前（z-index が大きい）に開いた画面を追いかけます（ゲームのほかのお知らせは対象にしません）
+      const zi = el => { const z = parseInt(getComputedStyle(el).zIndex, 10); return isFinite(z) ? z : 0; };
+      const fresh = overlays().filter(el => !RET.before.has(el) && !RET.tracked.has(el));
+      if(fresh.length){
+        if(!RET.tracked.size){ if(now - RET.t0 < 2500){ const top = Math.max(...fresh.map(zi)); fresh.filter(el => zi(el) >= top).forEach(el => RET.tracked.add(el)); } }
+        else{ const low = Math.min(...[...RET.tracked].map(zi)); if([...RET.tracked].some(bigVisible)) fresh.filter(el => zi(el) >= low).forEach(el => RET.tracked.add(el)); }
+        if(RET.tracked.size) RET.seen = true;
+      }
+      if(!RET.seen){ if(now - RET.t0 > 4000) RET = null; return; }            // 何も開かなかったときは終わり
+      const anyOpen = vis || [...RET.tracked].some(bigVisible);
+      if(anyOpen){ RET.closedAt = 0; return; }
+      if(!RET.closedAt){ RET.closedAt = now; return; }                         // つぎの画面に切りかわる途中かもしれないので少し待ちます
+      if(now - RET.closedAt < 350) return;
+      RET = null;
+      if(typeof app.openGameMenuSheet === 'function') app.openGameMenuSheet();
+    }catch(e){ RET = null; }
+  }
+  setInterval(tickReturn, 150);
+  document.addEventListener('click', ev => {
+    const m = SHEET(); if(!m || !m.classList.contains('show')) return;
+    const t = ev.target && ev.target.closest ? ev.target.closest('.edo-ms-item, .edo-ms-lucky') : null;
+    if(!t || !m.contains(t) || t.disabled) return;
+    startReturn();
+  }, true);
+  window.__EDOGAWA_V214_TEST = { schedule, render, grid, bestTier, activeBox, myTurnNow, overlays, ret:() => RET };
 })();
 </script>
 <style id="edogawa-v214-css">
