@@ -325,6 +325,12 @@ def collect_ai_events(app: Any, page_candidates: list[dict[str, Any]] | None = N
                                      category=src["category"], priority=src["priority"], grounding_text=None,
                                      status=sub, events=events, seen=seen, ward_confirmed=bool(src.get("ward_confirmed")))
                         info["accepted"], info["rejected"] = sub["accepted"], sub["rejected"]
+                        extracted = len(parsed["events"])
+                        wrong_year = sub["rejected"].get("weekday_mismatch", 0) + sub["rejected"].get("past_event", 0)
+                        if extracted >= 3 and sub["accepted"] == 0 and wrong_year >= 0.7 * extracted:
+                            # 曜日や日付が今年と合わない＝前年のPDFが掲載されたままの可能性が高い
+                            info["verdict"] = "stale_or_wrong_year"
+                            status.setdefault("stale_documents", []).append(url)
                         if sub.get("unresolved_venues"):
                             info["unresolved_venues"] = sub["unresolved_venues"]
                             status.setdefault("unresolved_venues", [])

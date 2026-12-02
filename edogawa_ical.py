@@ -24,6 +24,7 @@ import hashlib
 import difflib
 import io
 import json
+import math
 import os
 import re
 import ssl
@@ -50,7 +51,7 @@ UTC = timezone.utc
 # テスト・再現実行用に EDOGAWA_TODAY=YYYY-MM-DD で「今日」を固定できる（未設定なら実日付）。
 TODAY = (date.fromisoformat(os.environ["EDOGAWA_TODAY"]) if os.environ.get("EDOGAWA_TODAY")
          else datetime.now(JST).date())
-APP_VERSION = "3.2.24"
+APP_VERSION = "3.2.25"
 
 OUTPUT_ICS = ROOT / "edogawa_events.ics"
 OUTPUT_JSON = ROOT / "edogawa_events.json"
@@ -237,7 +238,7 @@ def clean_location_text(value: str) -> str:
     text = norm(value)
     text = re.split(r"\s*ホームページ\s*", text, maxsplit=1)[0]
     # 住所欄に続けて貼り付けられた別項目（講師・開館時間・休館日・問合せ）を落とす。
-    text = re.split(r"\s+(?:出演者|講師|開館時間|休館日|問合せ|お問い合わせ|託児は|託児\()", text, maxsplit=1)[0]
+    text = re.split(r"\s+(?:出演者|講師|開館時間|休館日|問合せ|お問い合わせ|託児は|託児\(|\(注\))", text, maxsplit=1)[0]
     text = re.split(r"(?:【(?:電車|バス|車|徒歩|公共交通機関)|(?:電車|バス|車|公共交通機関)をご利用の場合|アクセス方法|交通アクセス|公共交通機関)", text, maxsplit=1)[0]
     return text.strip(" ・|｜")
 
@@ -287,6 +288,9 @@ def is_annual_overview_page(title: str, url: str = "") -> bool:
 def is_non_event_page(title: str, text: str = "", url: str = "") -> bool:
     """案内・カテゴリ・FAQ等をイベントとして誤登録しないための共通ゲート。"""
     if is_annual_overview_page(title, url) or is_application_closed(title):
+        return True
+    # 「出品申込受付開始」「予約開始」等は、受付開始日の案内であって行事の開催日ではない。
+    if re.search(r"(?:受付|申込み?|申し込み|応募|予約|募集|発売)開始", norm(title)):
         return True
     path_for_exclusion = urlparse(url).path.casefold() if url else ""
     # 子ども未来館の施設トップページはキャッチコピーや開催日一覧を含む案内ページであり、
@@ -1134,6 +1138,68 @@ def _load_geocode_cache() -> None:
     except Exception:
         pass
 
+COORD_CHECK_MAX_QUERIES = 150   # 1回の実行で、住所の再照合のために新規に問い合わせる件数の上限（結果は geocoding_cache.json に保存）
+COORD_MISMATCH_KM = 0.8          # 住所から求めた位置と、使っている座標がこれ以上離れていたら住所側を採用する
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def address_query(value: str) -> str | None:
+    """検索用の住所（丁目・番まで含むものだけ）。「東葛西9丁目3番地3号」→「東京都江戸川区東葛西9-3-3」"""
+    t = norm(value).translate(_KANJI_DIGITS)
+    m = re.search(r"江戸川区\s*([^\d\s（）()]+?)\s*(\d+)\s*(?:丁目|-|‐|－)\s*(\d+)(?:\s*(?:番地|番|-|‐|－)\s*(\d+))?", t)
+    if not m:
+        return None
+    return f"東京都江戸川区{m.group(1)}{m.group(2)}-{m.group(3)}" + (f"-{m.group(4)}" if m.group(4) else "")
+
+
+def validate_event_coordinates(events: list[Event], geocode: Any = None,
+                               max_queries: int = COORD_CHECK_MAX_QUERIES) -> dict[str, Any]:
+    """出力する全イベントの座標を、住所から求めた位置と突き合わせる。大きくずれていれば住所側を採用する。
+
+    台帳の概算座標(legacy_approximate)・CSVの緯度経度・施設名の別名一致による取り違えなど、座標の出所に依らず
+    「住所と座標が食い違う」ケースを検出して直す（例: アリオ葛西、えどがわエコセンター）。住所が丁目・番まで
+    特定できないイベント、複数会場イベント、位置を取得できなかった住所はそのままにする。
+    """
+    geocode = geocode or geocode_edogawa_location
+    report: dict[str, Any] = {"events_checked": 0, "addresses_queried": 0, "unverifiable_addresses": 0,
+                              "corrected": 0, "samples": []}
+    cache: dict[str, tuple[float, float] | None] = {}
+    for ev in sorted(events, key=lambda e: (e.address, e.title, e.start_date)):
+        if ev.latitude is None or ev.longitude is None or ev.multi_venue:
+            continue
+        query = address_query(ev.address)
+        if not query:
+            continue
+        report["events_checked"] += 1
+        if query not in cache:
+            if report["addresses_queried"] >= max_queries:
+                cache[query] = None
+            else:
+                report["addresses_queried"] += 1
+                lat, lon, _provider = geocode(query)
+                cache[query] = (lat, lon) if lat is not None and lon is not None else None
+                if cache[query] is None:
+                    report["unverifiable_addresses"] += 1
+        found = cache[query]
+        if not found:
+            continue
+        km = haversine_km(ev.latitude, ev.longitude, found[0], found[1])
+        if km > COORD_MISMATCH_KM:
+            if len(report["samples"]) < 40:
+                report["samples"].append({"title": ev.title[:40], "address": ev.address[:40], "old": [ev.latitude, ev.longitude],
+                                          "new": [found[0], found[1]], "km": round(km, 2)})
+            ev.latitude, ev.longitude = found
+            ev.coordinate_quality = "address_geocoded_gsi"
+            report["corrected"] += 1
+    return report
+
+
 def _inside_edogawa_bounds(lat: float, lon: float) -> bool:
     # 区の外周を囲む安全側の検索範囲。行政区名も別途照合する。
     return 35.58 <= lat <= 35.80 and 139.80 <= lon <= 139.95
@@ -1415,7 +1481,12 @@ def detect_multi_venue_event(title: str, venue: str, address: str, description: 
     if registered_any and any(x in location_text for x in ward_wide_markers):
         return True, registered_any
     # 会場欄が「、」区切りで複数ある場合は、説明文の「区内5会場」等も裏付けとして使う。
-    if registered_any and len(venue_parts) >= 2 and ("区内" in combined or re.search(r"\d+\s*会場", combined)):
+    # ただし住所が1つの登録施設と一致し、その施設内の部屋を並べただけ（「…4階集会室401、料理講習室」）なら1会場。
+    key = address_key(address)
+    same_building = bool(key) and len([r for r in registered_any if address_key(r.get("address", "")) == key]) == 1 \
+        and len(registered) <= 1
+    if registered_any and len(venue_parts) >= 2 and not same_building \
+            and ("区内" in combined or re.search(r"\d+\s*会場", combined)):
         return True, registered_any
     # Known ward-wide public campaigns whose source text describes multiple activities.
     if ("障害者週間" in title and "図書館" in combined and
@@ -3583,6 +3654,7 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
     merged_before_window = merge_events(split_multiday_timed(all_events))
     merged, lookahead_removed = filter_events_by_lookahead(merged_before_window)
     image_backfill = backfill_images(merged)
+    coordinate_validation = validate_event_coordinates(merged)
     cutoff_date = TODAY + timedelta(days=MAX_EVENT_DISPLAY_DAYS)
     reports["date_window"] = {
         "today": TODAY.isoformat(), "max_start_date": cutoff_date.isoformat(),
@@ -3594,6 +3666,11 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
         reports["warnings"].append(
             f"60日超先のイベントを{lookahead_removed}件除外しました（開始日が{cutoff_date.isoformat()}より後）。")
     save_geocode_cache()
+    reports["coordinate_validation"] = coordinate_validation
+    if coordinate_validation["corrected"]:
+        reports["warnings"].append(
+            f"住所と座標が{COORD_MISMATCH_KM}km以上ずれていたイベント{coordinate_validation['corrected']}件の座標を住所から補正しました"
+            "（詳細: coordinate_validation.samples）。台帳の概算座標の見直しを推奨します。")
     reports["geocoding"] = dict(GEOCODE_STATS)
     reports["totals"] = {
         "raw_records": len(all_events), "unique_events_before_date_window": len(merged_before_window),
@@ -3884,6 +3961,9 @@ def main() -> int:
     if ai_src and ai_src.get("status") in ("not_configured", "dependency_missing", "failed"):
         reports["warnings"].append(f"AI資料・告知文(Gemini): {ai_src.get('status')} — {ai_src.get('note') or ai_src.get('error') or ''}。"
                                    "子育てひろば・図書館・施設告知のAI解釈は行われていません。")
+    if ai_src and ai_src.get("stale_documents"):
+        reports["warnings"].append("前年版のPDFが掲載されたままの可能性があります（曜日・日付が今年と一致しない）: "
+                                   + ", ".join(u.rsplit("/", 1)[-1] for u in ai_src["stale_documents"][:10]))
     gemini = next((v for k, v in reports["sources"].items() if "球場" in k and "Gemini" in k), None)
     if gemini is not None and gemini.get("status") in ("not_configured", "dependency_missing", "failed", "no_month_pages"):
         reports["warnings"].append(f"江戸川区球場(Gemini): {gemini.get('status')} — "
