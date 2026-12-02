@@ -220,5 +220,40 @@ class IcsReviewFixesUnit(unittest.TestCase):
         self.assertTrue(e.multi_venue)
 
 
+class AddressAnchoredVenueUnit(unittest.TestCase):
+    """「タワーホール船堀3階 えどがわエコセンター多目的ルーム」: 会場欄に別施設名（入居・主催）が含まれる場合。"""
+    VENUE = "タワーホール船堀3階 えどがわエコセンター多目的ルーム"
+    ADDR = "江戸川区船堀四丁目1番1号"
+
+    def test_address_key_treats_kanji_and_hyphen_formats_as_the_same_address(self):
+        self.assertEqual(app.address_key("江戸川区船堀四丁目1番1号"), ("船堀", "4", "1"))
+        self.assertEqual(app.address_key("タワーホール船堀（東京都江戸川区船堀4-1-1）"), ("船堀", "4", "1"))
+        self.assertEqual(app.address_key("江戸川区鹿骨一丁目54番2号"), ("鹿骨", "1", "54"))
+        self.assertIsNone(app.address_key("江戸川区内複数会場"))
+
+    def test_event_is_pinned_to_the_facility_whose_address_matches_not_the_longest_alias(self):
+        d = date(2026, 12, 12)
+        e = app.make_event("えどがわエコセンターおもちゃの病院", (d, d), self.VENUE, self.ADDR,
+                           "https://www.city.edogawa.tokyo.jp/event/omocha.html", "区公式")
+        self.assertFalse(e.multi_venue)                              # 公開中のicsでは「江戸川区内複数会場」+座標なし
+        tower = app.lookup_venue("タワーホール船堀")
+        self.assertEqual((e.latitude, e.longitude), (tower["latitude"], tower["longitude"]))   # 春江町のエコセンターではない
+        self.assertEqual(app.lookup_venue_for(self.VENUE, self.ADDR)["name"], "タワーホール船堀")
+        self.assertEqual(app.lookup_venue_for(self.VENUE, "")["name"], "えどがわエコセンター")   # 住所が無ければ従来どおり
+
+    def test_two_facilities_listed_as_places_are_still_multi_venue(self):
+        d = date(2026, 12, 12)
+        e = app.make_event("連携イベント", (d, d), "タワーホール船堀、えどがわエコセンター", self.ADDR,
+                           "https://example.invalid/e", "test", description="区内2会場で開催")
+        self.assertTrue(e.multi_venue)
+
+    def test_pin_matches_the_stated_address_for_other_inner_facility_names(self):
+        d = date(2026, 12, 13)
+        e = app.make_event("省エネのコツ講座", (d, d), "タワーホール船堀3階えどがわエコセンター多目的ルーム", self.ADDR,
+                           "https://www.city.edogawa.tokyo.jp/event/shoene.html", "区公式")
+        self.assertIsNotNone(e.latitude)
+        self.assertLess(abs(e.longitude - app.lookup_venue("タワーホール船堀")["longitude"]), 0.001)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
