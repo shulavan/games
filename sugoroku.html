@@ -1406,8 +1406,9 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
       '<div class="row">🕘 ' + esc(fmtRange(e)) + '</div>' +
       (e.location || place.addr || place.venue ? '<div class="row">📍 ' + locationHtml(e, place) + '</div>' : '') +
       (desc ? (() => { const h = descHtml(desc, place, e); return h ? '<div class="ds">' + h + '</div>' : ''; })() : '') + '</div><div class="ft">' +
-      (e.url ? '<a class="lk" href="' + esc(e.url) + '" target="_blank" rel="noopener">🔗 くわしく見る（江戸川区のページ）</a>' : '') +
-      '<div class="bt"><button type="button" class="reg"><span class="r1">📅 カレンダーに登録</span><span class="r2"></span></button></div></div></div>';
+      // 【ver1.7.0】「くわしく見る」と「カレンダーに登録」を左右に並べたボタンに。ページ名はイベント名の末尾の [区公式] [図書館] などから
+      '<div class="bt">' + (e.url ? '<a class="lk lkb" href="' + esc(e.url) + '" target="_blank" rel="noopener"><span class="l1">🔗 くわしく見る</span><span class="l2">（' + esc(srcLabel(e)) + 'のページ）</span></a>' : '') +
+      '<button type="button" class="reg"><span class="r1">カレンダーに登録</span><span class="r2"></span><span class="r3"></span></button></div></div></div>';
     const im = m.querySelector('.im'); if(im){ im.onerror = () => im.remove(); im.onload = () => dropTiny(im); if(im.complete) dropTiny(im); }
     m.querySelector('.sc').scrollTop = 0;
     m.classList.add('show');
@@ -1473,14 +1474,16 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     const n = hm(now), st = hm(e.start.ms), en = e.end && !e.end.allDay ? hm(e.end.ms) : 24 * 60;
     return n >= st - 30 && n <= (en > st ? en : 24 * 60) + 30;                // 30分前から、終わって30分後まで
   }
+  function srcLabel(e){ const mm = /\[([^\]]+)\]\s*$/.exec(String((e && e.summary) || '')); return mm ? mm[1].trim() : '江戸川区'; }
   function setupAction(e, m){
     const btn = m.querySelector('.reg'); if(!btn) return;
     const id = e.uid || e.summary, st = rewardState();
     const paint = mode => {
       btn.classList.toggle('post', mode === 'post');
-      btn.querySelector('.r1').textContent = mode === 'post' ? '✍️ 参加した内容を投稿' : '📅 カレンダーに登録';
+      btn.querySelector('.r1').textContent = mode === 'post' ? '参加した内容を投稿' : 'カレンダーに登録';
       const got = mode === 'post' ? st.post[id] : st.cal[id];
-      btn.querySelector('.r2').textContent = got ? '🎁 プレゼントは受け取りずみ' : (mode === 'post' ? '🎁 宝くじ 連番500枚・バラ500枚プレゼント' : '🎁 宝くじ 連番10枚・バラ10枚プレゼント');
+      btn.querySelector('.r2').textContent = got ? '🎁プレゼントは' : '🎁宝くじプレゼント';
+      btn.querySelector('.r3').textContent = got ? '受け取りずみ' : (mode === 'post' ? '（連番・バラ各500枚）' : '（連番・バラ各10枚）');
       btn.onclick = () => mode === 'post' ? postParticipation(e, m) : calendarRegister(e);
     };
     paint('cal');
@@ -1526,7 +1529,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     if(st.cal[id]) return;
     st.cal[id] = Date.now(); rewardSave(st);
     setTimeout(() => giftLottery(10, 10, 'カレンダーに登録しました！', '📅 イベントの予定登録'), 900);
-    const m = document.getElementById('edo-ev-modal'); const r2 = m && m.querySelector('.reg .r2'); if(r2) r2.textContent = '🎁 プレゼントは受け取りずみ';
+    const m = document.getElementById('edo-ev-modal'); const r2 = m && m.querySelector('.reg .r2'), r3 = m && m.querySelector('.reg .r3'); if(r2) r2.textContent = '🎁プレゼントは'; if(r3) r3.textContent = '受け取りずみ';
   }
   async function postParticipation(e, m){
     if(typeof app.openFacilityReviewFor !== 'function'){ calendarRegister(e); return; }
@@ -2238,6 +2241,14 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 #edo-ev-modal .bt .reg .r1{font-size:15px;font-weight:900}
 #edo-ev-modal .bt .reg .r2{font-size:11px;font-weight:800;opacity:.85}
 #edo-ev-modal .bt .reg.post{background:linear-gradient(180deg,#22c55e,#15803d);color:#fff}
+/* 【ver1.7.0】下のボタンを左右に：くわしく見る｜カレンダーに登録 */
+#edo-ev-modal .bt{align-items:stretch}
+#edo-ev-modal .bt .lkb{flex:1 1 0;min-width:0;margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:58px;border-radius:14px;border:1.5px solid currentColor;text-decoration:none !important;color:inherit;background:rgba(148,163,184,.14);padding:4px 6px;text-align:center}
+#edo-ev-modal .bt .lkb .l1{font-size:14px;font-weight:900;white-space:nowrap}
+#edo-ev-modal .bt .lkb .l2{font-size:11px;font-weight:800;opacity:.85;overflow-wrap:anywhere}
+#edo-ev-modal .bt .reg{flex:1 1 0;min-width:0;min-height:58px;padding:4px 6px}
+#edo-ev-modal .bt .reg .r1{font-size:14px;white-space:nowrap}
+#edo-ev-modal .bt .reg .r2,#edo-ev-modal .bt .reg .r3{font-size:10.5px;font-weight:800;opacity:.9;line-height:1.25;white-space:nowrap}
 </style>
 <script id="edogawa-v214">
 /* 【ver1.6.3】取得情報：「所持金の推移」と「江戸川双六占い館」のあいだに、直近の予定（スケジュール）枠
