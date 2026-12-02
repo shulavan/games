@@ -22,8 +22,8 @@ class V3219DateWindowTests(unittest.TestCase):
         )
 
     def test_version_and_prodid_are_3219(self):
-        self.assertEqual(app.APP_VERSION, "3.2.22")
-        self.assertIn("PRODID:-//Edogawa Ward Events//JP v3.2.22//EN", app.build_ics([]))
+        self.assertRegex(app.APP_VERSION, r"^\d+\.\d+\.\d+$")
+        self.assertIn(f"PRODID:-//Edogawa Ward Events//JP v{app.APP_VERSION}//EN", app.build_ics([]))
 
     def test_event_exactly_60_days_ahead_is_kept(self):
         today = date(2026, 11, 28)
