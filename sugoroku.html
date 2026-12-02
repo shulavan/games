@@ -2462,13 +2462,52 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     }catch(e){ RET = null; }
   }
   setInterval(tickReturn, 150);
+
+  // 【ver1.7.0】マイページの前に各画面を開きます（マイページは閉じずに下に残し、開いた画面をマイページより手前に出します）
+  //   ・各画面を「✕」で閉じると、下に残っているマイページがそのまま見えます（開きなおしません）
+  //   ・投稿（📌）だけは投稿マップに切りかわるので、今までどおり閉じて、戻ったときに開きなおします
+  const SHEET_Z = 2147483200;
+  let KEEP = false, STACK = null;
+  const oClose = app.closeGameMenuSheet;
+  if(typeof oClose === 'function') app.closeGameMenuSheet = function(){ if(KEEP) return; return oClose.apply(this, arguments); };
+  function raise(el){
+    if(STACK.raised.has(el)) return;
+    STACK.raised.set(el, el.style.getPropertyValue('z-index') || '');
+    STACK.n++;
+    el.style.setProperty('z-index', String(SHEET_Z + 10 + STACK.n), 'important');
+  }
+  function lower(el){
+    const z = STACK.raised.get(el);
+    if(z) el.style.setProperty('z-index', z); else el.style.removeProperty('z-index');
+    STACK.raised.delete(el);
+  }
+  function tickStack(){
+    if(!STACK) return;
+    try{
+      const now = Date.now();
+      // 開いた画面（と、そこからさらに開いた画面）をマイページより手前にします
+      overlays().forEach(el => { if(!STACK.before.has(el) && !STACK.raised.has(el)) raise(el); });
+      // 閉じた画面は元の重なり順にもどします
+      [...STACK.raised.keys()].forEach(el => { if(!bigVisible(el)) lower(el); });
+      if(STACK.raised.size){ STACK.seen = true; return; }
+      if(!sheetOpen() || (STACK.seen && now - STACK.t0 > 600) || now - STACK.t0 > 4000) STACK = null;
+    }catch(e){ STACK = null; }
+  }
+  setInterval(tickStack, 60);
   document.addEventListener('click', ev => {
     const m = SHEET(); if(!m || !m.classList.contains('show')) return;
     const t = ev.target && ev.target.closest ? ev.target.closest('.edo-ms-item, .edo-ms-lucky') : null;
     if(!t || !m.contains(t) || t.disabled) return;
-    startReturn();
+    const ic = ((t.querySelector('.edo-ms-ic') || {}).textContent || '').trim();
+    if(ic === '📌'){ startReturn(); return; }                 // 投稿は投稿マップへ（戻ったら開きなおし）
+    // 各画面：マイページは閉じない（このクリックの処理のあいだだけ「閉じる」を止めます）
+    if(STACK) [...STACK.raised.keys()].forEach(lower);
+    STACK = { before:new Set(overlays()), raised:new Map(), n:0, t0:Date.now(), seen:false };
+    KEEP = true; setTimeout(() => { KEEP = false; tickStack(); }, 0);
+    // 画面が開くのを待たずにすぐ手前にします
+    requestAnimationFrame(tickStack);
   }, true);
-  window.__EDOGAWA_V214_TEST = { schedule, render, grid, bestTier, activeBox, myTurnNow, overlays, ret:() => RET };
+  window.__EDOGAWA_V214_TEST = { schedule, render, grid, bestTier, activeBox, myTurnNow, overlays, ret:() => RET, stack:() => STACK };
 })();
 </script>
 <style id="edogawa-v214-css">
