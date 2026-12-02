@@ -1,0 +1,162 @@
+"""v3.2.25: 住所と座標の突き合わせ、複数会場の誤判定(部屋の列挙)、位置表示の整形、申込開始日の除外、前年版PDF検出。"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import audit_ics
+import edogawa_ical as app
+import edogawa_ai_sources as ai
+
+D = date(2026, 12, 5)
+URL = "https://www.city.edogawa.tokyo.jp/event/x.html"
+
+
+def event(title="テスト", venue="アリオ葛西1階ウエストコート", address="江戸川区東葛西9丁目3番地3号", lat=35.656214, lon=139.872518, multi=False):
+    e = app.make_event(title, (D, D), venue, address, URL, "区公式")
+    assert e is not None
+    e.latitude, e.longitude, e.multi_venue = lat, lon, multi
+    return e
+
+
+class CoordinateValidationUnit(unittest.TestCase):
+    def test_address_query_formats(self):
+        self.assertEqual(app.address_query("江戸川区東葛西9丁目3番地3号"), "東京都江戸川区東葛西9-3-3")
+        self.assertEqual(app.address_query("アリオ葛西（東京都江戸川区東葛西9-3-3）"), "東京都江戸川区東葛西9-3-3")
+        self.assertEqual(app.address_query("江戸川区船堀四丁目1番1号"), "東京都江戸川区船堀4-1-1")
+        self.assertIsNone(app.address_query("江戸川区内複数会場"))
+        self.assertIsNone(app.address_query("江戸川区東葛西9丁目"))        # 番まで特定できない住所は照合しない
+
+    def test_event_far_from_its_address_is_corrected_to_the_address_position(self):
+        wrong = event(lat=35.600000, lon=139.900000)                         # 住所の位置から数km離れた座標
+        geocode = MagicMock(return_value=(35.663, 139.869, "GSI"))
+        report = app.validate_event_coordinates([wrong], geocode)
+        self.assertEqual((wrong.latitude, wrong.longitude), (35.663, 139.869))
+        self.assertEqual(wrong.coordinate_quality, "address_geocoded_gsi")
+        self.assertEqual(report["corrected"], 1)
+        self.assertGreater(report["samples"][0]["km"], 5)
+        geocode.assert_called_once_with("東京都江戸川区東葛西9-3-3")
+
+    def test_small_difference_keeps_the_facility_level_coordinate(self):
+        e = event(lat=35.6632, lon=139.8692)
+        report = app.validate_event_coordinates([e], MagicMock(return_value=(35.6630, 139.8690, "GSI")))
+        self.assertEqual((e.latitude, e.longitude, report["corrected"]), (35.6632, 139.8692, 0))
+
+    def test_unverifiable_multi_venue_and_unaddressed_events_are_left_alone(self):
+        no_result = event(lat=35.6, lon=139.9)
+        multi = event(lat=35.6, lon=139.9, multi=True)
+        coarse = event(address="江戸川区東葛西9丁目", lat=35.6, lon=139.9)
+        report = app.validate_event_coordinates([no_result, multi, coarse], MagicMock(return_value=(None, None, None)))
+        self.assertEqual((report["corrected"], report["unverifiable_addresses"]), (0, 1))
+        self.assertTrue(all((e.latitude, e.longitude) == (35.6, 139.9) for e in (no_result, multi, coarse)))
+
+    def test_each_address_is_queried_once_and_the_budget_is_respected(self):
+        events = [event(title=f"e{i}") for i in range(5)] + [event(title="x", address="江戸川区船堀4丁目1番1号", lat=35.6, lon=139.9)]
+        geocode = MagicMock(return_value=(35.6639, 139.8690, "GSI"))
+        app.validate_event_coordinates(events, geocode)
+        self.assertEqual(geocode.call_count, 2)                              # 同じ住所は1回だけ照会
+        geocode.reset_mock()
+        report = app.validate_event_coordinates([event(title="a"), event(title="b", address="江戸川区船堀4丁目1番1号")], geocode, max_queries=1)
+        self.assertEqual(geocode.call_count, 1)
+
+    def test_legacy_registry_coordinate_is_replaced_by_the_address_position(self):
+        """台帳の概算座標(legacy_approximate)が誤っていても、住所に合わせて直る（アリオ葛西の事例）。"""
+        legacy = {"name": "アリオ葛西", "address": "アリオ葛西（東京都江戸川区東葛西9-3-3）", "latitude": 35.70, "longitude": 139.90,
+                  "coordinate_quality": "legacy_approximate"}
+        with patch.object(app, "VENUES", {"アリオ葛西": legacy}):
+            e = app.make_event("ふれあいフェスタ", (D, D), "アリオ葛西1階ウエストコート", "江戸川区東葛西9丁目3番地3号", URL, "区公式")
+            self.assertEqual((e.latitude, e.longitude), (35.70, 139.90))      # 補正前は台帳の誤った値
+            app.validate_event_coordinates([e], MagicMock(return_value=(35.664, 139.868, "GSI")))
+        self.assertEqual((e.latitude, e.longitude), (35.664, 139.868))
+
+
+class LocationAndNoticeFixesUnit(unittest.TestCase):
+    def test_rooms_of_one_facility_listed_with_commas_are_a_single_venue(self):
+        d = date(2026, 12, 15)
+        e = app.make_event("冷凍食品講習会", (d, d), "グリーンパレス本館4階集会室401、料理講習室", "江戸川区松島一丁目38番1号", URL, "区公式",
+                           description="対象 江戸川区内在住者、在勤者、在学者")
+        self.assertFalse(e.multi_venue)                                    # 公開中のicsでは「江戸川区内複数会場」
+        self.assertIsNotNone(e.latitude)
+
+    def test_genuine_multi_place_lists_are_still_multi_venue(self):
+        d = date(2026, 12, 20)
+        e = app.make_event("特産正月用花の展示即売会", (d, d), "区役所本庁舎前庭、船堀駅南口広場、JR小岩駅南口", "", URL, "test", description="区内3会場で開催")
+        self.assertTrue(e.multi_venue)
+
+    def test_trailing_note_is_cut_from_the_displayed_location(self):
+        self.assertEqual(app.clean_location_text("タワーホール船堀3階 産業振興センター (注)12月5日(土曜日)のみタワーホール船堀4階 研修室"),
+                         "タワーホール船堀3階 産業振興センター")
+
+    def test_application_start_notices_are_not_events(self):
+        self.assertTrue(app.is_non_event_page("主催共催公演 1月10日より出品申込受付開始 第6回 えどがわBOXART展 <作品募集> 展示"))
+        self.assertTrue(app.is_non_event_page("チケット発売開始のお知らせ"))
+        self.assertFalse(app.is_non_event_page("ファミリーサポート会員を募集します"))      # 説明会などの実イベントは除外しない
+        self.assertFalse(app.is_non_event_page("手話講習会 受講生募集"))
+
+
+class StalePdfUnit(unittest.TestCase):
+    def test_a_previous_years_pdf_is_flagged_instead_of_silently_producing_zero(self):
+        tmp = Path(tempfile.mkdtemp())
+        rows = [{"date": f"2026-12-{d:02d}", "title": f"おはなし{d}", "start_time": "10:00", "end_time": "", "venue": "", "address": "",
+                 "kind": "event", "notes": "", "weekday": w, "confidence": 0.95, "evidence": ""}
+                for d, w in ((7, "日"), (8, "月"), (9, "火"))]               # 2026-12-07は月曜日。曜日が全て合わない（前年版のPDF）
+        client = MagicMock()
+        client.models.generate_content.return_value = MagicMock(text=json.dumps({"events": rows}))
+        src = {"name": "共育プラザ小岩 子育てひろば", "venue": "共育プラザ小岩", "address": "江戸川区一之江3-13-7",
+               "templates": ["https://example.invalid/a.pdf"], "category": "子育て・親子", "priority": 3, "hint": "親子向け"}
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "dummy"}), patch("google.genai.Client", return_value=client), \
+             patch.object(ai, "CACHE_FILE", tmp / "c.json"), patch.object(ai, "RAW_OUTPUT", tmp / "r.json"), \
+             patch.object(ai, "_fetch_bytes", return_value=(b"%PDF-1.4 x", "ok")):
+            events, st = ai.collect_ai_events(app, [], [src])
+        self.assertEqual(events, [])
+        self.assertEqual(st["documents"][0]["verdict"], "stale_or_wrong_year")
+        self.assertEqual(st["stale_documents"], ["https://example.invalid/a.pdf"])
+
+
+class AuditToolUnit(unittest.TestCase):
+    def build(self, events):
+        path = Path(tempfile.mkdtemp()) / "e.ics"
+        path.write_text(app.build_ics(events), encoding="utf-8")
+        return path
+
+    def test_audit_passes_a_clean_calendar_and_reports_nothing(self):
+        path = self.build([event(title="a"), event(title="b", venue="タワーホール船堀", address="江戸川区船堀4丁目1番1号", lat=35.6838, lon=139.8619)])
+        errors, notes = audit_ics.audit(audit_ics.parse(path), app.TODAY)
+        self.assertEqual((errors, notes), ([], []))
+
+    def test_audit_flags_inconsistent_coordinates_pollution_and_notices(self):
+        a = event(title="a", lat=35.656214, lon=139.872518)
+        b = event(title="b", lat=35.690000, lon=139.900000)                         # 同じ住所なのに数km離れている
+        c = event(title="c", lat=35.656214, lon=139.872518)
+        c.title = "主催共催公演 1月10日より出品申込受付開始 展"                      # make_eventはこの種の題名を弾くため、後から設定
+        c.venue = "タワーホール船堀3階 (注)12月5日のみ4階"
+        errors, notes = audit_ics.audit(audit_ics.parse(self.build([a, b, c])), app.TODAY)
+        self.assertEqual(errors, [])
+        joined = "\n".join(notes)
+        self.assertIn("同じ住所で座標が", joined)
+        self.assertIn("申込開始の案内がイベント化", joined)
+        location_line = next(x for x in app.build_ics([c]).replace("\r\n ", "").split("\r\n") if x.startswith("LOCATION:"))
+        self.assertNotIn("(注)", location_line)                                    # 位置表示からは除かれる（DESCRIPTIONには残る）
+        polluted = [{"uid": "u@e", "summary": "x", "location": "タワーホール船堀3階 (注)12月5日のみ4階", "geo": "", "image": "",
+                     "categories": "", "start": "20261210", "end": "20261211", "end_time": "", "end_allday": True}]
+        self.assertTrue(any("位置表示に別項目が混入" in n for n in audit_ics.audit(polluted, app.TODAY)[1]))   # 検査側も検出できる
+
+    def test_audit_reports_hard_errors_for_duplicate_uid_past_events_and_out_of_ward_geo(self):
+        events = [{"uid": "x@e", "summary": "過去", "location": "", "geo": "", "image": "", "categories": "", "start": "20260101",
+                   "end": "20260102", "end_time": "", "end_allday": True},
+                  {"uid": "x@e", "summary": "区外", "location": "", "geo": "35.9;139.5", "image": "", "categories": "", "start": "20261210",
+                   "end": "20261211", "end_time": "", "end_allday": True}]
+        errors, _ = audit_ics.audit(events, app.TODAY)
+        self.assertTrue(any("UID重複" in e for e in errors))
+        self.assertTrue(any("終了済み" in e for e in errors))
+        self.assertTrue(any("座標が区外" in e for e in errors))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
