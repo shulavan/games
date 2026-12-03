@@ -53,6 +53,29 @@ DOC_SOURCES.append({
     "hint": "区立図書館の月間イベント情報。おはなし会・講座・展示などを1件ずつ抽出する。場所（図書館名・施設名・階/部屋）を"
             "venueに必ず入れる。事前予約や対象・定員はnotesに短く入れる。"})
 
+_KEISHICHO = "https://www.keishicho.metro.tokyo.lg.jp/about_mpd/shokai/ichiran/kankatsu"
+_TFD = "https://www.tfd.metro.tokyo.lg.jp"
+_HINT_PUBLIC = ("区民が参加できる催し（フェスタ・イベント・教室・講習会・訓練の見学や体験・展示など）を、日時が明記されたものだけ抽出する。"
+                "取締り・キャンペーンの呼びかけ・採用説明・過去の実績報告は出力しない。")
+# 警察署・消防署・商業施設などのページ。ページ本文をそのままGeminiに渡して開催予定を読み取る（日付の根拠文が本文に実在することを必須とする）。
+#   index+link_prefix: 一覧ページから同じ階層のページを辿る / pages: 指定ページをそのまま読む
+PAGE_SOURCES: list[dict[str, Any]] = [
+    {"name": "葛西警察署", "index": f"{_KEISHICHO}/kasai/about_ps/index.html", "link_prefix": f"{_KEISHICHO}/kasai/about_ps/",
+     "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC, "max_pages": 10},
+    {"name": "小岩警察署", "index": f"{_KEISHICHO}/koiwa/about_ps/index.html", "link_prefix": f"{_KEISHICHO}/koiwa/about_ps/",
+     "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC, "max_pages": 10},
+    {"name": "江戸川警察署", "index": f"{_KEISHICHO}/edogawa/about_ps/index.html", "link_prefix": f"{_KEISHICHO}/edogawa/about_ps/",
+     "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC, "max_pages": 10},
+    {"name": "江戸川消防署", "pages": [f"{_TFD}/fs/edogawa/event.html"], "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC},
+    {"name": "葛西消防署", "pages": [f"{_TFD}/fs/kasai/event.html"], "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC},
+    {"name": "小岩消防署", "pages": [f"{_TFD}/fs/koiwa/event.html"], "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC},
+    {"name": "アリオ葛西", "pages": ["https://kasai.ario.jp/event/"], "venue": "アリオ葛西", "address": "江戸川区東葛西9-3-3",
+     "ward_confirmed": True, "category": "商業施設", "priority": 8, "max_chars": 9000,
+     "hint": "ショッピングモールのイベント情報。ステージ・ワークショップ・体験・展示・マーケット・ショーなどの催しを1件ずつ抽出する。"
+             "セール・ポイント・クーポン・抽選・キャンペーン・新店舗/新商品の案内・毎月の定例特典は出力しない。"
+             "『12/05(土)』のように年のない日付は基準日以降で最も近い日付と解釈し、曜日と日付が一致するものだけ出す。"},
+]
+
 AI_SCHEMA = {
     "type": "OBJECT",
     "properties": {"events": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
@@ -98,6 +121,60 @@ def candidate_urls(src: dict[str, Any], today: date) -> list[str]:
             if url not in urls:
                 urls.append(url)
     return urls
+
+
+def _page_title_and_text(app: Any, html: str, max_chars: int) -> tuple[str, str]:
+    """ページのタイトルと本文（ナビ・フッター除く、行区切りを保持）。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    for el in soup.find_all(["nav", "footer", "header", "aside", "script", "style", "form"]):
+        el.decompose()
+    h1 = soup.find("h1")
+    title = app.norm((h1 or soup.find("title") or soup).get_text(" ", strip=True))[:80]
+    node = soup.find("main") or soup.find("article") or soup.body or soup
+    lines = [app.norm(x) for x in node.get_text("\n").split("\n") if app.norm(x)]
+    return title, "\n".join(lines)[:max_chars]
+
+
+def discover_page_candidates(app: Any, sources: list[dict[str, Any]], status: dict[str, Any]) -> list[dict[str, Any]]:
+    """警察署・消防署・商業施設などのページを取得し、開催予定が書かれていそうなものをAI解釈の候補にする。"""
+    from bs4 import BeautifulSoup
+    from urllib.parse import urljoin
+    candidates: list[dict[str, Any]] = []
+    for src in sources:
+        info: dict[str, Any] = {"source": src["name"], "pages": 0, "candidates": 0}
+        urls: list[str] = list(src.get("pages", []))
+        if src.get("index"):
+            html, meta = app.fetch_text(src["index"], timeout=18)
+            info["index_fetch"] = "ok" if html else str(meta.get("error") or meta.get("http_status") or "failed")
+            if html:
+                soup = BeautifulSoup(html, "html.parser")
+                found: list[str] = []
+                for a in soup.find_all("a", href=True):
+                    url = urljoin(src["index"], a["href"].strip()).split("#")[0]
+                    if (url.startswith(src["link_prefix"]) and url.endswith(".html") and url != src["index"]
+                            and not url.endswith("/index.html") and url not in found):
+                        found.append(url)
+                urls += found[: int(src.get("max_pages", 10))]
+        for url in urls:
+            html, meta = app.fetch_text(url, timeout=18)
+            if not html:
+                info.setdefault("page_errors", []).append(f"{url.rsplit('/', 1)[-1]}:{meta.get('http_status') or meta.get('error')}")
+                continue
+            info["pages"] += 1
+            title, text = _page_title_and_text(app, html, int(src.get("max_chars", MAX_TEXT_CHARS)))
+            has_date = re.search(r"\d{1,2}月\s*\d{1,2}日|令和\s*\d+年|\d{1,2}/\d{1,2}\s*[（(]", text)
+            # 個別の行事ページは「日時」「場所」を持つ。一覧・案内ページ（日時なし）は読まない（無料枠の節約）。
+            looks_like_event = ("日時" in text and "場所" in text) if src.get("index") else True
+            if not has_date or not looks_like_event or len(text) < 60:
+                continue
+            info["candidates"] += 1
+            candidates.append({"source": src["name"], "title": title, "url": url, "text": text,
+                               "venue": src.get("venue", ""), "address": src.get("address", ""),
+                               "category": src["category"], "priority": src["priority"], "hint": src.get("hint", ""),
+                               "ward_confirmed": bool(src.get("ward_confirmed")), "max_chars": int(src.get("max_chars", MAX_TEXT_CHARS))})
+        status["page_sources"].append(info)
+    return candidates
 
 
 def _load_cache() -> dict[str, Any]:
@@ -170,15 +247,18 @@ def _doc_prompt(src: dict[str, Any], url: str, today: date) -> str:
 
 
 def _text_prompt(cand: dict[str, Any], today: date) -> str:
-    return f"""あなたは江戸川区内の施設の告知ページ本文から、区民が参加できるイベントを取り出すデータ抽出器です。
-施設: {cand.get('venue') or '（本文から判断）'}  ページ: {cand['url']}
+    limit = int(cand.get("max_chars", MAX_TEXT_CHARS))
+    hint = ("\n" + cand["hint"]) if cand.get("hint") else ""
+    return f"""あなたは江戸川区内の施設・機関の告知ページ本文から、区民が参加できるイベントを取り出すデータ抽出器です。
+施設・機関: {cand.get('source') or cand.get('venue') or '（本文から判断）'}  ページ: {cand['url']}
 基準日（今日）: {today.isoformat()}
 本文に明記された開催日だけを抽出してください。日付が特定できない記事・常設展示・過去の実績は出力しません。
+会場（venue）と住所（address）は本文に書かれたものを入れる（住所は「東京都江戸川区…」から始まる記述があれば必ず入れる）。{hint}
 {_COMMON_RULES}
 
 記事タイトル: {cand['title']}
 本文:
-{cand['text'][:MAX_TEXT_CHARS]}
+{cand['text'][:limit]}
 """
 
 
@@ -265,11 +345,12 @@ def _accept_rows(app: Any, parsed: dict[str, Any], *, source_name: str, url: str
 
 
 def collect_ai_events(app: Any, page_candidates: list[dict[str, Any]] | None = None,
-                      doc_sources: list[dict[str, Any]] | None = None) -> tuple[list[Any], dict[str, Any]]:
+                      doc_sources: list[dict[str, Any]] | None = None,
+                      page_sources: list[dict[str, Any]] | None = None) -> tuple[list[Any], dict[str, Any]]:
     """資料PDFと告知文をGeminiで解釈して、検証済みEventだけを返す。"""
     status: dict[str, Any] = {"name": SOURCE_LABEL, "status": "not_configured", "model": MODEL_NAME, "tier": "free_only",
                               "accepted": 0, "rejected": {}, "calls": 0, "cache_hits": 0, "skipped_budget": 0,
-                              "documents": [], "pages": []}
+                              "documents": [], "pages": [], "page_sources": []}
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         status["note"] = "GEMINI_API_KEY未設定のためAI資料・告知文の解釈をスキップ"
@@ -280,7 +361,11 @@ def collect_ai_events(app: Any, page_candidates: list[dict[str, Any]] | None = N
         status.update({"status": "dependency_missing", "error": str(exc)})
         return [], status
     sources = DOC_SOURCES if doc_sources is None else doc_sources
-    candidates = page_candidates or []
+    candidates = list(page_candidates or [])
+    try:
+        candidates += discover_page_candidates(app, PAGE_SOURCES if page_sources is None else page_sources, status)
+    except Exception as exc:  # 取得元の発見に失敗しても、資料PDFの解釈は続ける
+        status["page_sources_error"] = f"{type(exc).__name__}: {exc}"
     try:
         client = genai.Client(api_key=api_key)
         cache = _load_cache()
@@ -347,16 +432,17 @@ def collect_ai_events(app: Any, page_candidates: list[dict[str, Any]] | None = N
         for cand in candidates:
             info = {"source": cand.get("source", ""), "title": cand["title"], "url": cand["url"], "accepted": 0, "rejected": {}}
             try:
-                key = _cache_key("page", cand["url"], app.TODAY, cand["text"][:MAX_TEXT_CHARS])
+                key = _cache_key("page", cand["url"], app.TODAY, cand["text"][:int(cand.get("max_chars", MAX_TEXT_CHARS))] + cand.get("hint", ""))
                 parsed = interpret(key, cand["url"], _text_prompt(cand, app.TODAY), None, info)
                 if parsed is not None:
                     raw_log[cand["url"]] = parsed
                     info["extracted"] = len(parsed["events"])
                     sub = {"accepted": 0, "rejected": {}}
                     _accept_rows(app, parsed, source_name=f"AI告知文: {cand.get('source', '')}", url=cand["url"],
-                                 venue_default=cand.get("venue", ""), address_default="",
+                                 venue_default=cand.get("venue", ""), address_default=cand.get("address", ""),
                                  category=cand.get("category", "区内公共・文化"), priority=int(cand.get("priority", 3)),
-                                 grounding_text=cand["text"], status=sub, events=events, seen=seen)
+                                 grounding_text=cand["text"], status=sub, events=events, seen=seen,
+                                 ward_confirmed=bool(cand.get("ward_confirmed")))
                     info["accepted"], info["rejected"] = sub["accepted"], sub["rejected"]
                     status["accepted"] += sub["accepted"]
                     for k, v in sub["rejected"].items():

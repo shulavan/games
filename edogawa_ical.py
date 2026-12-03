@@ -51,7 +51,7 @@ UTC = timezone.utc
 # テスト・再現実行用に EDOGAWA_TODAY=YYYY-MM-DD で「今日」を固定できる（未設定なら実日付）。
 TODAY = (date.fromisoformat(os.environ["EDOGAWA_TODAY"]) if os.environ.get("EDOGAWA_TODAY")
          else datetime.now(JST).date())
-APP_VERSION = "3.2.26"
+APP_VERSION = "3.2.27"
 
 OUTPUT_ICS = ROOT / "edogawa_events.ics"
 OUTPUT_JSON = ROOT / "edogawa_events.json"
@@ -3160,6 +3160,18 @@ def parse_ecocenter_detail(html: str) -> dict[str, str]:
                     break
                 chunk.append(nxt)
             fields[line] = " ".join(chunk)
+    if "日付" not in fields or "会場" not in fields:
+        # ラベルと値が同じ要素・同じ行にあるレイアウト（「日付 2026年12月06日（日）…」）にも対応する。
+        flat = " ".join(lines)
+        stop = r"(?=\s(?:募集人数|会場|地図|費用|持ち物|お申し込み方法|対象|定員|集合)|$)"
+        if "日付" not in fields:
+            m = re.search(r"日付\s*[:：]?\s*(.+?)" + stop, flat)
+            if m:
+                fields["日付"] = m.group(1)
+        if "会場" not in fields:
+            m = re.search(r"会場\s*[:：]?\s*(.+?)" + stop, flat)
+            if m:
+                fields["会場"] = m.group(1)
     out = {"date_text": fields.get("日付", "")}
     venue_text = fields.get("会場", "")
     if venue_text:
@@ -3211,6 +3223,9 @@ def parse_ecocenter_listing() -> tuple[list[Event], dict[str, Any]]:
         info = parse_ecocenter_detail(detail_html) if detail_html else {}
         if not info.get("venue"):
             _record_rejection(status, "venue_unknown_detail_unavailable", title)
+            samples = status.setdefault("detail_samples", [])
+            if len(samples) < 3:  # 詳細ページのレイアウトが想定と違う場合の調査用
+                samples.append({"url": detail_url[-40:], "fetched": bool(detail_html), "fields": info})
             continue
         if info.get("date_text"):
             detail_start, detail_end = parse_time_range(info["date_text"])
@@ -3364,8 +3379,87 @@ SCHOOL_SOURCES = [
 ]
 
 
+_TSURUOKA_DATE = re.compile(
+    r"(\d{1,2})月\s*(\d{1,2})日(?:\s*[（(]([月火水木金土日])[）)])?"
+    r"(?:\s*[～〜~－-]\s*(?:(\d{1,2})月\s*)?(\d{1,2})日(?:\s*[（(]([月火水木金土日])[）)])?)?")
+
+
+def tsuruoka_row_span(date_text: str, fiscal_year: int) -> tuple[date, date] | None:
+    """「12月15日(火)～17日(木)」のような年なしの日付を、年度（4月始まり）と曜日から日付にする。"""
+    m = _TSURUOKA_DATE.search(norm(date_text))
+    if not m:
+        return None
+    month1, day1, wd1, month2, day2, wd2 = m.groups()
+
+    def resolve(month: int, day: int, weekday: str | None) -> date | None:
+        base = fiscal_year if month >= 4 else fiscal_year + 1
+        for year in (base, base - 1, base + 1):          # 曜日が合う年を選ぶ（年度の読み違い対策）
+            try:
+                candidate = date(year, month, day)
+            except ValueError:
+                continue
+            if not weekday or "月火水木金土日"[candidate.weekday()] == weekday:
+                return candidate
+        return None
+
+    start = resolve(int(month1), int(day1), wd1)
+    end = start
+    if day2:
+        end = resolve(int(month2 or month1), int(day2), wd2)
+    if not start or not end or end < start:
+        return None
+    return start, end
+
+
+def _tsuruoka_table_events(soup: BeautifulSoup, url: str, status: dict[str, Any]) -> list[Event]:
+    """鶴岡市東京事務所の「イベント開催日のお知らせ」表（開催日｜イベント名｜場所）から区内会場の催しを抽出する。"""
+    page_text = norm(soup.get_text(" ", strip=True))
+    fy_match = re.search(r"令和\s*(\d+)\s*年度", page_text)
+    fiscal_year = 2018 + int(fy_match.group(1)) if fy_match else (TODAY.year if TODAY.month >= 4 else TODAY.year - 1)
+    out: list[Event] = []
+    seen: set[tuple] = set()
+    for tr in soup.find_all("tr"):
+        cells = tr.find_all(["td"])
+        if len(cells) < 3:
+            continue
+        date_text, name_text, place_text = (norm(c.get_text(" / ", strip=True)) for c in cells[:3])
+        span = tsuruoka_row_span(date_text, fiscal_year)
+        if not span or not name_text or not place_text:
+            continue
+        status["candidate_blocks"] += 1
+        reg = lookup_venue(place_text)
+        if not reg and "船堀駅" in place_text:
+            reg = lookup_venue("船堀駅 北口広場")          # 「船堀駅 TOKIビル前広場」等は北口広場の位置で代用（題名には実際の場所名を残す）
+        if not reg and "西葛西駅" in place_text:
+            reg = lookup_venue("西葛西駅 南口広場")
+        if not reg:
+            status["rejected"]["venue_not_registered"] = status["rejected"].get("venue_not_registered", 0) + 1
+            continue
+        names = [x.strip() for x in name_text.split(" / ") if x.strip()]
+        head = names[0]
+        if "観光物産展" in head:
+            head = "鶴岡市 観光物産展" + ("・" + "・".join(names[1:]) if len(names) > 1 else "")
+        elif not head.startswith("鶴岡"):
+            head = "鶴岡市 " + head
+        title = f"{head}（{place_text}）"
+        fingerprint = (span, place_text, name_text)
+        if fingerprint in seen:
+            continue
+        seen.add(fingerprint)
+        ev = make_event(title, span, reg.get("name", place_text), reg.get("address", ""), url,
+                        "鶴岡市公式・江戸川区内会場", category="友好都市・物産展", image_url=None, priority=4,
+                        description="鶴岡市（江戸川区の友好都市）の催し。予定は変更・中止する場合があります。")
+        if ev:
+            out.append(ev)
+            status["accepted"] += 1
+        else:
+            reason = diagnose_rejection(title, span, reg.get("name", place_text), reg.get("address", ""), url)
+            status["rejected"][reason] = status["rejected"].get(reason, 0) + 1
+    return out
+
+
 def parse_tsuruoka_source() -> tuple[list[Event], dict[str, Any]]:
-    """鶴岡市ページから、江戸川区内の駅前会場が明記された物産展だけを抽出。"""
+    """鶴岡市ページから、江戸川区内の会場で行う物産展・まつりを抽出（開催日表を優先、無ければ本文から）。"""
     url = "https://www.city.tsuruoka.lg.jp/kanko/kankou-sonota/tokyo01.html"
     html, meta = fetch_text(url, timeout=18)
     status = {"name": "鶴岡市・江戸川区内物産展", **meta, "status": "failed",
@@ -3377,7 +3471,10 @@ def parse_tsuruoka_source() -> tuple[list[Event], dict[str, Any]]:
     base_title = norm(h1.get_text(" ", strip=True)) if h1 else "鶴岡市観光物産展"
     # 鶴岡市ページの og:image はXなどの共通アイコンで、物産展固有の画像ではないため使わない（画像なし）。
     image_url = None
-    out: list[Event] = []
+    out: list[Event] = _tsuruoka_table_events(soup, url, status)
+    if status["candidate_blocks"]:
+        status["status"] = "ok" if out else "zero_valid_events"
+        return out, status
     seen: set[tuple[str, str]] = set()
     for block in soup.find_all(["tr", "li", "p", "div", "section"]):
         text = norm(block.get_text(" ", strip=True))
