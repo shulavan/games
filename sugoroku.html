@@ -2723,6 +2723,8 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   const NEAR_M = 40;               // スタンプがもらえる距離
   const STEP_M = 0.7;              // 歩幅（歩数の目安の計算用）
   const GIFT = 10;                 // スタンプ1個の宝くじ（連番・バラ 各10枚）
+  const BONUS = 50;                // 順番どおりに完走したときの宝くじ（連番・バラ 各50枚）
+  const BOOK_KEY = 'edogawa_sampo_book_v1';
 
   const ld = (k, d) => { try{ return JSON.parse(localStorage.getItem(k) || 'null') || d; }catch(e){ return d; } };
   const sv = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
@@ -2775,13 +2777,15 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     el.innerHTML =
       '<div class="sp-map" id="edo-sampo-map"></div>' +
       '<div class="sp-top"><div class="sp-ttl">👣 江戸川さんぽスタンプラリー<small>検証中</small></div>' +
-      '<button type="button" class="sp-x" aria-label="閉じる">✕</button></div>' +
+      '<button type="button" class="sp-bk" aria-label="スタンプ帳">📒</button><button type="button" class="sp-x" aria-label="閉じる">✕</button></div>' +
       '<div class="sp-stat" id="edo-sampo-stat"></div>' +
       '<div class="sp-tools"><button type="button" class="sp-follow on" title="現在地に戻る">📍</button><button type="button" class="sp-test" title="テスト：地図をタップした場所へ移動">🧪</button></div>' +
       '<div class="sp-panel" id="edo-sampo-panel"></div>' +
-      '<div class="sp-toast" id="edo-sampo-toast"></div>';
+      '<div class="sp-toast" id="edo-sampo-toast"></div>' +
+      '<div class="sp-start" id="edo-sampo-start"><span>スタート</span><small></small></div>';
     document.body.appendChild(el);
     el.querySelector('.sp-x').onclick = close;
+    el.querySelector('.sp-bk').onclick = openBook;
     el.querySelector('.sp-follow').onclick = () => { FOLLOW = true; el.querySelector('.sp-follow').classList.add('on'); center(true); };
     el.querySelector('.sp-test').onclick = ev => { TEST_TAP = !TEST_TAP; ev.currentTarget.classList.toggle('on', TEST_TAP); toast(TEST_TAP ? '🧪 テスト：地図をタップした場所に、自分が移動します' : '🧪 テストを終わりました（実際の現在地を使います）'); };
     return el;
@@ -2805,25 +2809,42 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     try{
       MAP = new maplibregl.Map({ container:'edo-sampo-map', center:[c.lng, c.lat], zoom:ZOOM, pitch:PITCH, bearing:0, maxPitch:85,
         attributionControl:false, fadeDuration:0, renderWorldCopies:false, style:{ version:8, sources, layers } });
-      MAP.on('dragstart', () => { FOLLOW = false; g('edo-sampo')?.querySelector('.sp-follow')?.classList.remove('on'); });
+      MAP.on('dragstart', () => { FOLLOW = false; g('edo-sampo')?.querySelector('.sp-follow')?.classList.remove('on'); syncMeMode(); });
       MAP.on('click', ev => { if(TEST_TAP) onPos({ lat:ev.lngLat.lat, lng:ev.lngLat.lng, acc:5, test:true }); });
       MAP.on('load', () => { drawCourse(); });
     }catch(e){ console.warn('[sampo] map', e); MAP = null; }
   }
+  // 【ver1.7.0】追いかけ中は、自分のアイコンを画面の中心に固定し（1ミリも動かさない）、地図のほうを動かします
+  function fixedMe(){
+    const root = g('edo-sampo'); if(!root) return null;
+    let f = root.querySelector('.sp-me-fixed');
+    if(!f){ f = document.createElement('div'); f.className = 'sp-me sp-me-fixed'; f.innerHTML = '<div class="sp-me-av">' + avatarHtml() + '</div><div class="sp-me-dot"></div>'; root.querySelector('.sp-map').insertAdjacentElement('afterend', f); }
+    return f;
+  }
+  function syncMeMode(){
+    const f = fixedMe(); const on = FOLLOW && !!POS;
+    if(f) f.style.display = on ? '' : 'none';
+    if(ME) ME.getElement().style.visibility = on ? 'hidden' : 'visible';
+  }
   function placeMe(){
+    syncMeMode();
     if(!MAP || !POS || !window.maplibregl) return;
     if(!ME){
       const d = document.createElement('div'); d.className = 'sp-me'; d.innerHTML = '<div class="sp-me-av">' + avatarHtml() + '</div><div class="sp-me-dot"></div>';
       ME = new maplibregl.Marker({ element:d, anchor:'bottom' }).setLngLat([POS.lng, POS.lat]).addTo(MAP);
     }else ME.setLngLat([POS.lng, POS.lat]);
   }
-  function center(anim){ if(MAP && POS){ try{ MAP.easeTo({ center:[POS.lng, POS.lat], pitch:PITCH, duration:anim ? 600 : 0 }); }catch(e){} } }
+  function center(anim){
+    syncMeMode();
+    if(MAP && POS){ try{ MAP.easeTo({ center:[POS.lng, POS.lat], pitch:PITCH, duration:anim ? 900 : 0, easing:t => t, essential:true }); }catch(e){} }
+  }
 
   // ---------- 現在地 ----------
   function onPos(p){
     if(!p || !isFinite(p.lat) || !isFinite(p.lng)) return;
-    const prev = POS; POS = { lat:p.lat, lng:p.lng, acc:p.acc || 0 };
-    if(prev && !p.test && (p.acc || 0) <= 50){   // テストの移動は歩いた距離に入れません
+    const prev = POS; POS = { lat:p.lat, lng:p.lng, acc:p.acc || 0, cached:!!p.cached };
+    if(!p.cached && !p.test) rememberPos(POS);
+    if(prev && !prev.cached && !p.test && (p.acc || 0) <= 50){   // テストの移動は歩いた距離に入れません
       const d = dist(prev, POS);
       if(d >= 3 && d <= 200){
         STATS.totalM += d; STATS.steps = Math.round(STATS.totalM / STEP_M);
@@ -2834,8 +2855,24 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     }
     placeMe(); if(FOLLOW) center(!!prev);
     checkStamp(); paintStat();
-    if(!COURSE && !prev) paintPanel();
+    if(!COURSE && (!prev || prev.cached)) paintPanel();
   }
+  // 【ver1.7.0】起動を速く：トップページなどで取った最後の位置をすぐ使い、精度の高い位置が届いたら差しかえます
+  const LASTPOS_KEY = 'edogawa_last_pos_v1';
+  function rememberPos(p){ try{ localStorage.setItem(LASTPOS_KEY, JSON.stringify({ lat:p.lat, lng:p.lng, acc:p.acc || 0, t:Date.now() })); }catch(e){} }
+  function quickPos(){
+    if(POS) return;
+    try{ const lg = app.lastGeo; if(lg && isFinite(lg.lat) && isFinite(lg.lng)){ onPos({ lat:lg.lat, lng:lg.lng, acc:lg.acc || 50, cached:true }); return; } }catch(e){}
+    try{ const o = JSON.parse(localStorage.getItem(LASTPOS_KEY) || 'null'); if(o && Date.now() - o.t < 30 * 60000){ onPos({ lat:o.lat, lng:o.lng, acc:o.acc, cached:true }); } }catch(e){}
+    // 精度は低くても速い位置（キャッシュ可）を先に取ります
+    try{ navigator.geolocation && navigator.geolocation.getCurrentPosition(pos => { if(!POS || POS.cached) onPos({ lat:pos.coords.latitude, lng:pos.coords.longitude, acc:pos.coords.accuracy, cached:pos.coords.accuracy > 60 }); }, () => {}, { enableHighAccuracy:false, maximumAge:10 * 60000, timeout:4000 }); }catch(e){}
+  }
+  // 位置情報がすでに許可されていれば、ページを開いたときに位置を取っておきます（さんぽを開いたときにすぐ出せるように）
+  try{
+    if(navigator.permissions && navigator.geolocation) navigator.permissions.query({ name:'geolocation' }).then(st => {
+      if(st && st.state === 'granted') navigator.geolocation.getCurrentPosition(pos => rememberPos({ lat:pos.coords.latitude, lng:pos.coords.longitude, acc:pos.coords.accuracy }), () => {}, { enableHighAccuracy:false, maximumAge:10 * 60000, timeout:15000 });
+    }).catch(() => {});
+  }catch(e){}
   function startWatch(){
     if(WATCH != null || !navigator.geolocation) return;
     try{
@@ -2938,10 +2975,10 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const pts = [start].concat(picked, [dest]);
     const full = pts.length > 2 ? await routeFoot(pts) : first;
     const angle = () => { let a = 0; while(a === 0) a = Math.floor(Math.random() * 25) - 12; return a; };
-    COURSE = { mode:mode.k, at:Date.now(), start, km:Math.round(full.m / 100) / 10, road:full.road, walked:0, line:full.line,
+    COURSE = { id:'c' + Date.now(), order:true, dest:dest.name, mode:mode.k, at:Date.now(), start, km:Math.round(full.m / 100) / 10, road:full.road, walked:0, line:full.line,
                cps:picked.map(f => ({ name:f.name, lat:f.lat, lng:f.lng, emoji:f.emoji, got:0, angle:angle() }))
                  .concat([{ name:dest.name, lat:dest.lat, lng:dest.lng, emoji:dest.emoji, got:0, angle:angle(), goal:true }]) };
-    saveCourse();
+    saveCourse(); saveBook();
     drawCourse(true);
     paintCourse();
     if(picked.length < N) toast('ℹ️ ルートの近くに施設が少ないため、チェックポイントは' + picked.length + 'か所です', 4000);
@@ -2969,9 +3006,25 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       try{
         const xs = COURSE.line.map(p => p[0]), ys = COURSE.line.map(p => p[1]);
         MAP.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding:{ top:110, bottom:240, left:40, right:40 }, pitch:PITCH, duration:800, maxZoom:17 });
-        FOLLOW = false; g('edo-sampo')?.querySelector('.sp-follow')?.classList.remove('on');
+        FOLLOW = false; g('edo-sampo')?.querySelector('.sp-follow')?.classList.remove('on'); syncMeMode();
+        // 【ver1.7.0】全体を見せたあと、現在地へズームして「スタート」
+        clearTimeout(START_T);
+        START_T = setTimeout(() => {
+          try{ const p = POS || COURSE.start; MAP.easeTo({ center:[p.lng, p.lat], zoom:ZOOM, pitch:PITCH, duration:1400 }); }catch(e){}
+          setTimeout(() => { FOLLOW = true; g('edo-sampo')?.querySelector('.sp-follow')?.classList.add('on'); syncMeMode(); }, 1400);
+          setTimeout(showStart, 1300);
+        }, 2600);
       }catch(e){}
     }
+  }
+  let START_T = 0;
+  function showStart(){
+    const el = g('edo-sampo-start'); if(!el || !COURSE) return;
+    const nx = nextCp();
+    el.querySelector('small').textContent = nx ? (nx.goal ? '🎯 目的地 ' : '📍 まずは ') + nx.name + (POS ? '（' + fmtM(dist(POS, nx)) + '）' : '') : '';
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(el.__t); el.__t = setTimeout(() => el.classList.remove('show'), 2600);
+    el.onclick = () => el.classList.remove('show');
   }
   function nextCp(){ return COURSE ? COURSE.cps.find(c => !c.got) : null; }
   function paintCourse(){
@@ -2979,14 +3032,14 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const got = COURSE.cps.filter(c => c.got).length, n = COURSE.cps.length, nx = nextCp();
     const mode = MODES.find(m => m.k === COURSE.mode) || MODES[0];
     el.className = 'sp-panel course';
-    el.innerHTML = '<div class="sp-ch"><b>' + mode.ic + ' ' + esc(mode.name) + '</b><span>約' + COURSE.km + 'km' + (COURSE.road ? '' : '（直線）') + '</span></div>' +
+    el.innerHTML = '<div class="sp-ch"><b>' + mode.ic + ' ' + esc(mode.name) + '</b><button type="button" class="sp-stop" aria-label="' + (nx ? 'コースをやめる' : 'コースを終える') + '">⏹️</button><span>約' + COURSE.km + 'km' + (COURSE.road ? '' : '（直線）') + '</span></div>' +
       '<div class="sp-prog"><div class="bar"><i style="width:' + Math.round(got / n * 100) + '%"></i></div><span>スタンプ <b>' + got + '</b> / ' + n + '</span></div>' +
       (nx ? '<div class="sp-next">' + (nx.goal ? '🎯 目的地 ' : '📍 次は ') + '<b>' + esc(nx.name) + '</b>' + (POS ? '<span>あと' + fmtM(dist(POS, nx)) + '</span>' : '') + '</div>'
-          : '<div class="sp-next done">🎉 ゴール！ スタンプをすべて集めました</div>') +
-      '<div class="sp-btns"><button type="button" class="sp-book">📿 スタンプ帳</button><button type="button" class="sp-end">' + (nx ? 'コースをやめる' : '新しいコースへ') + '</button></div>';
-    el.querySelector('.sp-book').onclick = openBook;
-    el.querySelector('.sp-end').onclick = () => { if(nx && !confirm('このコースをやめますか？（もらったスタンプと宝くじはそのままです）')) return; COURSE = null; saveCourse(); drawCourse(); paintPanel(); paintStat(); FOLLOW = true; center(true); };
+          : '<div class="sp-next done">🎉 ゴール！ スタンプをすべて集めました<small>⏹️ で新しいコースへ</small></div>');
+    el.querySelector('.sp-stop').onclick = () => { if(nx && !confirm('このコースをやめますか？（もらったスタンプと宝くじはそのままです）')) return; COURSE = null; saveCourse(); drawCourse(); paintPanel(); paintStat(); paintHead(); FOLLOW = true; center(true); };
+    paintHead();
   }
+  function paintHead(){ const b = g('edo-sampo')?.querySelector('.sp-bk'); if(b) b.style.display = (COURSE || bookCount()) ? '' : 'none'; }
 
   // ---------- スタンプ ----------
   function stampLabel(name){
@@ -3005,51 +3058,88 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const near = NEAR_M + Math.min(30, POS.acc || 0);
     const hit = COURSE.cps.find(c => !c.got && dist(POS, c) <= near);
     if(!hit) { paintCourse(); return; }
-    hit.got = Date.now(); saveCourse();
+    const inOrder = hit === nextCp();
+    if(!inOrder) COURSE.order = false;
+    hit.got = Date.now(); saveCourse(); saveBook();
     STATS.stamps = (STATS.stamps || 0) + 1;
     const all = COURSE.cps.every(c => c.got); if(all) STATS.courses = (STATS.courses || 0) + 1;
     saveStats(); drawCourse(); paintCourse();
     let later = true;
     try{ const r = app.__edoGiftLottery && app.__edoGiftLottery(GIFT, GIFT, (hit.goal ? '目的地' : 'チェックポイント') + 'のスタンプ！', 'さんぽスタンプ'); later = !r || r.later; }catch(e){}
+    // 【ver1.7.0】順番どおりにスタンプを押して、最後に目的地をクリアしたら 連番・バラ各50枚
+    const bonus = all && hit.goal && COURSE.order !== false;
+    if(bonus){ COURSE.bonus = Date.now(); saveCourse(); saveBook(); try{ app.__edoGiftLottery && app.__edoGiftLottery(BONUS, BONUS, '順番どおりにクリア！', 'さんぽスタンプラリー完走'); }catch(e){} }
     // 宝くじのお知らせはスタンプの画面の中に出すので、別のお知らせは閉じます（スタンプが隠れないように）
     try{ const pg = g('edo-post-gift'); if(pg){ clearTimeout(pg.__t); pg.classList.remove('show'); } }catch(e){}
-    showStamp(hit, all, later);
+    showStamp(hit, all, later, bonus);
   }
-  function showStamp(c, all, later){
+  function showStamp(c, all, later, bonus){
     let m = g('edo-sampo-stamp');
     if(!m){ m = document.createElement('div'); m.id = 'edo-sampo-stamp'; m.setAttribute('data-edo-norc', '1'); document.body.appendChild(m); }
     m.innerHTML = '<div class="ss-box"><div class="ss-k">' + (c.goal ? '🎯 目的地に到着！' : '📍 チェックポイント') + '</div><div class="ss-paper">' + stampHtml(c) + '</div>' +
       '<div class="ss-n">' + esc(c.name) + '</div>' +
-      '<div class="ss-gift">🎁 宝くじ 連番・バラ各' + GIFT + '枚プレゼント<small>' + (later ? '次に双六を遊ぶときに、次の購入・抽選の分に入ります' : '次の購入・抽選の分に入ります') + '</small></div>' + (all ? '<div class="ss-all">🎉 スタンプをすべて集めました！</div>' : '') + '<button type="button" class="ss-ok">OK</button></div>';
+      '<div class="ss-gift">🎁 宝くじ 連番・バラ各' + GIFT + '枚プレゼント<small>' + (later ? '次に双六を遊ぶときに、次の購入・抽選の分に入ります' : '次の購入・抽選の分に入ります') + '</small></div>' + (all ? '<div class="ss-all">🎉 スタンプをすべて集めました！</div>' : '') +
+      (bonus ? '<div class="ss-bonus">🏆 順番どおりにクリア！<br>宝くじ 連番・バラ各' + BONUS + '枚 プレゼント</div>' : '') + '<button type="button" class="ss-ok">OK</button></div>';
     m.classList.add('show');
     m.querySelector('.ss-ok').onclick = () => m.classList.remove('show');
   }
-  function openBook(){
+  // 【ver1.7.0】スタンプ帳：コースごとに「目的地　モード　日付」で残します（新しいコースが上）
+  let BOOK = ld(BOOK_KEY, []);
+  function saveBook(){
     if(!COURSE) return;
+    const rec = { id:COURSE.id || ('c' + COURSE.at), dest:COURSE.dest || (COURSE.cps[COURSE.cps.length - 1] || {}).name || '', mode:COURSE.mode, at:COURSE.at, bonus:COURSE.bonus || 0,
+                  cps:COURSE.cps.map(c => ({ name:c.name, got:c.got || 0, angle:c.angle, goal:!!c.goal })) };
+    const i = BOOK.findIndex(r => r.id === rec.id);
+    if(i >= 0) BOOK[i] = rec; else BOOK.unshift(rec);
+    BOOK = BOOK.slice(0, 200);
+    sv(BOOK_KEY, BOOK);
+  }
+  const WDJ = ['日', '月', '火', '水', '木', '金', '土'];
+  function dateLabel(t){ const d = new Date(t); return d.getFullYear() + '.' + (d.getMonth() + 1) + '.' + d.getDate() + '(' + WDJ[d.getDay()] + ')'; }
+  function openBook(){
+    // まだ1個もスタンプがないコースは、いま歩いているコース以外は出しません
+    const list = BOOK.filter(r => (COURSE && r.id === COURSE.id) || r.cps.some(c => c.got));
+    if(!list.length){ toast('📒 まだスタンプがありません'); return; }
     let m = g('edo-sampo-book');
     if(!m){ m = document.createElement('div'); m.id = 'edo-sampo-book'; m.setAttribute('data-edo-norc', '1'); document.body.appendChild(m); m.addEventListener('click', ev => { if(ev.target === m) m.classList.remove('show'); }); }
-    const got = COURSE.cps.filter(c => c.got).length;
-    m.innerHTML = '<div class="gs-box"><div class="gs-head"><div class="gs-title">📿 さんぽスタンプ帳</div><div class="gs-count">' + got + ' / ' + COURSE.cps.length + '個</div><button type="button" class="gs-x" aria-label="閉じる">✕</button></div>' +
-      '<div class="sb-grid">' + COURSE.cps.map((c, i) => '<div class="gs-slot' + (c.goal ? ' goal' : '') + '"><div class="gs-paper">' + (c.got ? stampHtml(c) : '<span class="gs-no">' + (c.goal ? '🎯' : (i + 1)) + '</span>') + '</div><div class="gs-name">' + esc(c.name) + '</div></div>').join('') + '</div>' +
-      '<div class="gs-foot">スタンプ1個ごとに 宝くじ 連番・バラ各10枚／ゲーム内の印です</div></div>';
+    const total = BOOK.reduce((n, r) => n + r.cps.filter(c => c.got).length, 0);
+    m.innerHTML = '<div class="gs-box"><div class="gs-head"><div class="gs-title">📒 さんぽスタンプ帳</div><div class="gs-count">全' + total + '個</div><button type="button" class="gs-x" aria-label="閉じる">✕</button></div>' +
+      '<div class="sb-list">' + list.map(r => {
+        const mode = MODES.find(x => x.k === r.mode) || MODES[0], got = r.cps.filter(c => c.got).length;
+        return '<div class="sb-course' + (COURSE && r.id === COURSE.id ? ' now' : '') + '"><div class="sb-h"><b>' + esc(r.dest) + '</b><span>' + esc(mode.name) + '　' + dateLabel(r.at) + '</span>' +
+          '<i>' + got + ' / ' + r.cps.length + (r.bonus ? '　🏆完走' : COURSE && r.id === COURSE.id ? '　歩いている途中' : '') + '</i></div>' +
+          '<div class="sb-grid">' + r.cps.map((c, i) => '<div class="gs-slot' + (c.goal ? ' goal' : '') + '"><div class="gs-paper">' + (c.got ? stampHtml(c) : '<span class="gs-no">' + (c.goal ? '🎯' : (i + 1)) + '</span>') + '</div><div class="gs-name">' + esc(c.name) + '</div></div>').join('') + '</div></div>';
+      }).join('') + '</div>' +
+      '<div class="gs-foot">スタンプ1個ごとに 宝くじ 連番・バラ各' + GIFT + '枚／順番どおりに完走で各' + BONUS + '枚／ゲーム内の印です</div></div>';
     m.classList.add('show');
     m.querySelector('.gs-x').onclick = () => m.classList.remove('show');
   }
+  function bookCount(){ return BOOK.filter(r => r.cps.some(c => c.got)).length; }
 
   // ---------- 開く・閉じる ----------
+  let FS_BEFORE = false;
+  function goFull(){
+    FS_BEFORE = !!document.fullscreenElement;
+    try{ const d = document.documentElement; if(!document.fullscreenElement){ if(d.requestFullscreen) d.requestFullscreen({ navigationUI:'hide' }).catch(() => {}); else if(d.webkitRequestFullscreen) d.webkitRequestFullscreen(); } }catch(e){}
+  }
   function open(){
+    goFull();
     const el = ensureUI(); el.classList.add('show'); document.body.classList.add('edo-sampo-on');
+    quickPos();
     buildMap();
     setTimeout(() => { try{ MAP && MAP.resize(); }catch(e){} }, 60);
     paintStat(); paintPanel();
     if(POS){ placeMe(); center(false); }
     startWatch();
     if(COURSE) drawCourse(false);
+    paintHead();
   }
   function close(){
     const el = g('edo-sampo'); if(el) el.classList.remove('show');
     document.body.classList.remove('edo-sampo-on'); stopWatch();
     ['edo-sampo-stamp', 'edo-sampo-book'].forEach(id => g(id)?.classList.remove('show'));
+    // 開く前が全画面でなければ、全画面を終わります
+    try{ if(!FS_BEFORE && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); }catch(e){}
   }
   app.openSampoRally = open;
 
@@ -3073,7 +3163,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 #edo-sampo.show{display:block}
 #edo-sampo .sp-map{position:absolute;inset:0}
 #edo-sampo .sp-top{position:absolute;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 10px);display:flex;align-items:center;gap:8px;z-index:3}
-#edo-sampo .sp-ttl{flex:1;min-width:0;background:rgba(255,255,255,.94);border-radius:14px;padding:9px 12px;font-size:15px;font-weight:900;box-shadow:0 4px 14px rgba(0,0,0,.18);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#edo-sampo .sp-ttl{flex:1;min-width:0;background:rgba(255,255,255,.94);border-radius:14px;padding:10px 10px;font-size:13.5px;font-weight:900;box-shadow:0 4px 14px rgba(0,0,0,.18);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #edo-sampo .sp-ttl small{font-size:10px;font-weight:900;color:#fff;background:#f59e0b;border-radius:6px;padding:1px 5px;margin-left:6px;vertical-align:2px}
 #edo-sampo .sp-x{flex:0 0 42px;height:42px;border-radius:14px;border:0;background:rgba(255,255,255,.94);font-size:20px;font-weight:900;box-shadow:0 4px 14px rgba(0,0,0,.18);color:#0f172a}
 #edo-sampo .sp-stat{position:absolute;left:10px;top:calc(env(safe-area-inset-top,0px) + 62px);z-index:3;background:rgba(15,23,42,.82);color:#fff;border-radius:12px;padding:6px 10px;font-size:12px;font-weight:800}
@@ -3109,10 +3199,14 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 #edo-sampo .sp-next{margin-top:8px;font-size:14px;font-weight:800;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
 #edo-sampo .sp-next span{margin-left:auto;color:#e11d48;font-weight:900}
 #edo-sampo .sp-next.done{color:#e11d48;font-weight:900}
-#edo-sampo .sp-btns{display:flex;gap:8px;margin-top:10px}
-#edo-sampo .sp-btns button{flex:1;padding:11px;border-radius:14px;border:0;font-size:14px;font-weight:900}
-#edo-sampo .sp-book{background:linear-gradient(180deg,#f59e0b,#d97706);color:#1f1300}
-#edo-sampo .sp-end{background:#e2e8f0;color:#0f172a}
+#edo-sampo .sp-bk{flex:0 0 42px;height:42px;border-radius:14px;border:0;background:rgba(255,255,255,.94);font-size:22px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+#edo-sampo .sp-stop{flex:0 0 auto;border:0;background:#f1f5f9;border-radius:10px;width:36px;height:32px;font-size:18px;line-height:1;padding:0;box-shadow:inset 0 0 0 1px #cbd5e1}
+#edo-sampo .sp-next.done small{display:block;font-size:11px;color:#64748b;font-weight:800;margin-top:2px}
+#edo-sampo .sp-start{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%) scale(.6);z-index:6;display:flex;flex-direction:column;align-items:center;gap:6px;opacity:0;pointer-events:none;transition:opacity .25s,transform .35s cubic-bezier(.2,1.6,.4,1)}
+#edo-sampo .sp-start span{font-size:44px;font-weight:900;color:#fff;background:linear-gradient(180deg,#f43f5e,#e11d48);border-radius:24px;padding:10px 30px;box-shadow:0 10px 30px rgba(225,29,72,.45),0 0 0 4px #fff;letter-spacing:.08em;white-space:nowrap}
+#edo-sampo .sp-start small{font-size:13px;font-weight:900;color:#0f172a;background:rgba(255,255,255,.95);border-radius:10px;padding:4px 10px;max-width:80vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#edo-sampo .sp-start small:empty{display:none}
+#edo-sampo .sp-start.show{opacity:1;transform:translate(-50%,-50%) scale(1);pointer-events:auto}
 #edo-sampo .sp-toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 112px);transform:translateX(-50%);z-index:5;background:rgba(15,23,42,.9);color:#fff;border-radius:12px;padding:8px 12px;font-size:13px;font-weight:800;max-width:86vw;opacity:0;pointer-events:none;transition:opacity .25s}
 #edo-sampo .sp-toast.show{opacity:1}
 .sp-me{display:flex;flex-direction:column;align-items:center;pointer-events:none}
@@ -3135,6 +3229,8 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 #edo-sampo-stamp .ss-gift{margin-top:8px;font-size:13px;font-weight:900;color:#b45309;background:#fef3c7;border-radius:10px;padding:6px 8px}
 #edo-sampo-stamp .ss-gift small{display:block;font-size:10.5px;font-weight:800;color:#92400e;opacity:.85;margin-top:2px}
 body.edo-sampo-on .edo-hand{display:none !important}
+#edo-sampo-stamp .ss-bonus{margin-top:8px;font-size:14px;font-weight:900;color:#fff;background:linear-gradient(180deg,#f59e0b,#d97706);border-radius:12px;padding:8px;line-height:1.4}
+.sp-me-fixed{position:absolute;left:50%;top:50%;transform:translate(-50%,calc(-100% + 7px));z-index:2;pointer-events:none}
 #edo-sampo-stamp .ss-all{margin-top:6px;font-size:14px;font-weight:900;color:#e11d48}
 #edo-sampo-stamp .ss-ok{margin-top:12px;width:100%;padding:12px;border:0;border-radius:14px;font-size:15px;font-weight:900;background:linear-gradient(180deg,#f59e0b,#d97706);color:#1f1300}
 @keyframes ssIn{0%{transform:scale(2.2) rotate(-14deg);opacity:0}100%{transform:scale(1) rotate(0);opacity:1}}
@@ -3143,7 +3239,14 @@ body.edo-sampo-on .edo-hand{display:none !important}
 #edo-sampo-book .gs-title{font-size:18px;font-weight:900;color:#fbbf24}
 #edo-sampo-book .gs-count{margin-left:auto;font-size:12px;font-weight:800;color:#cbd5e1}
 #edo-sampo-book .gs-x{flex:0 0 36px;height:36px;border-radius:10px;border:0;background:#1e293b;color:#f8fafc;font-size:18px;font-weight:900}
-#edo-sampo-book .sb-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 8px;margin-top:10px;overflow-y:auto;min-height:0}
+#edo-sampo-book .sb-list{overflow-y:auto;min-height:0;margin-top:8px;-webkit-overflow-scrolling:touch}
+#edo-sampo-book .sb-course{padding:8px 0 12px;border-bottom:1px solid rgba(255,255,255,.12)}
+#edo-sampo-book .sb-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:0 2px 6px}
+#edo-sampo-book .sb-h b{font-size:15px;color:#fde68a}
+#edo-sampo-book .sb-h span{font-size:12px;font-weight:800;color:#e2e8f0}
+#edo-sampo-book .sb-h i{margin-left:auto;font-style:normal;font-size:11.5px;font-weight:900;color:#fbbf24}
+#edo-sampo-book .sb-course.now .sb-h b::before{content:"▶ ";color:#f43f5e}
+#edo-sampo-book .sb-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 8px}
 #edo-sampo-book .gs-slot{display:flex;align-items:center;gap:8px;min-width:0;padding:5px 8px 5px 5px;background:#fffdf6;border:1px dashed rgba(120,80,30,.35);border-radius:12px}
 #edo-sampo-book .gs-slot.goal{border:2px solid #f59e0b}
 #edo-sampo-book .gs-paper{flex:0 0 58px;width:58px;height:58px;display:flex;align-items:center;justify-content:center}
