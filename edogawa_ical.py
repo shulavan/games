@@ -51,7 +51,7 @@ UTC = timezone.utc
 # テスト・再現実行用に EDOGAWA_TODAY=YYYY-MM-DD で「今日」を固定できる（未設定なら実日付）。
 TODAY = (date.fromisoformat(os.environ["EDOGAWA_TODAY"]) if os.environ.get("EDOGAWA_TODAY")
          else datetime.now(JST).date())
-APP_VERSION = "3.2.25"
+APP_VERSION = "3.2.26"
 
 OUTPUT_ICS = ROOT / "edogawa_events.ics"
 OUTPUT_JSON = ROOT / "edogawa_events.json"
@@ -283,6 +283,38 @@ def is_annual_overview_page(title: str, url: str = "") -> bool:
         return True
     path = urlparse(url).path.casefold() if url else ""
     return path.endswith("/kankomidokoro/event/index.html") or path.endswith("/kankomidokoro/event/")
+
+
+_MEMBERS_EXPLICIT = re.compile(
+    r"会員(?:限定|のみ|専用|対象|向け)|組合員(?:限定|のみ)|関係者(?:限定|のみ|向け)|招待者(?:限定|のみ)|非公開|"
+    r"一般(?:の)?(?:方|来場者)?(?:の)?(?:参加|入場|来場)(?:は)?(?:できません|不可)")
+_MEMBERS_MEETING = re.compile(
+    r"(?:定時|臨時)?総会|理事会|役員会|評議員会|運営委員会|同窓会|退職(?:教職員|者|校長|公務員)?の会|OB会|OG会|親睦会")
+_ORGANIZATION_NAME = re.compile(
+    r"(?:の会|協会|連盟|連合会?|組合|学会|同窓会|財団|法人|クラブ|医師会|歯科医師会|薬剤師会|商工会|商工会議所|町会|自治会|婦人会|PTA|支部|本部)$")
+_PUBLIC_EVENT_WORDS = re.compile(
+    r"展|祭|まつり|フェス|フェア|マルシェ|コンサート|演奏会|公演|ライブ|上映|講座|講習|セミナー|教室|体験|ワークショップ|"
+    r"発表会|説明会|相談会|大会|試合|見学会|無料|どなたでも|一般")
+_BOOKING_CALENDAR_SOURCES = ("タワーホール船堀", "総合文化センター")
+
+
+def is_members_only_event(title: str, text: str = "", source: str = "") -> bool:
+    """会員・関係者向けの行事（総会・理事会・団体の会合など）は、区民向けカレンダーに載せない。
+
+    * 題名に総会・理事会・同窓会・「〇〇退職教職員の会」等があれば除外。
+    * 題名か説明冒頭に「会員限定」「関係者のみ」「非公開」等があれば除外。
+    * 施設の貸出予定表（タワーホール船堀・総合文化センター）では、団体名だけの題名（公開行事らしい語を含まない）も除外。
+    """
+    t = norm(title)
+    if _MEMBERS_MEETING.search(t) or _MEMBERS_EXPLICIT.search(t):
+        return True
+    if _MEMBERS_EXPLICIT.search(norm(text)[:160]):
+        return True
+    if any(x in source for x in _BOOKING_CALENDAR_SOURCES):
+        bare = re.sub(r"\s*[\[［【(（].*?[\]］】)）]\s*", "", t)
+        if _ORGANIZATION_NAME.search(bare) and not _PUBLIC_EVENT_WORDS.search(bare):
+            return True
+    return False
 
 
 def is_non_event_page(title: str, text: str = "", url: str = "") -> bool:
@@ -1506,6 +1538,8 @@ def make_event(title: str, span: tuple[date, date], venue: str, address: str, ur
                allow_multi_venue: bool = True) -> Event | None:
     if is_application_closed(title) or is_annual_overview_page(title, url) or is_non_event_page(title, description, url):
         return None
+    if is_members_only_event(title, description, source):
+        return None  # 会員・関係者向けの行事は区民向けカレンダーに載せない
     venue = clean_location_text(venue)
     address = clean_location_text(address)
     description = clean_description_text(description)
@@ -1520,8 +1554,10 @@ def make_event(title: str, span: tuple[date, date], venue: str, address: str, ur
         # Retain the event, but intentionally omit LOCATION address and GEO coordinates.
         if matched_venues and any("江戸川区" not in norm(x.get("address", "")) for x in matched_venues):
             return None
-        if len(matched_venues) >= 2:
-            venue_display = venue or "江戸川区内複数会場"
+        if len(matched_venues) >= 2 and len([x for x in re.split(r"[、,，;/／]", venue) if norm(x)]) >= 2:
+            venue_display = venue          # 会場欄に複数の場所が並んでいる場合はそのまま表示
+        elif len(matched_venues) >= 2:
+            venue_display = "江戸川区内複数会場（詳細は説明参照）"   # 会場欄は1か所だけでも、区内各所で行う催し（障害者週間など）
         else:
             venue_display = "江戸川区内複数会場（詳細は説明参照）"
         if not any(x in " ".join((venue, address, description)) for x in ("江戸川区", "区内", "江戸川")):
@@ -1572,7 +1608,7 @@ def make_event(title: str, span: tuple[date, date], venue: str, address: str, ur
 
 
 def diagnose_rejection(title: str, span: tuple[date, date], venue: str, address: str, url: str,
-                       description: str = "", default_venue: str | None = None) -> str:
+                       description: str = "", default_venue: str | None = None, source: str = "") -> str:
     """make_event が None を返した理由を make_event と同じ判定順で分類する（集計専用・副作用なし）。"""
     if is_application_closed(title):
         return "application_closed"
@@ -1580,6 +1616,8 @@ def diagnose_rejection(title: str, span: tuple[date, date], venue: str, address:
         return "annual_overview_page"
     if is_non_event_page(title, description, url):
         return "non_event_page"
+    if is_members_only_event(title, description, source):
+        return "members_only"
     v, a, d = clean_location_text(venue), clean_location_text(address), clean_description_text(description)
     if outside_facility_mention(d) or outside_facility_mention(v) or outside_facility_mention(a):
         return "outside_facility_mention"
@@ -1624,7 +1662,7 @@ def _source_rank(ev: Event) -> int:
 
 _CHROME_IMAGE_RE = re.compile(
     r"(?:/shared/(?:site_rn/)?images/|/site_rn/|/icon/|[/_-](?:logo|icon|btn|button|banner|dummy|noimage|"
-    r"no_image|default|spacer|pixel|1x1|brand|twitter|facebook|instagram|youtube|tweet|share|social|x_?icon|sdgs\d*|sns_\w+|qr\w*)(?:[._/-]|\d|$))", re.I)
+    r"no_image|default|spacer|pixel|1x1|loading|spinner|placeholder|brand|twitter|facebook|instagram|youtube|tweet|share|social|x_?icon|sdgs\d*|sns_\w+|qr\w*)(?:[._/-]|\d|$))", re.I)
 
 
 def is_site_chrome_image(url: str | None) -> bool:
@@ -2783,7 +2821,7 @@ def _append_direct_event(events: list[Event], status: dict[str, Any], *, title: 
                          spans: list[tuple[date, date]], venue: str, url: str,
                          source: str, start_time: str | None = None,
                          end_time: str | None = None, description: str = "",
-                         image_url: str | None = None, priority: int = 3) -> None:
+                         image_url: str | None = None, priority: int = 3, address_hint: str = "") -> None:
     title = clean_title(title)
     if not title or is_non_event_page(title, description, url):
         _record_rejection(status, "non_event_or_empty_title", title)
@@ -2791,9 +2829,9 @@ def _append_direct_event(events: list[Event], status: dict[str, Any], *, title: 
     if not spans:
         _record_rejection(status, "no_event_date", title)
         return
-    reg = lookup_venue(venue)
+    reg = lookup_venue_for(venue, address_hint) if address_hint else lookup_venue(venue)
     actual_venue = reg.get("name", venue) if reg else venue
-    address = reg.get("address", "") if reg else ""
+    address = address_hint or (reg.get("address", "") if reg else "")
     ok, _, reason = verify_edogawa_location(address, actual_venue)
     if not ok:
         _record_rejection(status, reason, title)
@@ -2815,7 +2853,7 @@ def _append_direct_event(events: list[Event], status: dict[str, Any], *, title: 
             status["accepted"] += 1
         else:
             _record_rejection(status, diagnose_rejection(title, span, actual_venue, address, url,
-                                                         description[:2000], actual_venue), title)
+                                                         description[:2000], actual_venue, source), title)
 
 
 def _pdf_card_texts(page) -> tuple[list[str], int, int]:
@@ -3103,6 +3141,34 @@ def parse_cultural_center_calendar(months: int = 12) -> tuple[list[Event], dict[
     return events, status
 
 
+def parse_ecocenter_detail(html: str) -> dict[str, str]:
+    """エコセンターのイベント詳細ページから、日付欄・会場欄を読む。（会場はエコセンター固定ではない）
+
+    例: 日付「2026年12月06日（日）9時50分から12時」、会場「清澄庭園（江東区清澄3-3-9）」（区外 → 除外）
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    for el in soup.find_all(["nav", "footer", "header", "aside", "script", "style", "form"]):
+        el.decompose()
+    lines = [norm(x) for x in soup.get_text("\n").split("\n") if norm(x)]
+    labels = ("日付", "募集人数", "会場", "地図", "費用", "持ち物", "お申し込み方法", "対象", "定員", "集合")
+    fields: dict[str, str] = {}
+    for i, line in enumerate(lines):
+        if line in ("日付", "会場") and line not in fields:
+            chunk: list[str] = []
+            for nxt in lines[i + 1:i + 6]:
+                if nxt in labels or nxt.startswith("集合"):
+                    break
+                chunk.append(nxt)
+            fields[line] = " ".join(chunk)
+    out = {"date_text": fields.get("日付", "")}
+    venue_text = fields.get("会場", "")
+    if venue_text:
+        m = re.match(r"^(.*?)[（(]([^）)]*)[）)]", venue_text)
+        out["venue"] = norm(m.group(1)) if m else norm(venue_text)
+        out["address"] = norm(m.group(2)) if m else ""
+    return out
+
+
 def parse_ecocenter_listing() -> tuple[list[Event], dict[str, Any]]:
     """エコセンターのイベント一覧。日付付き一覧タイトルを開催日根拠にする。"""
     name = "えどがわエコセンター"
@@ -3140,8 +3206,21 @@ def parse_ecocenter_listing() -> tuple[list[Event], dict[str, Any]]:
             image = urljoin(url, img["src"])
         if not image or is_site_chrome_image(image):
             image = None  # 一覧にサムネイルが無い（詳細ページ側に画像がある）→ 後段の画像補完で詳細ページから取得
+        # 会場は詳細ページの「会場」欄を使う（清澄庭園など区外開催のイベントが多い）。
+        detail_html, _detail_meta = fetch_text(detail_url, timeout=15)
+        info = parse_ecocenter_detail(detail_html) if detail_html else {}
+        if not info.get("venue"):
+            _record_rejection(status, "venue_unknown_detail_unavailable", title)
+            continue
+        if info.get("date_text"):
+            detail_start, detail_end = parse_time_range(info["date_text"])
+            start, end = detail_start or start, detail_end or end
+        venue_text = info["venue"]
+        address_hint = info.get("address", "")
+        if address_hint and "江戸川区" not in address_hint and not address_hint.startswith("東京都江戸川"):
+            address_hint = ("東京都" + address_hint) if not address_hint.startswith("東京都") else address_hint
         _append_direct_event(events, status, title=title, spans=spans,
-                             venue="えどがわエコセンター", url=detail_url,
+                             venue=venue_text, url=detail_url, address_hint=address_hint,
                              source=name, start_time=start, end_time=end,
                              description=context, image_url=image)
     status["status"] = "ok" if events else "zero_valid_events"
@@ -3446,7 +3525,7 @@ OFFICIAL_CALENDAR_SOURCE = "江戸川区公式イベントカレンダー"
 # 0件でも「異常」とは限らない除外理由（過去開催・公式HTMLとの重複・日付なし等）。
 BENIGN_REJECTIONS = frozenset({
     "past_event", "official_html_has_same_detail_url", "replaced_by_explicit_asahi_sessions",
-    "date_too_far", "application_closed", "non_event_page", "non_event_or_empty_title", "annual_overview_page",
+    "date_too_far", "application_closed", "non_event_page", "non_event_or_empty_title", "annual_overview_page", "members_only",
     "no_upcoming_sessions"})
 
 
