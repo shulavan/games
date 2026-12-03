@@ -3626,6 +3626,27 @@ body.edo-sampo-on .edo-hand{display:none !important}
     if(foot && aa){ if(hasPet(cp)) badge(foot, aa, 'a'); else unbadge(foot, 'a'); }
   }
 
+  // ---------- トップページのステータスのアイコンの右上にも🐶 ----------
+  function myPet(){
+    try{
+      const me = ps => (ps || []).find(p => p && !p.isCpu && !p.isCPU) || null;
+      if(hasPet(me(app.players))) return true;
+      const st = JSON.parse(localStorage.getItem('edogawa_sugoroku_state') || 'null');
+      if(st && hasPet(me(st.players))) return true;
+      return ((JSON.parse(localStorage.getItem('edogawa_sampo_items_v1') || 'null') || {}).pet | 0) > 0;   // 散歩でもらって、まだ双六に入っていない分
+    }catch(e){ return false; }
+  }
+  let TOP_T = 0, TOP_HAS = false;
+  function paintTopPet(){
+    const btns = document.querySelectorAll('.edo-account-avatar-button'); if(!btns.length) return;
+    const now = Date.now(); if(now - TOP_T > 1500){ TOP_T = now; TOP_HAS = myPet(); }
+    btns.forEach(bt => {
+      let d = bt.querySelector(':scope > .edo-top-pet');
+      if(TOP_HAS && !d){ d = document.createElement('span'); d.className = 'edo-top-pet'; d.textContent = '🐶'; d.setAttribute('aria-hidden', 'true'); bt.appendChild(d); }
+      else if(!TOP_HAS && d) d.remove();
+    });
+  }
+
   // ---------- 地図で、プレーヤーの後ろをついていく🐶 ----------
   const PETS = new Map();   // player.id -> { mk, hist:[{t,ll}] }
   const LAG_MS = 650;
@@ -3682,13 +3703,15 @@ body.edo-sampo-on .edo-hand{display:none !important}
       fx.remove(); pet.style.visibility = ''; o.running = false;
     }catch(e){ console.warn('[pet fx]', e); }
   };
-  setInterval(() => { try{ paintBadges(); follow(); }catch(e){} }, 120);
+  setInterval(() => { try{ paintBadges(); follow(); paintTopPet(); }catch(e){} }, 120);
 })();
 </script>
 <style id="edogawa-v218-css">
 /* 以前のペットの印（アイコンに重なっていたもの）は出さず、右上の小さい印にします */
 #players-card-container .edo-pet-wrap,#active-player-avatar .edo-pet-badge{display:none !important}
 .edo-pet-mini{position:absolute;z-index:5;width:18px;height:18px;background:none;border:0;display:flex;align-items:center;justify-content:center;font-size:14px;line-height:1;pointer-events:none;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.45))}   /* ◯枠なし・🐶のみ */
+.edo-account-avatar-button{position:relative;overflow:visible !important}
+.edo-top-pet{position:absolute;z-index:3;right:-16px;top:-14px;font-size:30px;line-height:1;pointer-events:none;filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}   /* トップページ：アイコンの右上に🐶のみ */
 .edo-map-pet{position:relative;font-size:26px;line-height:1;filter:drop-shadow(0 3px 3px rgba(0,0,0,.35));animation:spPetBob .9s ease-in-out infinite;pointer-events:none}
 .edo-map-pet .pt{display:inline-block}
 .edo-map-pet.flip .pt{transform:scaleX(-1)}
