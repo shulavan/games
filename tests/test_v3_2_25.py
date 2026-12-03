@@ -15,6 +15,7 @@ import edogawa_ical as app
 import edogawa_ai_sources as ai
 
 D = date(2026, 12, 5)
+OK_META = {"url": "x", "http_status": 200, "bytes": 100, "error": None}
 URL = "https://www.city.edogawa.tokyo.jp/event/x.html"
 
 
@@ -156,6 +157,84 @@ class AuditToolUnit(unittest.TestCase):
         self.assertTrue(any("UID重複" in e for e in errors))
         self.assertTrue(any("終了済み" in e for e in errors))
         self.assertTrue(any("座標が区外" in e for e in errors))
+
+
+LISTING = """<html><body><main><ul>
+<li><a href='/event/detail/1396/'>2026年12月6日 樹と友達になろう</a></li>
+<li><a href='/event/detail/1391/'>2026年12月6日 法大生と探検！自然の宝探し</a></li></ul></main></body></html>"""
+DETAIL_KIYOSUMI = """<html><body><h2>樹と友達になろう</h2><img src="/files/open/event/x_image.jpg" alt="関連画像">
+<h3>日付</h3><p>2026年12月06日（日）<br>9時50分から12時（小雨実施）</p><h3>募集人数</h3><p>20名</p>
+<h3>会場</h3><p>清澄庭園（江東区清澄3-3-9）<br>集合：清澄白河駅　A3出口</p><h3>地図</h3></body></html>"""
+DETAIL_TOWERHALL = """<html><body><h2>法大生と探検！自然の宝探し</h2><h3>日付</h3><p>2026年12月06日（日）<br>13時00分から17時00分</p>
+<h3>会場</h3><p>タワーホール船堀3階 産業振興センター（江戸川区船堀4-1-1）</p></body></html>"""
+
+
+class EcocenterDetailUnit(unittest.TestCase):
+    def test_detail_fields_are_read(self):
+        info = app.parse_ecocenter_detail(DETAIL_KIYOSUMI)
+        self.assertEqual((info["venue"], info["address"]), ("清澄庭園", "江東区清澄3-3-9"))
+        self.assertIn("9時50分から12時", info["date_text"])
+
+    def test_event_held_outside_the_ward_is_rejected_and_in_ward_event_gets_venue_and_time(self):
+        pages = {"/event/detail/1396/": DETAIL_KIYOSUMI, "/event/detail/1391/": DETAIL_TOWERHALL}
+
+        def route(url, **kw):
+            if url.rstrip("/").endswith("/event/all"):
+                return LISTING, OK_META
+            return next(v for k, v in pages.items() if url.endswith(k)), OK_META
+        with patch.object(app, "fetch_text", side_effect=route):
+            events, st = app.parse_ecocenter_listing()
+        self.assertEqual([e.title for e in events], [app.clean_title("法大生と探検！自然の宝探し")])   # 清澄庭園(江東区)の「樹と友達になろう」は除外
+        self.assertEqual((events[0].start_time, events[0].end_time), ("13:00", "17:00"))
+        self.assertIn("タワーホール船堀", events[0].venue)
+        self.assertEqual(sum(v for k, v in st["rejected"].items() if k.startswith("outside")), 1)
+
+    def test_unavailable_detail_page_does_not_fall_back_to_a_ward_venue(self):
+        with patch.object(app, "fetch_text", side_effect=lambda url, **kw: (LISTING, OK_META) if url.rstrip("/").endswith("/event/all") else (None, {"error": "x"})):
+            events, st = app.parse_ecocenter_listing()
+        self.assertEqual(events, [])
+        self.assertEqual(st["rejected"].get("venue_unknown_detail_unavailable"), 2)
+
+
+class MembersOnlyUnit(unittest.TestCase):
+    def test_member_meetings_are_excluded(self):
+        for title in ("江戸川区退職教職員の会", "令和8年度 定時総会", "〇〇協会 理事会", "第5回 同窓会", "OB会 新年会"):
+            self.assertTrue(app.is_members_only_event(title), title)
+
+    def test_explicit_member_only_wording_in_title_or_lead_is_excluded(self):
+        self.assertTrue(app.is_members_only_event("新春の集い（会員限定）"))
+        self.assertTrue(app.is_members_only_event("講演会", "対象：会員のみ。一般の方のご参加はできません。"))
+
+    def test_booking_calendar_organization_names_are_excluded_but_public_events_are_kept(self):
+        self.assertTrue(app.is_members_only_event("江戸川区退職教職員の会", "", "タワーホール船堀"))
+        self.assertTrue(app.is_members_only_event("江戸川区医師会", "", "総合文化センター・月間カレンダー"))
+        self.assertFalse(app.is_members_only_event("江戸川区医師会 市民公開講座", "", "タワーホール船堀"))
+        self.assertFalse(app.is_members_only_event("江戸川区音楽協会 コンサート", "", "タワーホール船堀"))
+        self.assertFalse(app.is_members_only_event("退職後の暮らしセミナー", "", "区公式"))
+
+    def test_public_events_that_merely_mention_members_are_kept(self):
+        for title in ("ファミリーサポート会員を募集します", "手話講習会 受講生募集", "おはなし会", "えどがわ朝日創業塾"):
+            self.assertFalse(app.is_members_only_event(title, "会員登録は不要です。どなたでも参加できます。", "区公式"), title)
+
+    def test_make_event_drops_member_only_events_and_diagnose_reports_the_reason(self):
+        d = date(2026, 12, 17)
+        args = ("江戸川区退職教職員の会", (d, d), "展示ホール1", "江戸川区船堀4丁目1番1号", "https://www.towerhall.jp/event/x/", "タワーホール船堀")
+        self.assertIsNone(app.make_event(*args))
+        self.assertEqual(app.diagnose_rejection(args[0], args[1], args[2], args[3], args[4], "", None, args[5]), "members_only")
+
+
+class ImageAndLocationDisplayUnit(unittest.TestCase):
+    def test_loading_spinner_images_are_site_chrome(self):
+        self.assertTrue(app.is_site_chrome_image("https://www.towerhall.jp/plugins/the-events-calendar/images/tribe-loading.gif"))
+        self.assertTrue(app.is_site_chrome_image("https://e.jp/img/spinner.gif"))
+        self.assertFalse(app.is_site_chrome_image("https://www.city.edogawa.tokyo.jp/images/75399/edokoilogo_3.png"))
+
+    def test_ward_wide_event_with_one_listed_place_shows_generic_location_not_that_single_place(self):
+        d = date(2026, 12, 3)
+        e = app.make_event("障害者週間", (d, d), "ダイヤと花の大観覧車", "", "https://www.city.edogawa.tokyo.jp/event/r8shogaishashukan.html", "区公式",
+                           description="タワーホール船堀と葛西臨海公園の観覧車をライトアップ。区内の図書館では展示コーナーを設置します。")
+        self.assertTrue(e.multi_venue)
+        self.assertIn("複数会場", e.venue)
 
 
 if __name__ == "__main__":

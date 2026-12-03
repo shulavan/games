@@ -992,8 +992,11 @@ class Version328DirectSourceTests(unittest.TestCase):
         html = """<html><body><main><h1>イベント・講習</h1>
         <ul><li><a href='/event/123/'>2026年12月6日 樹と友達になろう</a></li>
         <li><a href='/about/'>エコセンターとは</a></li></ul></main></body></html>"""
+        detail = """<html><body><h2>樹と友達になろう</h2><h3>日付</h3><p>2026年12月6日（日）<br>9時50分から12時</p>
+        <h3>会場</h3><p>タワーホール船堀3階 えどがわエコセンター（江戸川区船堀4-1-1）</p></body></html>"""
+        route = lambda url, **kw: ((html if url.rstrip("/").endswith("/event/all") else detail), {"http_status": 200})
         with patch.object(app, "TODAY", date(2026, 11, 27)), \
-             patch.object(app, "fetch_text", return_value=(html, {"http_status": 200})), \
+             patch.object(app, "fetch_text", side_effect=route), \
              patch.object(app, "make_event", side_effect=lambda title, span, venue, address, url, source, **kw: {
                  "title": title, "span": span, "venue": venue, "url": url
              }):
