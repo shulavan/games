@@ -3289,10 +3289,50 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   }
   new MutationObserver(() => { try{ addKinenRow(); }catch(e){} }).observe(document.body, { childList:true, subtree:true });
 
+  // ---------- 【ver1.7.0】ペットのしぐさ：プレーヤーの周りを回る・顔をくるっと回す・飛び跳ねる・しっぽをふる・反対側へ走る ----------
+  //   双六マップのペットでも使います（window.__EDO_PET_LIFE）
+  function petLife(wrap, opt){
+    let cur = [], timer = 0, alive = true;
+    const pt = () => wrap.querySelector('.pt') || wrap;
+    const stop = () => { cur.forEach(a => { try{ a.cancel(); }catch(e){} }); cur = []; };
+    const next = () => { clearTimeout(timer); if(alive) timer = setTimeout(run, 1600 + Math.random() * 3000); };
+    const track = a => { cur.push(a); a.onfinish = a.oncancel = () => { cur = cur.filter(x => x !== a); if(!cur.length) next(); }; return a; };
+    function run(){
+      if(!wrap.isConnected){ alive = false; return; }
+      if((opt.busy && opt.busy()) || wrap.offsetParent === null || !wrap.animate){ next(); return; }
+      const cx = opt.cx, cy = opt.cy, rx = opt.rx, ry = opt.ry, r = Math.random();
+      if(r < .3){
+        // プレーヤーの周りを時計回りに1周（奥では少し小さく）
+        const K = [], N = 24;
+        for(let i = 0; i <= N; i++){ const th = Math.PI + i / N * Math.PI * 2; const x = cx + rx * Math.cos(th), y = ry * Math.sin(th); const k = { transform:'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) scale(' + (0.86 + 0.14 * (Math.sin(th) + 1) / 2).toFixed(3) + ')' }; if(opt.backZ != null) k.zIndex = Math.sin(th) < -0.15 ? opt.backZ : opt.frontZ; K.push(k); }   // 奥を回るときはプレーヤーの後ろ
+        track(wrap.animate(K, { duration:2600 + Math.random() * 900, easing:'linear' }));
+      }else if(r < .5){
+        // 顔を時計回りにくるっと
+        track(pt().animate([{ transform:'rotate(0deg)' }, { transform:'rotate(360deg)' }], { duration:700, easing:'cubic-bezier(.4,0,.3,1)' }));
+      }else if(r < .72){
+        // ぴょんぴょん飛び跳ねる
+        track(wrap.animate([{ transform:'translateY(0)' }, { transform:'translateY(-22px)', offset:.18 }, { transform:'translateY(0)', offset:.36 }, { transform:'translateY(-14px)', offset:.54 }, { transform:'translateY(0)', offset:.72 }, { transform:'translateY(-6px)', offset:.86 }, { transform:'translateY(0)' }], { duration:1000, easing:'ease-out' }));
+      }else if(r < .87){
+        // うれしくてふりふり
+        track(pt().animate([{ transform:'rotate(0)' }, { transform:'rotate(-16deg)' }, { transform:'rotate(16deg)' }, { transform:'rotate(-12deg)' }, { transform:'rotate(12deg)' }, { transform:'rotate(0)' }], { duration:900, easing:'ease-in-out' }));
+      }else{
+        // プレーヤーの反対側まで走って、また戻ってくる
+        const x = cx * 2;
+        track(wrap.animate([{ transform:'translate(0,0)' }, { transform:'translate(' + (x / 2) + 'px,' + (ry * .9) + 'px) scale(1.05)', offset:.25 }, { transform:'translate(' + x + 'px,0)', offset:.5 }, { transform:'translate(' + x + 'px,0) rotate(-10deg)', offset:.6 }, { transform:'translate(' + (x / 2) + 'px,' + (ry * .9) + 'px) scale(1.05)', offset:.8 }, { transform:'translate(0,0)' }], { duration:2200, easing:'ease-in-out' }));
+      }
+    }
+    next();
+    return { stop, kill:() => { alive = false; clearTimeout(timer); stop(); } };
+  }
+  window.__EDO_PET_LIFE = petLife;
   function petEl(){
     const root = g('edo-sampo'); if(!root) return null;
     let e = root.querySelector('.sp-pet');
-    if(!e){ e = document.createElement('div'); e.className = 'sp-pet'; e.innerHTML = '<span class="pt">🐶</span><span class="pq">⁉️</span>'; root.appendChild(e); }
+    if(!e){
+      e = document.createElement('div'); e.className = 'sp-pet'; e.innerHTML = '<span class="pt">🐶</span><span class="pq">⁉️</span>'; root.appendChild(e);
+      // 散歩マップ：🐶の中心から、プレーヤーのアイコンの中心は 右へ約47px・上へ約25px
+      e.__life = petLife(e, { cx:47, cy:-25, rx:54, ry:34, backZ:1, frontZ:3, busy:() => PICKING || e.classList.contains('run') || e.classList.contains('alert') });
+    }
     return e;
   }
   function syncPet(){
@@ -3311,6 +3351,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if((COURSE.picks || 0) >= due) return;
     if(!FOLLOW) return;                       // 地図を動かしているときは待ちます
     PICKING = true;
+    try{ petEl().__life && petEl().__life.stop(); }catch(e){}
     const e = petEl(); const root = g('edo-sampo');
     e.style.display = ''; e.classList.add('alert');
     setTimeout(() => {
@@ -3588,7 +3629,13 @@ body.edo-sampo-on .edo-hand{display:none !important}
   // ---------- 地図で、プレーヤーの後ろをついていく🐶 ----------
   const PETS = new Map();   // player.id -> { mk, hist:[{t,ll}] }
   const LAG_MS = 650;
-  function petIcon(){ return L.divIcon({ className:'', html:'<div class="edo-map-pet"><span class="pt">🐶</span><span class="pq">⁉️</span></div>', iconSize:[34, 34], iconAnchor:[52, 8] }); }
+  // 🐶の中心は、プレーヤーのコマの中心から 左へ48px・下へ18px（コマの丸は半径32px）
+  function petIcon(){ return L.divIcon({ className:'', html:'<div class="edo-map-pet"><span class="pt">🐶</span><span class="pq">⁉️</span></div>', iconSize:[34, 34], iconAnchor:[65, -1] }); }
+  function life(o){
+    const el = o.mk.getElement && o.mk.getElement(); const pet = el && el.querySelector('.edo-map-pet');
+    if(!pet || pet.__life || !window.__EDO_PET_LIFE) return;
+    pet.__life = window.__EDO_PET_LIFE(pet, { cx:48, cy:-18, rx:52, ry:34, busy:() => o.running || pet.classList.contains('alert') });
+  }
   function follow(){
     try{
       if(!window.L || !app.map || !inGame()){ PETS.forEach(o => { try{ o.mk.remove(); }catch(e){} }); PETS.clear(); return; }
@@ -3599,6 +3646,7 @@ body.edo-sampo-on .edo-hand{display:none !important}
         live.add(p.id);
         let o = PETS.get(p.id);
         if(!o || !app.map.hasLayer(o.mk)){ if(o) try{ o.mk.remove(); }catch(e){} o = { mk:L.marker(pm.getLatLng(), { icon:petIcon(), interactive:false, keyboard:false, zIndexOffset:-50 }).addTo(app.map), hist:[] }; PETS.set(p.id, o); }
+        life(o);
         const ll = pm.getLatLng(); o.hist.push({ t:now, ll });
         while(o.hist.length > 2 && now - o.hist[1].t > LAG_MS) o.hist.shift();
         const back = o.hist[0].ll;    // 少し前にいた場所（後ろからついてくる）
@@ -3617,6 +3665,7 @@ body.edo-sampo-on .edo-hand{display:none !important}
       const r = pet.getBoundingClientRect(), W = innerWidth, H = innerHeight;
       if(r.right < 0 || r.left > W || r.bottom < 0 || r.top > H) return;      // 画面に見えていないときは演出なし
       o.running = true;
+      try{ pet.__life && pet.__life.stop(); }catch(e){}
       pet.classList.add('alert'); await sleep(1100); pet.classList.remove('alert');
       const fx = document.createElement('div'); fx.className = 'edo-map-pet run'; fx.innerHTML = '<span class="pt">🐶</span>';
       fx.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;z-index:2147480000;';
