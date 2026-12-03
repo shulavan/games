@@ -46,7 +46,7 @@ class AiBase(unittest.TestCase):
 
     def run_docs(self, sources, pdf=b"%PDF-1.4 x", state="ok", candidates=None):
         with patch.object(ai, "_fetch_bytes", return_value=(pdf if state == "ok" else None, state)):
-            return ai.collect_ai_events(app, candidates or [], sources)
+            return ai.collect_ai_events(app, candidates or [], sources, [])
 
 
 class DocSourcesUnit(AiBase):
@@ -123,7 +123,7 @@ class DocSourcesUnit(AiBase):
 
     def test_without_api_key_the_source_is_not_configured_and_visible(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
-            events, st = ai.collect_ai_events(app, [], [SRC1])
+            events, st = ai.collect_ai_events(app, [], [SRC1], [])
         self.assertEqual((events, st["status"]), ([], "not_configured"))
         self.assertEqual(app.diagnose_source(st)["verdict"], "not_configured")
 

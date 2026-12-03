@@ -114,7 +114,7 @@ class StalePdfUnit(unittest.TestCase):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "dummy"}), patch("google.genai.Client", return_value=client), \
              patch.object(ai, "CACHE_FILE", tmp / "c.json"), patch.object(ai, "RAW_OUTPUT", tmp / "r.json"), \
              patch.object(ai, "_fetch_bytes", return_value=(b"%PDF-1.4 x", "ok")):
-            events, st = ai.collect_ai_events(app, [], [src])
+            events, st = ai.collect_ai_events(app, [], [src], [])
         self.assertEqual(events, [])
         self.assertEqual(st["documents"][0]["verdict"], "stale_or_wrong_year")
         self.assertEqual(st["stale_documents"], ["https://example.invalid/a.pdf"])
@@ -235,6 +235,120 @@ class ImageAndLocationDisplayUnit(unittest.TestCase):
                            description="タワーホール船堀と葛西臨海公園の観覧車をライトアップ。区内の図書館では展示コーナーを設置します。")
         self.assertTrue(e.multi_venue)
         self.assertIn("複数会場", e.venue)
+
+
+TSURUOKA_ROWS = [("4月16日(木)～17日(金)", "鶴岡の観光物産展", "西葛西駅 南口広場"), ("4月21日(火)～23日(木)", "グリーンパレス物産市", "グリーンパレス"),
+                 ("8月6日(木)～7日(金)", "鶴岡の観光物産展<br>だだちゃ豆とメロンの直売会", "西葛西駅 南口広場"),
+                 ("11月19日(木)～20日(金)", "鶴岡の観光物産展", "船堀駅 北口広場"), ("12月3日(木)～4日(金)", "鶴岡の観光物産展", "西葛西駅 南口広場"),
+                 ("12月15日(火)～17日(木)", "グリーンパレス物産市", "グリーンパレス"), ("2月14日(日)", "鶴岡寒鱈まつり", "船堀駅 TOKIビル前広場"),
+                 ("2月18日(木)～19日(金)", "鶴岡の観光物産展", "西葛西駅 南口広場")]
+TSURUOKA_HTML = ("<html><body><h1>鶴岡市東京事務所からのお知らせ</h1><h2>令和8年度 イベント開催日のお知らせ</h2><table>"
+                 "<tr><th>開催日</th><th>イベント名</th><th>場所</th></tr>"
+                 + "".join(f"<tr><td>{a}</td><td>{b}</td><td>{c}</td></tr>" for a, b, c in TSURUOKA_ROWS) + "</table></body></html>")
+
+
+class TsuruokaTableUnit(unittest.TestCase):
+    def run_parse(self, today):
+        with patch.object(app, "fetch_text", return_value=(TSURUOKA_HTML, OK_META)), patch.object(app, "TODAY", today):
+            return app.parse_tsuruoka_source()
+
+    def test_year_less_dates_use_the_fiscal_year_and_weekday(self):
+        self.assertEqual(app.tsuruoka_row_span("12月15日(火)～17日(木)", 2026), (date(2026, 12, 15), date(2026, 12, 17)))
+        self.assertEqual(app.tsuruoka_row_span("2月14日(日)", 2026), (date(2027, 2, 14), date(2027, 2, 14)))     # 1〜3月は翌年
+        self.assertEqual(app.tsuruoka_row_span("3月4日(木)～5日(金)", 2026), (date(2027, 3, 4), date(2027, 3, 5)))
+        self.assertEqual(app.tsuruoka_row_span("12月3日(木)", 2025), date(2026, 12, 3) and (date(2026, 12, 3), date(2026, 12, 3)))  # 年度を読み違えても曜日で補正
+        self.assertIsNone(app.tsuruoka_row_span("12月3日(月)～4日(火)", 2026))                                  # どの年とも曜日が合わなければ採用しない
+
+    def test_events_in_the_window_are_listed_including_the_one_that_starts_today_and_the_green_palace_market(self):
+        events, st = self.run_parse(date(2026, 12, 3))
+        with patch.object(app, "TODAY", date(2026, 12, 3)):
+            events, _removed = app.filter_events_by_lookahead(events)          # 開始日が60日より先の催し(2月分)は出力しない
+        got = sorted((e.start_date, e.end_date, e.title) for e in events)
+        self.assertEqual([(a, b) for a, b, _ in got], [("2026-12-03", "2026-12-04"), ("2026-12-15", "2026-12-17")])
+        self.assertIn("観光物産展(西葛西駅 南口広場)", got[0][2])
+        self.assertIn("グリーンパレス物産市", got[1][2])
+        self.assertTrue(all(e.category == "友好都市・物産展" and e.image_url is None for e in events))
+        self.assertEqual(st["status"], "ok")
+
+    def test_station_square_variants_fall_back_to_the_station_pin_and_keep_the_real_place_name_in_the_title(self):
+        events, _ = self.run_parse(date(2027, 2, 1))
+        kantara = next(e for e in events if "寒鱈" in e.title)
+        self.assertIn("TOKIビル前広場", kantara.title)
+        self.assertIsNotNone(kantara.latitude)
+        market = next(e for e in events if e.start_date == "2027-02-18")
+        self.assertEqual(market.end_date, "2027-02-19")
+
+    def test_multi_line_event_names_are_combined(self):
+        events, _ = self.run_parse(date(2026, 7, 30))
+        self.assertTrue(any("だだちゃ豆とメロンの直売会" in e.title and "観光物産展" in e.title for e in events))
+
+
+POLICE_INDEX = """<html><body><main><ul>
+<li><a href="/about_mpd/shokai/ichiran/kankatsu/kasai/about_ps/festa.html">かさいやさしいまちづくりふぇすた</a></li>
+<li><a href="/about_mpd/shokai/ichiran/kankatsu/kasai/about_ps/gaiyo.html">署の概要</a></li>
+<li><a href="/about_mpd/shokai/ichiran/kankatsu/kasai/about_ps/index.html">トップ</a></li>
+<li><a href="/about_mpd/shokai/ichiran/kankatsu/koiwa/about_ps/event00.html">他署のページ</a></li></ul></main></body></html>"""
+POLICE_FESTA = """<html><body><h1>かさいやさしいまちづくりふぇすた（12月）</h1><main>
+<h2>日時</h2><p>令和8年12月19日（土曜）<br>午前10時00分から午後3時00分</p>
+<h2>場所</h2><p>東京都江戸川区東葛西9丁目3番3号 アリオ葛西店ウエストコート</p>
+<h2>内容</h2><p>白バイ・パトカー展示、防犯体験コーナー、交通安全クイズ、キッズ制服撮影会など。参加無料。</p></main></body></html>"""
+POLICE_GAIYO = "<html><body><h1>署の概要</h1><main><p>葛西警察署の管轄区域は江戸川区の南部です。庁舎の所在地と電話番号。</p></main></body></html>"
+
+
+class PageSourcesUnit(unittest.TestCase):
+    SRC = {"name": "葛西警察署", "index": "https://www.keishicho.metro.tokyo.lg.jp/about_mpd/shokai/ichiran/kankatsu/kasai/about_ps/index.html",
+           "link_prefix": "https://www.keishicho.metro.tokyo.lg.jp/about_mpd/shokai/ichiran/kankatsu/kasai/about_ps/",
+           "category": "防犯・防災", "priority": 3, "hint": "区民参加の催し", "max_pages": 10}
+
+    def route(self, url, **kw):
+        pages = {self.SRC["index"]: POLICE_INDEX,
+                 self.SRC["link_prefix"] + "festa.html": POLICE_FESTA, self.SRC["link_prefix"] + "gaiyo.html": POLICE_GAIYO}
+        return (pages[url], OK_META) if url in pages else (None, {"http_status": 404, "error": "404"})
+
+    def test_only_event_like_pages_under_the_station_prefix_become_candidates(self):
+        status = {"page_sources": []}
+        with patch.object(app, "fetch_text", side_effect=self.route):
+            cands = ai.discover_page_candidates(app, [self.SRC], status)
+        self.assertEqual([c["url"].rsplit("/", 1)[-1] for c in cands], ["festa.html"])           # 概要ページ・他署・トップは読まない
+        self.assertEqual(status["page_sources"][0]["candidates"], 1)
+        self.assertIn("日時", cands[0]["text"])
+
+    def test_police_event_is_extracted_with_venue_and_address_from_the_page(self):
+        tmp = Path(tempfile.mkdtemp())
+        rows = {"events": [{"date": "2026-12-19", "title": "かさいやさしいまちづくりふぇすた", "start_time": "10:00", "end_time": "15:00",
+                            "venue": "アリオ葛西店ウエストコート", "address": "東京都江戸川区東葛西9丁目3番3号", "kind": "event",
+                            "notes": "参加無料", "weekday": "土", "confidence": 0.97, "evidence": "令和8年12月19日（土曜）"}]}
+        client = MagicMock(); client.models.generate_content.return_value = MagicMock(text=json.dumps(rows))
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "dummy"}), patch("google.genai.Client", return_value=client), \
+             patch.object(ai, "CACHE_FILE", tmp / "c.json"), patch.object(ai, "RAW_OUTPUT", tmp / "r.json"), \
+             patch.object(app, "fetch_text", side_effect=self.route), \
+             patch.object(app, "geocode_edogawa_location", return_value=(35.653, 139.880, "GSI")), \
+             patch.object(app, "TODAY", date(2026, 12, 3)):
+            events, st = ai.collect_ai_events(app, [], [], [self.SRC])
+        self.assertEqual([(e.start_date, e.start_time, e.end_time, e.category) for e in events], [("2026-12-19", "10:00", "15:00", "防犯・防災")])
+        self.assertIn("アリオ葛西", events[0].venue)
+        self.assertIn("葛西警察署", events[0].source)
+        prompt = client.models.generate_content.call_args.kwargs["contents"][0]
+        self.assertIn("区民参加の催し", prompt); self.assertIn("令和8年12月19日(土曜)", prompt)
+
+    def test_ario_kasai_and_fire_and_police_sources_are_configured(self):
+        names = {s["name"] for s in ai.PAGE_SOURCES}
+        self.assertTrue({"葛西警察署", "小岩警察署", "江戸川警察署", "江戸川消防署", "アリオ葛西"} <= names)
+        ario = next(s for s in ai.PAGE_SOURCES if s["name"] == "アリオ葛西")
+        self.assertTrue(ario["ward_confirmed"]); self.assertEqual(ario["venue"], "アリオ葛西")
+
+
+class EcocenterLayoutVariantsUnit(unittest.TestCase):
+    def test_label_and_value_on_the_same_line_are_read(self):
+        html = """<html><body><main><p>日付 2026年12月06日（日） 13時00分から17時00分 募集人数 20名 会場 タワーホール船堀3階 産業振興センター（江戸川区船堀4-1-1） 地図</p></main></body></html>"""
+        info = app.parse_ecocenter_detail(html)
+        self.assertEqual((info["venue"], info["address"]), ("タワーホール船堀3階 産業振興センター", "江戸川区船堀4-1-1"))
+        self.assertIn("13時00分から17時00分", info["date_text"])
+
+    def test_definition_list_layout_is_read(self):
+        html = "<html><body><dl><dt>日付</dt><dd>2026年12月06日（日）9時50分から12時</dd><dt>会場</dt><dd>葛西海浜公園 西なぎさ（江戸川区臨海町6丁目地先）</dd></dl></body></html>"
+        info = app.parse_ecocenter_detail(html)
+        self.assertEqual(info["venue"], "葛西海浜公園 西なぎさ")
 
 
 if __name__ == "__main__":
