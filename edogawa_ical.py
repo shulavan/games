@@ -52,7 +52,7 @@ UTC = timezone.utc
 # テスト・再現実行用に EDOGAWA_TODAY=YYYY-MM-DD で「今日」を固定できる（未設定なら実日付）。
 TODAY = (date.fromisoformat(os.environ["EDOGAWA_TODAY"]) if os.environ.get("EDOGAWA_TODAY")
          else datetime.now(JST).date())
-APP_VERSION = "3.2.31"
+APP_VERSION = "3.2.32"
 
 OUTPUT_ICS = ROOT / "edogawa_events.ics"
 OUTPUT_JSON = ROOT / "edogawa_events.json"
@@ -1858,6 +1858,10 @@ def _title_fingerprint(value: str) -> str:
 
 def _source_rank(ev: Event) -> int:
     source = norm(ev.source + " " + ev.category)
+    # AIで読んだ区の資料（SDGs一覧PDF等）はカテゴリが「区公式」でも区公式カレンダーより下位にする（v3.2.32）。
+    # 同じ催しが区公式カレンダーにもあれば、区公式カレンダーの記録を残して空欄だけ補う。
+    if norm(ev.source).startswith(("AI資料", "AI告知文")):
+        return 1 if "区公式" in source else 3
     if "江戸川区公式イベントカレンダー" in source or ("区公式" in source and "オープンデータ" not in source):
         return 0
     if "オープンデータ" in source or "OpenData" in source:
@@ -2014,6 +2018,8 @@ def official_covers(a: Event, b: Event) -> bool:
     """
     if a.start_date != b.start_date or (_source_rank(a) == 0) == (_source_rank(b) == 0):
         return False
+    if _source_rank(a) == 0 and _source_rank(b) == 0:
+        return False
     if a.multi_venue or b.multi_venue:
         return False
     ta, tb = _title_fingerprint(a.title), _title_fingerprint(b.title)
@@ -2024,7 +2030,11 @@ def official_covers(a: Event, b: Event) -> bool:
         # 「第2回江戸川区文化芸術祭 音楽祭」と「第47回 江戸川区音楽祭」: 回数・年・区名を外した核（音楽祭）で比べる。
         ca, cb = _core_title(a.title), _core_title(b.title)
         cs, cl = (ca, cb) if len(ca) <= len(cb) else (cb, ca)
-        if len(cs) < 3 or cs not in cl:
+        # 「…ふれあいフェスタ2026」と「…みんなで楽しむふれあいフェスタ2026inアリオ葛西」、
+        # 「新川さくら館 いきいきひろば健康講座」と「100歳になってもしっかり歩く『いきいきひろば健康講座』」のように
+        # 片方に修飾語が入る場合は、共通部分が6文字以上かつ短い方の半分以上なら同じ催しとみなす（同日・同じ場所が条件）。
+        common = difflib.SequenceMatcher(None, ta, tb, autojunk=False).find_longest_match(0, len(ta), 0, len(tb)).size
+        if not ((len(cs) >= 3 and cs in cl) or (common >= 6 and common >= 0.5 * len(shorter))):
             return False
     if a.start_time and b.start_time and a.start_time != b.start_time:
         return False
@@ -2043,7 +2053,14 @@ def _events_are_same(a: Event, b: Event) -> bool:
     # 同一の正規化イベントURLかつ同じ開催日なら情報源横断で統合。
     # 同日複数回開催で双方の時刻が異なる場合は別イベントとして保持する。
     urls_a, urls_b = event_url_set(a), event_url_set(b)
-    if urls_a.intersection(urls_b) and a.start_date == b.start_date:
+    shared = urls_a.intersection(urls_b)
+    # PDF・CSV等の1つの資料に多くの催しが載る場合、URLが同じでも別の催し（v3.2.32: SDGs一覧PDFの3件が
+    # 「ボランティアフェスティバル」に吸収されていた）。資料URLだけが共通なら、題名の一致も条件にする。
+    if shared and all(re.search(r"\.(?:pdf|csv|xlsx?|ics)(?:$|[?#])", u, re.I) for u in shared):
+        fa, fb = _title_fingerprint(a.title), _title_fingerprint(b.title)
+        if not (fa and fb and (fa == fb or difflib.SequenceMatcher(None, fa, fb).ratio() >= 0.78)):
+            shared = set()
+    if shared and a.start_date == b.start_date:
         if a.start_time and b.start_time and a.start_time != b.start_time:
             return False
         # 同一URL・同日・同開始時刻で終了時刻だけ違う場合は情報源間の表記差として同一視する。
