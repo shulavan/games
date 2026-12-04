@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 MODEL_NAME = "gemini-3.5-flash-lite"
-PROMPT_VERSION = "2026-12-ai-a"
+PROMPT_VERSION = "2026-12-ai-a"   # 変えると全キャッシュが無効になる（無料枠の消費が増える）ため据え置き
 SOURCE_LABEL = "AI資料・告知文（Gemini）"
 MAX_CALLS_PER_RUN = int(os.environ.get("EDOGAWA_AI_MAX_CALLS", "30"))
 MAX_PDF_BYTES = 15 * 1024 * 1024
@@ -69,6 +69,41 @@ PAGE_SOURCES: list[dict[str, Any]] = [
     {"name": "江戸川消防署", "pages": [f"{_TFD}/fs/edogawa/event.html"], "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC},
     {"name": "葛西消防署", "pages": [f"{_TFD}/fs/kasai/event.html"], "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC},
     {"name": "小岩消防署", "pages": [f"{_TFD}/fs/koiwa/event.html"], "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC},
+    # ---- v3.2.28: ライブハウス・劇団・スポーツ（えどりく開催のみ） ----
+    {"name": "ライブシアターオルフェウス", "pages": ["https://orpheusrecords.jp/sp/live/schedule/index.html"],
+     "venue": "ライブシアターオルフェウス", "address": "東京都江戸川区西小岩1-27-16 オルフェウスビル2F", "ward_confirmed": True,
+     "category": "ライブ・音楽", "priority": 6, "max_chars": 9000,
+     "hint": "小岩のライブハウスの公演予定。公演（ライブ・コンサート・イベント）を1件ずつ抽出し、titleは公演名（出演者が分かれば『公演名（出演者）』）。"
+             "開場・開演があれば start_time は開演時刻。チケット発売日・申込開始日は開催日ではないので出力しない。"
+             "オルフェウス以外の会場（他のライブハウスなど）で行う公演は出力しない。"},
+    {"name": "BUSHBASH", "page_templates": ["https://bushbash.org/schedule/{y}/{mm}/"],
+     "venue": "BUSHBASH（小岩）", "address": "東京都江戸川区南小岩7-28-11 ファーストセントラル101", "ward_confirmed": True,
+     "category": "ライブ・音楽", "priority": 6, "max_chars": 12000,
+     "hint": "小岩のライブハウスの月間スケジュール。日ごとの公演を1件ずつ抽出し、titleは公演名（出演者が分かれば『公演名（出演者）』）。"
+             "OPEN/STARTがあれば start_time はSTART。料金はnotesに短く入れる。"},
+    {"name": "劇団フーダニット", "pages": ["https://www.whodunit.jp.net/"],
+     "category": "演劇", "priority": 5, "max_chars": 6000,
+     "hint": "江戸川区の劇団の公演案内。本公演・朗読会・小公演の上演日ごとに1件ずつ抽出する（titleは『劇団フーダニット 公演名』）。"
+             "会場名と住所（例: 東部フレンドホール 東京都江戸川区瑞江2丁目5番7号）を必ず入れる。終了した公演・稽古の報告は出力しない。"},
+    {"name": "東京23FC（えどりく開催）", "pages": ["https://tokyo23fc.jp/result/", "https://tokyo23fc.jp/news/2026031001-2/"],
+     "category": "スポーツ観戦", "priority": 4, "max_chars": 9000,
+     "venue_filter": r"えどりく|江戸川区陸上競技場|江戸川陸上競技場",
+     "venue_override": ("江戸川区陸上競技場（スピアーズえどりくフィールド）", "東京都江戸川区清新町2-1-1"),
+     "hint": "サッカー・東京23FCの試合日程。会場が『スピアーズえどりくフィールド』（江戸川区陸上競技場）の試合だけを1件ずつ抽出する。"
+             "titleは『東京23FC vs 対戦相手（大会名）』、start_timeはキックオフ時刻、venueは日程表に書かれた会場名をそのまま入れる。"},
+    # ---- v3.2.29: 博物館・美術館 ----
+    {"name": "地下鉄博物館", "pages": ["https://www.chikahaku.jp/event/", "https://www.chikahaku.jp/"],
+     "venue": "地下鉄博物館", "address": "東京都江戸川区東葛西6-3-1", "ward_confirmed": True,
+     "category": "博物館・美術館", "priority": 4, "max_chars": 9000,
+     "hint": "地下鉄博物館（葛西駅高架下）のイベント・特別展の案内。特別展・企画展は会期（開始日と終了日）で1件、"
+             "日にちを決めた催し（教室・体験・配布など）は開催日ごとに1件。開館時間（10時～17時）は催し固有の時刻ではないので時刻に入れない。"
+             "休館日（毎週月曜日など）・入館料の案内・過去の催しは出力しない。"},
+    {"name": "関口美術館", "pages": ["http://www.bbcc.co.jp/", "http://www.bbcc.co.jp/museum/"],
+     "venue": "関口美術館", "ward_confirmed": True, "category": "博物館・美術館", "priority": 4, "max_chars": 9000,
+     "venue_address_map": [("東館", "関口美術館 東館", "東京都江戸川区中葛西6-15-7"),
+                           ("関口美術館", "関口美術館 本館", "東京都江戸川区中葛西6-7-12")],
+     "hint": "葛西の関口美術館（本館・東館）の展覧会とトークイベント等。展覧会は会期（開始日と終了日）で1件、venueは『関口美術館 本館』"
+             "または『関口美術館 東館』。トークイベント等は開催日に1件。開館時間（11時～16時）は時刻に入れない。休館日の案内は出力しない。"},
     {"name": "アリオ葛西", "pages": ["https://kasai.ario.jp/event/"], "venue": "アリオ葛西", "address": "江戸川区東葛西9-3-3",
      "ward_confirmed": True, "category": "商業施設", "priority": 8, "max_chars": 9000,
      "hint": "ショッピングモールのイベント情報。ステージ・ワークショップ・体験・展示・マーケット・ショーなどの催しを1件ずつ抽出する。"
@@ -79,7 +114,8 @@ PAGE_SOURCES: list[dict[str, Any]] = [
 AI_SCHEMA = {
     "type": "OBJECT",
     "properties": {"events": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
-        "date": {"type": "STRING", "description": "開催日 YYYY-MM-DD"},
+        "date": {"type": "STRING", "description": "開催日 YYYY-MM-DD（期間の催しは開始日）"},
+        "end_date": {"type": "STRING", "description": "展覧会・特別展など期間の催しの終了日 YYYY-MM-DD。単日の催しは空文字"},
         "title": {"type": "STRING", "description": "イベント名"},
         "start_time": {"type": "STRING", "description": "開始時刻 HH:MM。無ければ空文字"},
         "end_time": {"type": "STRING", "description": "終了時刻 HH:MM。無ければ空文字"},
@@ -96,6 +132,7 @@ AI_SCHEMA = {
 }
 
 _COMMON_RULES = """- dateはYYYY-MM-DD。年が書かれていなければ、基準日以降で最も近い日付と解釈する。
+- 展覧会・特別展・企画展など「〇月〇日～〇月〇日」の会期がある催しは、dateに開始日、end_dateに終了日を入れて1件にする（日ごとに分けない）。単日の催しのend_dateは空文字。
 - 1つの行に複数日（例: 8日・15日）があれば日付ごとに1件ずつ出す。時刻が書かれていなければ空文字にし、推測しない。
 - weekdayは資料に書かれた曜日1文字（無ければ空文字）。曜日と日付が食い違う読み取りは出さない。
 - confidenceは0.0〜1.0。判読しづらい・推測を含む行は低くする。
@@ -144,6 +181,11 @@ def discover_page_candidates(app: Any, sources: list[dict[str, Any]], status: di
     for src in sources:
         info: dict[str, Any] = {"source": src["name"], "pages": 0, "candidates": 0}
         urls: list[str] = list(src.get("pages", []))
+        for tpl in src.get("page_templates", []):          # 今月と来月（例: /schedule/2026/12/）
+            for first in _month_starts(app.TODAY):
+                url = tpl.format(y=first.year, m=first.month, mm=f"{first.month:02d}")
+                if url not in urls:
+                    urls.append(url)
         if src.get("index"):
             html, meta = app.fetch_text(src["index"], timeout=18)
             info["index_fetch"] = "ok" if html else str(meta.get("error") or meta.get("http_status") or "failed")
@@ -171,6 +213,8 @@ def discover_page_candidates(app: Any, sources: list[dict[str, Any]], status: di
             info["candidates"] += 1
             candidates.append({"source": src["name"], "title": title, "url": url, "text": text,
                                "venue": src.get("venue", ""), "address": src.get("address", ""),
+                               "venue_filter": src.get("venue_filter"), "venue_override": src.get("venue_override"),
+                               "venue_address_map": src.get("venue_address_map"),
                                "category": src["category"], "priority": src["priority"], "hint": src.get("hint", ""),
                                "ward_confirmed": bool(src.get("ward_confirmed")), "max_chars": int(src.get("max_chars", MAX_TEXT_CHARS))})
         status["page_sources"].append(info)
@@ -264,7 +308,9 @@ def _text_prompt(cand: dict[str, Any], today: date) -> str:
 
 def _accept_rows(app: Any, parsed: dict[str, Any], *, source_name: str, url: str, venue_default: str, address_default: str,
                  category: str, priority: int, grounding_text: str | None, status: dict[str, Any],
-                 events: list[Any], seen: set[tuple[str, str, str, str]], ward_confirmed: bool = False) -> None:
+                 events: list[Any], seen: set[tuple[str, str, str, str]], ward_confirmed: bool = False,
+                 venue_filter: str | None = None, venue_override: tuple[str, str] | None = None,
+                 venue_address_map: list[tuple[str, str, str]] | None = None) -> None:
     today = app.TODAY
     horizon = today + timedelta(days=getattr(app, "MAX_EVENT_DISPLAY_DAYS", 60))
     squashed = _squash(app.norm(grounding_text)) if grounding_text is not None else None
@@ -278,7 +324,15 @@ def _accept_rows(app: Any, parsed: dict[str, Any], *, source_name: str, url: str
         except ValueError:
             reject("invalid_date")
             continue
-        if day < today:
+        end_day = day
+        if str(row.get("end_date") or "").strip():
+            try:
+                end_day = date.fromisoformat(str(row["end_date"]).strip())
+            except ValueError:
+                end_day = day
+            if end_day < day or end_day > day + timedelta(days=400):
+                end_day = day
+        if end_day < today:          # 期間の催しは終了日で判定（開催中の展覧会は残す）
             reject("past_event")
             continue
         if day > horizon:
@@ -319,6 +373,16 @@ def _accept_rows(app: Any, parsed: dict[str, Any], *, source_name: str, url: str
                 continue
         venue = app.norm(row.get("venue", "")) or venue_default
         address = address_default or app.norm(row.get("address", ""))
+        for keyword, mapped_venue, mapped_address in (venue_address_map or ()):   # 例: 関口美術館の本館/東館
+            if keyword in venue:
+                venue, address = mapped_venue, mapped_address
+                break
+        if venue_filter:   # 例: 東京23FCは江戸川区陸上競技場（えどりく）での試合だけ
+            if not re.search(venue_filter, f"{venue} {row.get('evidence', '')}"):
+                reject("outside_target_venue")
+                continue
+            if venue_override:
+                venue, address = venue_override
         if not venue and not address:
             reject("no_venue")
             continue
@@ -327,10 +391,10 @@ def _accept_rows(app: Any, parsed: dict[str, Any], *, source_name: str, url: str
             # 区立図書館・子育てひろば等、区の資料に載る会場は区内のもの。台帳に無い会場名は区名を添えて位置を調べる
             # （位置が特定できなければ下の make_event で除外され、unresolved_venues に残る）。
             address = "東京都江戸川区 " + venue
-        ev = app.make_event(title, (day, day), venue, address, url, source_name, category=category,
+        ev = app.make_event(title, (day, end_day), venue, address, url, source_name, category=category,
                             start_time=start_time, end_time=end_time, description=notes, priority=priority)
         if not ev:
-            reject(app.diagnose_rejection(title, (day, day), venue, address, url, notes))
+            reject(app.diagnose_rejection(title, (day, end_day), venue, address, url, notes))
             unresolved = status.setdefault("unresolved_venues", [])
             if venue not in unresolved and len(unresolved) < 20:
                 unresolved.append(venue)
@@ -442,7 +506,9 @@ def collect_ai_events(app: Any, page_candidates: list[dict[str, Any]] | None = N
                                  venue_default=cand.get("venue", ""), address_default=cand.get("address", ""),
                                  category=cand.get("category", "区内公共・文化"), priority=int(cand.get("priority", 3)),
                                  grounding_text=cand["text"], status=sub, events=events, seen=seen,
-                                 ward_confirmed=bool(cand.get("ward_confirmed")))
+                                 ward_confirmed=bool(cand.get("ward_confirmed")),
+                                 venue_filter=cand.get("venue_filter"), venue_override=cand.get("venue_override"),
+                                 venue_address_map=cand.get("venue_address_map"))
                     info["accepted"], info["rejected"] = sub["accepted"], sub["rejected"]
                     status["accepted"] += sub["accepted"]
                     for k, v in sub["rejected"].items():
