@@ -11,7 +11,7 @@
  * アプリを更新した時は、下の CACHE_VERSION の数字を1つ上げてアップロードしてください。
  * 次回起動時に古いキャッシュを破棄して新しいHTMLを取り込みます。
  */
-const CACHE_VERSION = 'v6';   // ver1.0.34（Firebase・Supabase を必要時だけ読み込む版）
+const CACHE_VERSION = 'v7';   // ver1.7.0（イベントの iCal を data/events/ から読む版）
 const CACHE_NAME = `edogawa-sugoroku-${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -67,7 +67,8 @@ self.addEventListener('fetch', (event) => {
   const isHtml = req.mode === 'navigate' ||
     (req.headers.get('accept') || '').includes('text/html') ||
     url.pathname.endsWith('.html') ||
-    url.pathname.endsWith('.json');
+    url.pathname.endsWith('.json') ||
+    url.pathname.endsWith('.ics');   // イベントの iCal（../data/events/）も、毎日更新されるのでネットワーク優先
 
   if (isHtml) {
     event.respondWith((async () => {

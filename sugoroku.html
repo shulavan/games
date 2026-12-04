@@ -957,7 +957,8 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   const app = window.EdogawaSugoroku; if(!app) return;
   const esc = (window.EdoU && EdoU.esc) || function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); };
 
-  const ICS_URL = 'edogawa_events.ics';
+  // 【ver1.7.0】イベントの iCal は data リポジトリ（https://shulavan.github.io/data/events/）に引っ越しました
+  const ICS_URL = '../data/events/edogawa_events.ics';
   const LAT = 35.7066, LON = 139.8683;            // 江戸川区役所
   const JMA_URL = 'https://www.jma.go.jp/bosai/warning/data/warning/130000.json';
   const JMA_AREA = '1312300';                      // 江戸川区
@@ -1030,6 +1031,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
       else if(name === 'URL') cur.url = val.trim();
       else if(name === 'UID') cur.uid = val.trim();
       else if(name === 'IMAGE') cur.image = val.trim();
+      else if(name === 'X-EDOGAWA-PLACE-ID') cur.placeId = val.trim();   // 【ver1.7.0】共通の場所マスタ（data/edogawa-places.json）の場所ID
       else if(name === 'GEO'){ const g = val.split(/[;,]/).map(Number); if(g.length === 2 && isFinite(g[0]) && isFinite(g[1])) cur.geo = { lat:g[0], lng:g[1] }; }
     }
     return out.filter(e => e.start && e.summary);
@@ -1747,7 +1749,8 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     GROUPS.forEach(g => {
       let best = null, bd = Infinity;
       markers.forEach(m => { const d = distM(g.ll, m.getLatLng()); if(d <= 200 && d < bd && nameMatch(facName(m), g)){ bd = d; best = m; } });
-      if(!best) markers.forEach(m => { const d = distM(g.ll, m.getLatLng()); if(d <= 25 && d < bd){ bd = d; best = m; } });
+      // 名前が一致しない近くの施設には、場所IDのあるイベント（施設として登録済みの会場）だけを付けます（BUSHBASH が近くのクリニックに付いていた問題）
+      if(!best && g.pid) markers.forEach(m => { const d = distM(g.ll, m.getLatLng()); if(d <= 25 && d < bd){ bd = d; best = m; } });
       if(best){ if(!byM.has(best)) byM.set(best, []); byM.get(best).push(g); }
     });
     return byM;
@@ -1789,7 +1792,8 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
         EV_LAYER = L.layerGroup(); EV_LAYER_KEY = k;
         // 同じ会場（40m以内）のイベントは1つにまとめます
         const clusters = [];
-        list.forEach(e => { const ll = { lat:e.geo.lat, lng:e.geo.lng }; const c = clusters.find(c => distM(c.ll, ll) <= 40); if(c) c.evs.push(e); else clusters.push({ ll, evs:[e] }); });
+        // 【ver1.7.0】場所IDがあるイベントは場所IDでまとめ、場所IDの無いイベント（どの施設にも当てはまらない会場）とは混ぜません
+        list.forEach(e => { const ll = { lat:e.geo.lat, lng:e.geo.lng }, pid = e.placeId || ''; const c = clusters.find(c => pid ? c.pid === pid : (!c.pid && distM(c.ll, ll) <= 40)); if(c) c.evs.push(e); else clusters.push({ ll, pid, evs:[e] }); });
         GROUPS = clusters.map(c => {
           const evs = c.evs.sort((a, b) => (keyOfFirst(a) - keyOfFirst(b)) || (timeSort(a) - timeSort(b)));
           const ll = { lat:evs[0].geo.lat, lng:evs[0].geo.lng };
@@ -1799,7 +1803,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
           const mk = L.marker([ll.lat, ll.lng], { icon:L.divIcon({ className:'facility-poi-icon', html, iconSize:[78, 78], iconAnchor:[39, 39] }), zIndexOffset:-90, keyboard:false, title:evs.map(e => e.summary).join(' / ') });
           mk.on('click', ev => { try{ if(ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent); }catch(_){} openGroup(evs); });
           EV_LAYER.addLayer(mk);
-          return { ll, evs, mk };
+          return { ll, pid:c.pid, evs, mk };
         });
         EV_LAYER.addTo(app.map);
       }
