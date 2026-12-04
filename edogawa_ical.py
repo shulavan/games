@@ -22,6 +22,7 @@ import argparse
 import csv
 import hashlib
 import difflib
+import html as html_lib
 import io
 import json
 import math
@@ -51,7 +52,7 @@ UTC = timezone.utc
 # テスト・再現実行用に EDOGAWA_TODAY=YYYY-MM-DD で「今日」を固定できる（未設定なら実日付）。
 TODAY = (date.fromisoformat(os.environ["EDOGAWA_TODAY"]) if os.environ.get("EDOGAWA_TODAY")
          else datetime.now(JST).date())
-APP_VERSION = "3.2.27"
+APP_VERSION = "3.2.28"
 
 OUTPUT_ICS = ROOT / "edogawa_events.ics"
 OUTPUT_JSON = ROOT / "edogawa_events.json"
@@ -547,11 +548,47 @@ def _parse_date_token(token: str, base_year: int | None = None) -> date | None:
     return None
 
 
+_WEEKDAYS = "月火水木金土日"
+
+
+def year_from_weekday(month: int, day: int, weekday: str, today: date | None = None) -> int | None:
+    """年の書かれていない「12月26日(土)」を、曜日が一致する年で確定する（v3.2.28）。
+
+    今日の90日前〜300日後の範囲で曜日が一致する年が1つだけのときに限り採用する。
+    同じ月日・曜日は5〜11年おきにしか重ならないため、この範囲ではほぼ一意に決まる。
+    """
+    today = today or TODAY
+    if not weekday or weekday not in _WEEKDAYS:
+        return None
+    hits = []
+    for year in (today.year - 1, today.year, today.year + 1):
+        try:
+            d = date(year, month, day)
+        except ValueError:
+            continue
+        if today - timedelta(days=90) <= d <= today + timedelta(days=300) and _WEEKDAYS[d.weekday()] == weekday:
+            hits.append(year)
+    return hits[0] if len(hits) == 1 else None
+
+
+def normalize_date_notation(text: str) -> str:
+    """日付の書き方の揺れを「YYYY年M月D日」「M月D日(曜)」にそろえる（v3.2.28）。
+
+    * 「'26.12.20」「’26.12.20」（江戸川区総合レクリエーション公園）→ 2026年12月20日
+    * 「12/26(土)」「12/05(土)」（年なし・曜日あり）→ 12月26日(土)。曜日のない「1/2」は分数等と区別できないため変換しない。
+    """
+    text = re.sub(r"[’'‘](\d{2})\.(\d{1,2})\.(\d{1,2})(?!\d)",
+                  lambda m: f"20{m.group(1)}年{int(m.group(2))}月{int(m.group(3))}日", text)
+    text = re.sub(r"(?<![\d/年.])(\d{1,2})/(\d{1,2})(?![\d/])\s*(?=[（(]\s*[月火水木金土日])",
+                  lambda m: f"{int(m.group(1))}月{int(m.group(2))}日", text)
+    return text
+
+
 def parse_date_spans(raw: str, base_year: int | None = None, include_past: bool = False,
                      require_year: bool = False) -> list[tuple[date, date]]:
     """開催日欄にある日付を範囲/単日として取得。申込・掲載日欄には使わない。"""
     text = era_to_western(raw)
-    text = norm(text).replace("（", "(").replace("）", ")")
+    text = normalize_date_notation(norm(text).replace("（", "(").replace("）", ")"))
     pat = re.compile(r"(?:(20\d{2})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日?")
     found: list[tuple[date, int, int]] = []
     for m in pat.finditer(text):
@@ -561,12 +598,25 @@ def parse_date_spans(raw: str, base_year: int | None = None, include_past: bool 
             continue
         if y is None and base_year is None and require_year:
             # 詳細記事では開催年の根拠がない月日を未来日として採用しない。
-            continue
+            # ただし曜日が書かれていて、曜日から年が一意に決まる場合は採用する（v3.2.28）。
+            wd = re.match(r"\s*\(\s*([月火水木金土日])", text[m.end():])
+            y = year_from_weekday(mo, day, wd.group(1)) if wd else None
+            if y is None:
+                continue
         yy = y or (base_year or _year_for_month(mo))
         try:
             d = date(yy, mo, day)
         except ValueError:
             continue
+        if not m.group(1):
+            # 年なし日付に曜日があり、基準年では曜日が合わない場合（12月掲載の1月開催など）は曜日で年を決め直す。
+            wd = re.match(r"\s*\(\s*([月火水木金土日])", text[m.end():])
+            if wd and _WEEKDAYS[d.weekday()] != wd.group(1):
+                fixed = year_from_weekday(mo, day, wd.group(1))
+                if fixed is None:
+                    continue
+                yy, d = fixed, date(fixed, mo, day)
+                y = fixed
         # 汎用パーサーの従来互換は維持する。一方、詳細記事は require_year=True
         # とし、本文/URL/公開情報で年を確定できない日付を採用しない。
         if y is None and base_year is None and not require_year and d < TODAY - timedelta(days=30):
@@ -789,7 +839,7 @@ def is_contingency_date_line(line: str) -> bool:
     n = norm(line)
     return any(word in n for word in ("雨天の場合", "雨天時", "雨天中止", "荒天の場合", "荒天時",
                                       "予備日", "延期の場合", "延期となる場合", "延期します",
-                                      "振替日", "予備日程", "中止の場合"))
+                                      "振替日", "予備日程", "中止の場合", "順延"))
 
 
 def extract_url_year(url: str) -> int | None:
@@ -806,8 +856,121 @@ def extract_url_year(url: str) -> int | None:
     return None
 
 
+def jsonld_event_sessions(soup: BeautifulSoup) -> list[dict[str, Any]]:
+    """schema.org の Event（JSON-LD）から開催日・時刻を読む（v3.2.28。タワーホール船堀など The Events Calendar 系）。"""
+    out: list[dict[str, Any]] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, list):
+            for x in node:
+                walk(x)
+        elif isinstance(node, dict):
+            kind = node.get("@type")
+            kinds = kind if isinstance(kind, list) else [kind]
+            if any(str(k).endswith("Event") for k in kinds) and node.get("startDate"):
+                out.append(node)
+            for key in ("@graph", "itemListElement", "item"):
+                if key in node:
+                    walk(node[key])
+
+    for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
+        try:
+            walk(json.loads(script.string or script.get_text() or ""))
+        except (ValueError, TypeError):
+            continue
+    sessions: list[dict[str, Any]] = []
+    for node in out:
+        m1 = re.match(r"(20\d{2})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?", str(node.get("startDate", "")))
+        if not m1:
+            continue
+        m2 = re.match(r"(20\d{2})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?", str(node.get("endDate", "")))
+        try:
+            start = date(int(m1.group(1)), int(m1.group(2)), int(m1.group(3)))
+            end = date(int(m2.group(1)), int(m2.group(2)), int(m2.group(3))) if m2 else start
+        except ValueError:
+            continue
+        if end < start:
+            end = start
+        st = f"{m1.group(4)}:{m1.group(5)}" if m1.group(4) else None
+        et = f"{m2.group(4)}:{m2.group(5)}" if m2 and m2.group(4) else None
+        if st == "00:00" and et in (None, "23:59"):
+            st = et = None                              # 終日イベントの表記
+        sessions.append({"span": (start, end), "start_time": st, "end_time": et,
+                         "name": norm(html_lib.unescape(str(node.get("name", ""))))})
+    return sessions
+
+
+LABELED_DATE_KEYS = ("開催日時", "開催日", "開催期日", "開催期間", "開催日程", "日時", "日程", "日付", "会期", "実施日", "実施日時")
+LABELED_VENUE_KEYS = ("開催場所", "会場", "場所", "実施場所")
+LABELED_ADDRESS_KEYS = ("住所", "所在地", "会場住所")
+
+
+def labeled_fields(soup: BeautifulSoup) -> dict[str, list[str]]:
+    """表（th→td）・定義リスト（dt→dd）・「見出しp＋本文p」の項目を {ラベル: 値の行} で返す（v3.2.28）。
+
+    まいぷれ（table.table01）、アリオ（.schedule の p.heading/p.text）など、本文の行の並びに頼らずに
+    開催日・会場を読むための補助。最初に見つかった値を採用する。
+    """
+    fields: dict[str, list[str]] = {}
+
+    def put(label: str, node: Any) -> None:
+        key = norm(label).strip("：: 　【】〖〗")
+        if not key or len(key) > 12 or key in fields:
+            return
+        value = [norm(x) for x in node.get_text("\n").split("\n") if norm(x)]
+        if value:
+            fields[key] = value
+
+    for tr in soup.find_all("tr"):
+        th, td = tr.find("th"), tr.find("td")
+        if th and td:
+            put(th.get_text(" ", strip=True), td)
+    for dt in soup.find_all("dt"):
+        dd = dt.find_next_sibling("dd")
+        if dd:
+            put(dt.get_text(" ", strip=True), dd)
+    for head in soup.find_all(["p", "div", "span"], class_=re.compile(r"^(?:heading|label|ttl|title)$", re.I)):
+        value = head.find_next_sibling(["p", "div", "span"])
+        if value is not None and len(head.get_text(strip=True)) <= 8:
+            put(head.get_text(" ", strip=True), value)
+    return fields
+
+
+def _first_field(fields: dict[str, list[str]], keys: Iterable[str]) -> list[str]:
+    for key in keys:
+        if fields.get(key):
+            return fields[key]
+    return []
+
+
+def split_venue_and_address(lines: list[str]) -> tuple[str, str]:
+    """「江戸川区立東葛西さくら公園 / 東京都江戸川区東葛西4-10-1 / 東京メトロ…」を会場名と住所に分ける。"""
+    venue, address = "", ""
+    for line in lines:
+        if not address and re.search(r"(?:東京都)?江戸川区[^\s、。]{2,}\d", line):
+            address = re.split(r"[（(／/]|\s(?:最寄|アクセス|東京メトロ|都営|JR)", line, maxsplit=1)[0].strip()
+        elif not venue and not re.search(r"徒歩|駅より|駅から|下車|バス|IC|駐車|駐輪", line):
+            venue = line
+    return venue, address
+
+
+def stage_time_range(text: str) -> tuple[str | None, str | None]:
+    """「開演：13時30分」「終演：16時00分」形式（ホールの公演情報）。"""
+    t = norm(text)
+    ms = re.search(r"開演\s*[：:]?\s*(\d{1,2})\s*(?:時|:|：)\s*(\d{1,2})?", t)
+    me = re.search(r"終演(?:予定)?\s*[：:]?\s*(\d{1,2})\s*(?:時|:|：)\s*(\d{1,2})?", t)
+    if not ms:
+        return None, None
+    start = f"{int(ms.group(1)):02d}:{int(ms.group(2) or 0):02d}"
+    end = f"{int(me.group(1)):02d}:{int(me.group(2) or 0):02d}" if me else None
+    if end and end <= start:
+        end = None
+    return start, end
+
+
 def extract_detail(html: str, page_url: str, default_venue: str | None = None) -> dict[str, Any]:
     soup = BeautifulSoup(html, "html.parser")
+    ld_sessions = jsonld_event_sessions(soup)          # scriptを除去する前に読む
     for el in soup.find_all(["nav", "footer", "header", "aside", "script", "style", "form"]):
         el.decompose()
     # MyPlue等、main/articleタグを使わずコンテンツ用クラスを持つページを優先。
@@ -907,9 +1070,12 @@ def extract_detail(html: str, page_url: str, default_venue: str | None = None) -
             "フリーマーケットやイベント、おでかけ記事などをお届け",
             "まいぷれとは", "シェア mypl_edogawa",
         )
+        # 「掲載ご希望の方はこちら」等はページ上部（見出しの直前）にも出るため、開催日欄より後だけを探す（v3.2.28）。
+        footer_from = next((i for i, line in enumerate(lines)
+                            if norm(line).strip("：:") in ("開催日", "開催日時", "開催期間", "開催場所", "日時")), 0)
         footer_index = next((i for i, line in enumerate(lines)
-                             if any(marker in line for marker in mypl_footer_markers)
-                             or re.match(r"^シェア(?:\s|$)", line)), None)
+                             if i >= footer_from and (any(marker in line for marker in mypl_footer_markers)
+                             or re.match(r"^シェア(?:\s|$)", line))), None)
         if footer_index is not None:
             lines = lines[:footer_index]
         # 詳細ページ上部に出る中止・延期の共通注意書きが見出しより前に残る場合の保険。
@@ -936,7 +1102,7 @@ def extract_detail(html: str, page_url: str, default_venue: str | None = None) -
         # CMSによっては見出しを使わず「開催日：」形式で記載するため、明示ラベルを許可。
         date_lines = [x.split("：", 1)[-1].split(":", 1)[-1].strip()
                       for x in lines
-                      if re.match(r"^(?:開催日|開催日時|開催期間|実施日|実施日時|会期|配信期間|アーカイブ配信期間)\s*[：:]", x)
+                      if re.match(r"^(?:開催日|開催日時|開催期日|開催期間|実施日|実施日時|会期|配信期間|アーカイブ配信期間)\s*[：:]", x)
                       and not any(k in x for k in APPLICATION_DATE_TERMS)]
     else:
         # 同じ開催日時欄の途中に「対象」「定員」等の別見出しが挟まり、
@@ -1006,11 +1172,48 @@ def extract_detail(html: str, page_url: str, default_venue: str | None = None) -
         if len(collapsed) == 1:
             spans = collapsed
             sessions = [{"span": collapsed[0], "start_time": None, "end_time": None}]
+    # v3.2.28: 本文の行の並びで開催日を読めないページの補助。
+    #   (1) 表・定義リストの「開催日」「日程」等の項目（まいぷれ・アリオ等） (2) schema.org Event の JSON-LD（タワーホール等）
+    fields = labeled_fields(soup)
+    if not spans:
+        field_dates = [x for x in _first_field(fields, LABELED_DATE_KEYS) if not is_contingency_date_line(x)]
+        field_text = " ".join(field_dates)
+        field_spans = parse_date_spans(field_text, base_year=published_year, require_year=True) if field_text else []
+        if field_spans:
+            spans = field_spans
+            date_text = field_text
+            time_start, time_end = parse_time_range(field_text)
+            if not time_start:
+                time_start, time_end = parse_time_range(" ".join(_first_field(fields, ("時間", "開催時間"))))
+            sessions = [{"span": sp, "start_time": time_start, "end_time": time_end} for sp in spans]
+    if not spans and ld_sessions:
+        spans = [x["span"] for x in ld_sessions if x["span"][1] >= TODAY - timedelta(days=1)] or [x["span"] for x in ld_sessions]
+        sessions = [{"span": x["span"], "start_time": x["start_time"], "end_time": x["end_time"]} for x in ld_sessions]
+        time_start, time_end = sessions[0]["start_time"], sessions[0]["end_time"]
+        date_text = " ".join(f"{a.isoformat()}〜{b.isoformat()}" for a, b in spans)
+    if spans and not time_start:
+        stage_start, stage_end = stage_time_range(" ".join(lines[:120]))
+        if stage_start and len(spans) == 1:
+            time_start, time_end = stage_start, stage_end
+            for x in sessions:
+                if not x.get("start_time"):
+                    x["start_time"], x["end_time"] = stage_start, stage_end
     venue_text = section_after_heading(lines, VENUE_HEADINGS, stop=ADDRESS_HEADINGS + STOP_HEADINGS)
     address_text = section_after_heading(lines, ADDRESS_HEADINGS, stop=("内容", "対象", "定員", "費用", "料金", "問合せ", "主催", "備考"))
     address_text = clean_location_text(address_text)
     # アクセス案内が住所欄に連結されたサイトでは、住所の先頭部分だけを残す。
     address_text = re.split(r"(?:【(?:電車|バス|車)|(?:電車|バス|車)をご利用の場合|アクセス方法|交通アクセス)", address_text, maxsplit=1)[0].strip()
+    if not venue_text:
+        field_venue, field_address = split_venue_and_address(_first_field(fields, LABELED_VENUE_KEYS))
+        venue_text = field_venue
+        if not address_text:
+            address_text = field_address or split_venue_and_address(_first_field(fields, LABELED_ADDRESS_KEYS))[1]
+    # 「江戸川区立東葛西さくら公園 東京都江戸川区東葛西4-10-1 東京メトロ…」のように会場欄に住所・交通案内が続く場合は分ける（v3.2.28）。
+    m_addr = re.search(r"\s(?:東京都)?江戸川区[^\s、。]{2,}?\d[\d\-－丁目番地号]*", venue_text or "")
+    if m_addr and m_addr.start() > 0:
+        if not address_text:
+            address_text = m_addr.group(0).strip()
+        venue_text = venue_text[:m_addr.start()].strip()
     venue_reg = lookup_venue(venue_text) or lookup_venue(title) or lookup_venue(" ".join(lines[:100]))
     # 固定施設の専用イベント一覧では、詳細記事に会場欄がないことがある。
     # その場合だけ、取得元に設定した既知の施設会場を住所マスタに結びつける。
@@ -1662,7 +1865,9 @@ def _source_rank(ev: Event) -> int:
 
 _CHROME_IMAGE_RE = re.compile(
     r"(?:/shared/(?:site_rn/)?images/|/site_rn/|/icon/|[/_-](?:logo|icon|btn|button|banner|dummy|noimage|"
-    r"no_image|default|spacer|pixel|1x1|loading|spinner|placeholder|brand|twitter|facebook|instagram|youtube|tweet|share|social|x_?icon|sdgs\d*|sns_\w+|qr\w*)(?:[._/-]|\d|$))", re.I)
+    r"no_image|default|spacer|pixel|1x1|loading|spinner|placeholder|brand|twitter|facebook|instagram|youtube|tweet|share|social|x_?icon|sdgs\d*|sns_\w+|qr\w*)(?:[._/-]|\d|$)"
+    r"|/(?:tw|fb|x|line|ig|insta|sns)\.(?:gif|png|svg|jpe?g)(?:[?#]|$)"   # 鶴岡市の tw.gif 等のSNSアイコン（v3.2.28）
+    r"|/img/bigbanner/)", re.I)                                              # アリオの一覧上部バナー（別イベントの告知画像）
 
 
 def is_site_chrome_image(url: str | None) -> bool:
@@ -2659,6 +2864,8 @@ def parse_listing_source(cfg: dict[str, Any]) -> tuple[list[Event], dict[str, An
         path = urlparse(full).path.lower()
         if path.endswith((".pdf", ".jpg", ".png", ".jpeg", ".zip")):
             continue
+        if cfg.get("link_pattern") and not re.search(cfg["link_pattern"], full):
+            continue
         parent = a.find_parent(["article", "li", "tr", "section", "div"]) or a.parent
         context = norm(parent.get_text(" ", strip=True)) if parent else title
         if cfg.get("context_ancestors"):
@@ -3086,6 +3293,21 @@ def monitor_annual_events_page() -> dict[str, Any]:
     return status
 
 
+def cultural_center_offsite_venue(url: str) -> str | None:
+    """休館中特別公演の詳細ページから「会場」を読む（例: 小松川さくらホール（東大島駅より徒歩約10分））。"""
+    html, _meta = fetch_text(url, timeout=15)
+    if not html:
+        return None
+    soup = BeautifulSoup(html, "html.parser")
+    lines = [norm(x) for x in soup.get_text("\n").split("\n") if norm(x)]
+    for i, line in enumerate(lines):
+        if line.strip("：:") == "会場" and i + 1 < len(lines):
+            return re.split(r"[（(]", lines[i + 1], maxsplit=1)[0].strip() or None
+        if line.startswith(("会場：", "会場:")):
+            return re.split(r"[（(]", line[3:], maxsplit=1)[0].strip() or None
+    return None
+
+
 def parse_cultural_center_calendar(months: int = 12) -> tuple[list[Event], dict[str, Any]]:
     """総合文化センターの月間カレンダー表を直接読む。記事リンクを総当たりしない。"""
     name = "総合文化センター・月間カレンダー"
@@ -3109,8 +3331,11 @@ def parse_cultural_center_calendar(months: int = 12) -> tuple[list[Event], dict[
             day_text = norm(cells[0].get_text(" ", strip=True))
             title_cell = cells[2]
             title = norm(title_cell.get_text(" ", strip=True))
-            if not title or any(x in title for x in ("休館", "休演", "イベント掲載")):
+            # 2026年4月〜2027年11月は改修で休館中。「休館中特別公演」は他会場で開くので除外しない（v3.2.28）。
+            if not title or "休演" in title or "イベント掲載" in title or ("休館" in title and "公演" not in title):
                 continue
+            if re.search(r"作品募集|出演者募集|出品者募集", title):
+                continue                                # 募集の告知（開始日は申込開始日で、催しの日ではない）
             day_match = re.search(r"\d{1,2}", day_text)
             if not day_match:
                 continue
@@ -3134,8 +3359,14 @@ def parse_cultural_center_calendar(months: int = 12) -> tuple[list[Event], dict[
             img = title_cell.find("img", src=True)
             if img:
                 image = urljoin(page_url, img["src"])
+            venue = "江戸川区総合文化センター"
+            if "休館中" in title and detail_url != page_url and TODAY <= event_day <= TODAY + timedelta(days=MAX_EVENT_DISPLAY_DAYS):
+                venue = cultural_center_offsite_venue(detail_url) or ""
+                if not venue:
+                    _record_rejection(status, "offsite_venue_unknown", title)
+                    continue
             _append_direct_event(events, status, title=title, spans=[(event_day, event_day)],
-                                 venue="江戸川区総合文化センター", url=detail_url,
+                                 venue=venue, url=detail_url,
                                  source=name, start_time=start, description=title, image_url=image)
     status["status"] = "ok" if events else ("calendar_fetch_failed" if not status.get("calendar_months_successful") else "zero_valid_events")
     return events, status
@@ -3360,12 +3591,13 @@ LISTING_SOURCES = [
     {"name": "篠崎公園", "url": "https://www.tokyo-park.or.jp/park/shinozaki/news/index.html", "default_venue": "篠崎公園", "category": "区内公共・公園", "priority": 2, "max_details": 70},
     {"name": "大島小松川公園", "url": "https://www.tokyo-park.or.jp/park/ojima-komatsugawa/news/index.html", "default_venue": "大島小松川公園", "category": "区内公共・公園", "priority": 2, "max_details": 70},
     {"name": "魔法の文学館", "url": "https://kikismuseum.jp/category/event/", "default_venue": "魔法の文学館", "category": "区内公共・文化", "priority": 2, "max_details": 50},
-    {"name": "タワーホール船堀", "url": "https://www.towerhall.jp/events/list/", "default_venue": "タワーホール船堀", "category": "区内公共・文化", "priority": 2, "max_details": 80},
+    {"name": "タワーホール船堀", "url": "https://www.towerhall.jp/events/list/", "default_venue": "タワーホール船堀", "category": "区内公共・文化", "priority": 2, "max_details": 80,
+     # 一覧の題名は「定期演奏会」等でイベント語を含まないことが多い。個別催事ページ(/event/tribe_events-NNNN/)は全件読む。
+     "accept_all_detail_links": True, "link_pattern": r"/event/tribe_events-\d+"},
     {"name": "葛西臨海水族園", "url": "https://www.tokyo-zoo.net/zoo/kasai/", "default_venue": "葛西臨海水族園", "category": "区内公共・文化", "priority": 2, "max_details": 80},
     {"name": "江戸川レクリエーション公園", "url": "https://edogawa-recreation.com/event/", "default_venue": "総合レクリエーション公園サービスセンター", "category": "区内公共・公園", "priority": 2, "max_details": 100},
     {"name": "新川さくら館", "url": "https://sakurakan-edogawa.jp/topics/", "default_venue": "新川さくら館", "category": "区内公共・文化", "priority": 2, "max_details": 70},
     {"name": "江戸川まいぷれ", "url": "https://edogawa.mypl.net/event/", "default_venue": None, "category": "地域・まいぷれ", "priority": 4, "max_details": 120},
-    {"name": "アリオ葛西", "url": "https://kasai.ario.jp/event/", "default_venue": "アリオ葛西", "category": "商業施設", "priority": 8, "max_details": 80},
     {"name": "TRXフリーマーケット", "url": "https://trx.jp/", "default_venue": None, "category": "地域・フリーマーケット", "priority": 4, "max_details": 100},
 ]
 
@@ -3382,6 +3614,9 @@ SCHOOL_SOURCES = [
 _TSURUOKA_DATE = re.compile(
     r"(\d{1,2})月\s*(\d{1,2})日(?:\s*[（(]([月火水木金土日])[）)])?"
     r"(?:\s*[～〜~－-]\s*(?:(\d{1,2})月\s*)?(\d{1,2})日(?:\s*[（(]([月火水木金土日])[）)])?)?")
+
+
+TSURUOKA_IMAGE_URL = "https://shulavan.github.io/img/tsuruokabussan.jpg"   # 2026-12-03 物産展会場で撮影（利用者提供）
 
 
 def tsuruoka_row_span(date_text: str, fiscal_year: int) -> tuple[date, date] | None:
@@ -3447,7 +3682,7 @@ def _tsuruoka_table_events(soup: BeautifulSoup, url: str, status: dict[str, Any]
             continue
         seen.add(fingerprint)
         ev = make_event(title, span, reg.get("name", place_text), reg.get("address", ""), url,
-                        "鶴岡市公式・江戸川区内会場", category="友好都市・物産展", image_url=None, priority=4,
+                        "鶴岡市公式・江戸川区内会場", category="友好都市・物産展", image_url=TSURUOKA_IMAGE_URL, priority=4,
                         description="鶴岡市（江戸川区の友好都市）の催し。予定は変更・中止する場合があります。")
         if ev:
             out.append(ev)
@@ -3469,8 +3704,8 @@ def parse_tsuruoka_source() -> tuple[list[Event], dict[str, Any]]:
     soup = BeautifulSoup(html, "html.parser")
     h1 = soup.find("h1")
     base_title = norm(h1.get_text(" ", strip=True)) if h1 else "鶴岡市観光物産展"
-    # 鶴岡市ページの og:image はXなどの共通アイコンで、物産展固有の画像ではないため使わない（画像なし）。
-    image_url = None
+    # 鶴岡市ページの og:image はXなどの共通アイコン（tw.gif）で物産展固有の画像ではない。利用者撮影の写真を使う（v3.2.28）。
+    image_url = TSURUOKA_IMAGE_URL
     out: list[Event] = _tsuruoka_table_events(soup, url, status)
     if status["candidate_blocks"]:
         status["status"] = "ok" if out else "zero_valid_events"
@@ -3512,6 +3747,126 @@ def parse_tsuruoka_source() -> tuple[list[Event], dict[str, Any]]:
     status["status"] = "ok" if out else ("no_event_candidates" if not status["candidate_blocks"] else "zero_valid_events")
     return out, status
 
+
+
+ARIO_KASAI = {"name": "アリオ葛西", "url": "https://kasai.ario.jp/event/", "venue": "アリオ葛西",
+              "address": "東京都江戸川区東葛西9-3-3", "category": "商業施設", "priority": 8, "max_details": 40}
+# セール・ポイント・クーポン等、来場して参加する催しではない告知（一覧のカテゴリ・題名で判定）。
+ARIO_NON_EVENT = re.compile(r"キャンペーン$|^キャンペーン|請求時|%\s*OFF|％\s*OFF|ポイント|クーポン|抽選|くじ|プレゼント|セール|"
+                            r"開催告知|割引|おトク|お得|nanaco|LINE|公式SNS|新店|オープン|が更新|サイト「", re.I)
+
+
+def ario_schedule(html: str, page_url: str) -> dict[str, Any]:
+    """アリオ葛西のイベント詳細（.schedule の 日程/時間/場所、og:image）を読む。"""
+    soup = BeautifulSoup(html, "html.parser")
+    rows: dict[str, str] = {}
+    for div in soup.select(".schedule > div"):
+        head, text = div.find(class_="heading"), div.find(class_="text")
+        if head and text:
+            rows[norm(head.get_text(" ", strip=True))] = norm(text.get_text(" ", strip=True))
+    title_node = soup.find(class_="titles")
+    title_el = title_node.find(class_="title") if title_node else None
+    title = norm(title_el.get_text(" ", strip=True)) if title_el else ""
+    if not title and soup.title:
+        title = norm(re.split(r"[｜|]", soup.title.get_text(" ", strip=True))[0])
+    og = soup.find("meta", property="og:image")
+    image = urljoin(page_url, og["content"].strip()) if og and og.get("content") else None
+    spans: list[tuple[date, date]] = []
+    for m in re.finditer(r"(20\d{2})/(\d{1,2})/(\d{1,2})(?:\s*\([^)]*\))?(?:\s*[〜～~-]\s*(20\d{2})/(\d{1,2})/(\d{1,2}))?",
+                         rows.get("日程", "")):
+        try:
+            a = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            b = date(int(m.group(4)), int(m.group(5)), int(m.group(6))) if m.group(4) else a
+        except ValueError:
+            continue
+        if b >= a:
+            spans.append((a, b))
+    time_text = rows.get("時間", "")
+    start, end = parse_time_range(time_text)
+    if not start:
+        mt = re.search(r"(\d{1,2}):(\d{2})", time_text)    # 「①11:00～ ②14:00～」は最初の回の開始だけ
+        if mt:
+            start = f"{int(mt.group(1)):02d}:{mt.group(2)}"
+    body = soup.find(class_="schedule-block")
+    desc_node = body.find_previous("div") if body else None
+    description = norm(desc_node.get_text(" ", strip=True))[:600] if desc_node else ""
+    return {"title": title, "spans": spans, "start_time": start, "end_time": end, "place": rows.get("場所", ""),
+            "image_url": None if is_site_chrome_image(image) else image, "description": description,
+            "has_schedule": bool(rows)}
+
+
+def parse_ario_kasai() -> tuple[list[Event], dict[str, Any]]:
+    """アリオ葛西のイベント一覧→詳細ページ（v3.2.28）。
+
+    一覧の日付は「12/05(土)」と年が無いが、詳細ページの「日程」は「2026/12/05(土)」と年付きで書かれている。
+    リンク・画像は各イベントの詳細ページ（/event/<ID>/）とその og:image を使う。
+    """
+    cfg = ARIO_KASAI
+    html, meta = fetch_text(cfg["url"], timeout=18)
+    status = {"name": cfg["name"], **meta, "status": "failed", "candidate_links": 0, "detail_success": 0,
+              "accepted": 0, "rejected": {}, "skipped_non_event": []}
+    if not html:
+        return [], status
+    soup = BeautifulSoup(html, "html.parser")
+    items: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for a in soup.find_all("a", href=True):
+        url = urljoin(cfg["url"], a["href"].strip())
+        m = re.search(r"/event/(\d{6,})/?$", urlparse(url).path)
+        if not m or m.group(1) in seen:
+            continue
+        li = a.find_parent("li") or a
+        heading = li.find(class_="heading")
+        category = norm(heading.get_text(" ", strip=True)) if heading else ""
+        title_el = li.find(class_="title")
+        if title_el:
+            title = norm(title_el.get_text(" ", strip=True))
+        else:   # 題名の要素が無い版: 「見る・作る・買う 12/05(土) ふれあいフェスタ」からカテゴリと日付を外す
+            title = norm(a.get_text(" ", strip=True))
+            if category and title.startswith(category):
+                title = title[len(category):].strip()
+            title = re.sub(r"^(?:(?:\d{1,2}/\d{1,2}\s*\([^)]*\)|毎月[^ ]*|〜|～|、)\s*)+", "", title).strip()
+        if not title or not heading:
+            continue                                    # 一覧上部のバナー（画像だけのリンク）は一覧本体の行で拾う
+        seen.add(m.group(1))
+        if ARIO_NON_EVENT.search(category) or ARIO_NON_EVENT.search(title) or "毎月" in norm(a.get_text(" ", strip=True)):
+            if len(status["skipped_non_event"]) < 15:
+                status["skipped_non_event"].append(title[:40])
+            continue
+        items.append({"url": url.rstrip("/") + "/", "title": title, "category": category})
+    status["candidate_links"] = len(items)
+    items = items[: cfg["max_details"]]
+    events: list[Event] = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        pages = list(pool.map(lambda it: fetch_text(it["url"], timeout=15)[0], items))
+    for item, page in zip(items, pages):
+        if not page:
+            _record_rejection(status, "detail_fetch_failed", item["title"])
+            continue
+        d = ario_schedule(page, item["url"])
+        if d["has_schedule"]:
+            status["detail_success"] += 1
+        if not d["spans"]:
+            _record_rejection(status, "no_event_date", item["title"])
+            continue
+        title = d["title"] or item["title"]
+        place = d["place"]
+        venue = f"{cfg['venue']} {place}".strip() if place and cfg["venue"] not in place else (place or cfg["venue"])
+        for span in d["spans"]:
+            if span[1] < TODAY:
+                _record_rejection(status, "past_event", title)
+                continue
+            ev = make_event(title, span, venue, cfg["address"], item["url"], cfg["name"], category=cfg["category"],
+                            default_venue=cfg["venue"], start_time=d["start_time"], end_time=d["end_time"],
+                            image_url=d["image_url"], priority=cfg["priority"],
+                            description=(d["description"] or title)[:2000])
+            if ev:
+                events.append(ev)
+                status["accepted"] += 1
+            else:
+                _record_rejection(status, diagnose_rejection(title, span, venue, cfg["address"], item["url"]), title)
+    status["status"] = "ok" if events else ("no_event_candidates" if not items else "zero_valid_events")
+    return events, status
 
 
 ASAHI_STARTUP_DETAIL_URL = "https://www.shinkin-sogyo.net/search_seminar/list/detail/id=1454"
@@ -3813,6 +4168,8 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
             all_events.extend(events); reports["sources"][label] = status
         tsuruoka_events, tsuruoka_status = parse_tsuruoka_source()
         all_events.extend(tsuruoka_events); reports["sources"]["鶴岡市・江戸川区内物産展"] = tsuruoka_status
+        ario_events, ario_status = parse_ario_kasai()
+        all_events.extend(ario_events); reports["sources"][ario_status["name"]] = ario_status
         # Kintone/KViewer は内容・取得仕様の確認が終わるまで収集対象外。
         # 書式が一定でない資料(月間PDF)と、規則で日付を読めなかった施設の告知文は、AI(Gemini)で解釈する。
         ai_candidates: list[dict[str, Any]] = []
@@ -3820,7 +4177,11 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
             ai_candidates.extend(src_status.pop("ai_candidates", []))
         try:
             from edogawa_ai_sources import collect_ai_events
-            ai_events, ai_status = collect_ai_events(sys.modules[__name__], ai_candidates)
+            from edogawa_ai_sources import PAGE_SOURCES as _AI_PAGE_SOURCES
+            # アリオ葛西は詳細ページを直接読む。直接読めなかった時だけ、一覧ページをGeminiで読む予備経路を使う。
+            ai_page_sources = [x for x in _AI_PAGE_SOURCES
+                               if x["name"] != "アリオ葛西" or not ario_status.get("accepted")]
+            ai_events, ai_status = collect_ai_events(sys.modules[__name__], ai_candidates, page_sources=ai_page_sources)
             all_events.extend(ai_events)
         except Exception as ai_error:
             ai_status = {"name": "AI資料・告知文（Gemini）", "status": "failed", "accepted": 0,
