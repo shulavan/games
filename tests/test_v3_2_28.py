@@ -223,7 +223,7 @@ class CulturalCenterTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(app.APP_VERSION, "3.2.31")
+        self.assertEqual(app.APP_VERSION, "3.2.32")
 
 
 if __name__ == "__main__":
@@ -497,3 +497,55 @@ class V3231RealDataTests(unittest.TestCase):
         taiyo = next(e for e in events if "太陽を盗んだ男" in e.title)
         self.assertIn("13:40 / 18:00", taiyo.description)
         self.assertIn("/up/b.jpg", taiyo.image_url)
+
+
+# ---------------- v3.2.32: v3.2.31 の ics（373件）で残っていた重複 ----------------
+class V3232DuplicateTests(unittest.TestCase):
+    def _pair(self, t_official, t_other, other_source, **kw):
+        official = _ev(t_official, "江戸川区公式イベントカレンダー", "区公式", latitude=35.653355, longitude=139.880692,
+                       venue=kw.get("v1", "アリオ葛西1階ウエストコート"), address=kw.get("a1", "江戸川区東葛西9丁目3番地3号"),
+                       start_time=kw.get("t1"), url="https://www.city.edogawa.tokyo.jp/event/x.html")
+        other = _ev(t_other, other_source, kw.get("cat2", "区公式"), latitude=35.653355, longitude=139.880692,
+                    venue=kw.get("v2", "アリオ葛西ウエストコート"), address=kw.get("a2", "アリオ葛西(東京都江戸川区東葛西9-3-3)"),
+                    start_time=kw.get("t2"), url="https://www.city.edogawa.tokyo.jp/documents/71775/hp1112.pdf")
+        return app.merge_events([other, official])
+
+    def test_sdgs_pdf_copy_of_fureai_festa_merges_into_ward_calendar(self):
+        merged = self._pair("江戸川区障害者週間イベント みんなで楽しむふれあいフェスタ2026inアリオ葛西",
+                            "江戸川区障害者週間イベント ふれあいフェスタ2026", "AI資料: SDGsシーズン 事業・イベント一覧", t1="10:00")
+        self.assertEqual([e.title for e in merged], ["江戸川区障害者週間イベント みんなで楽しむふれあいフェスタ2026inアリオ葛西"])
+        self.assertEqual(merged[0].source, "江戸川区公式イベントカレンダー")
+
+    def test_same_title_from_sdgs_pdf_merges(self):
+        merged = self._pair("2026えどがわボランティアフェスティバル", "2026えどがわボランティアフェスティバル",
+                            "AI資料: SDGsシーズン 事業・イベント一覧")
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0].source, "江戸川区公式イベントカレンダー")
+
+    def test_modifier_in_title_still_merges_same_place(self):
+        merged = self._pair("新川さくら館 いきいきひろば健康講座", "100歳になってもしっかり歩く「いきいきひろば健康講座」",
+                            "AI告知文: 新川さくら館", cat2="区内文化", v1="新川さくら館", a1="江戸川区船堀7丁目15番12号",
+                            v2="新川さくら館", a2="江戸川区船堀7丁目15番12号")
+        self.assertEqual([e.title for e in merged], ["新川さくら館 いきいきひろば健康講座"])
+
+    def test_different_festivals_on_same_day_stay_separate(self):
+        a = _ev("江戸川区障害者週間イベント みんなで楽しむふれあいフェスタ2026inアリオ葛西", "江戸川区公式イベントカレンダー", "区公式",
+                venue="アリオ葛西", address="江戸川区東葛西9丁目3番地3号", latitude=35.653355, longitude=139.880692)
+        b = _ev("葛西臨海公園パークアウトドアフェスタ2026 ~みんなで楽しむスポーツ体験~", "江戸川まいぷれ", "地域・まいぷれ",
+                venue="葛西臨海公園", address="江戸川区臨海町6丁目", latitude=35.642514, longitude=139.859812)
+        self.assertEqual(len(app.merge_events([a, b])), 2)
+
+    def test_ai_documents_rank_below_ward_calendar(self):
+        doc = _ev("x", "AI資料: SDGsシーズン 事業・イベント一覧", "区公式")
+        self.assertEqual(app._source_rank(doc), 1)
+
+    def test_events_from_the_same_pdf_are_not_merged_by_url(self):
+        pdf = "https://www.city.edogawa.tokyo.jp/documents/71775/hp1112.pdf"
+        official = _ev("2026えどがわボランティアフェスティバル", "江戸川区公式イベントカレンダー", "区公式",
+                       venue="タワーホール船堀", address="江戸川区船堀4丁目1番1号", url="https://www.city.edogawa.tokyo.jp/event/v.html")
+        copy = _ev("2026えどがわボランティアフェスティバル", "AI資料: SDGsシーズン 事業・イベント一覧", "区公式",
+                   venue="タワーホール船堀", address="江戸川区船堀4丁目1番1号", url=pdf)
+        other = _ev("サイエンスショー", "AI資料: SDGsシーズン 事業・イベント一覧", "区公式",
+                    venue="中央図書館", address="江戸川区中央3丁目1番3号", url=pdf)
+        merged = app.merge_events([copy, other, official])
+        self.assertEqual(sorted(e.title for e in merged), ["2026えどがわボランティアフェスティバル", "サイエンスショー"])
