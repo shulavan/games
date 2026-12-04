@@ -652,7 +652,8 @@ class TsuruokaImageUnit(unittest.TestCase):
              patch.object(app, "TODAY", date(2026, 11, 27)):
             events, _ = app.parse_tsuruoka_source()
         self.assertTrue(events)
-        self.assertTrue(all(e.image_url is None for e in events))
+        # v3.2.28: X(tw.gif)アイコンは使わず、利用者撮影の物産展写真を使う
+        self.assertTrue(all(e.image_url == app.TSURUOKA_IMAGE_URL for e in events))
 
     def test_social_share_icons_are_site_chrome(self):
         for url in ("https://e.jp/img/icon_x.png", "https://e.jp/img/twitter.png", "https://e.jp/img/share_facebook.png",

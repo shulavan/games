@@ -267,7 +267,7 @@ class TsuruokaTableUnit(unittest.TestCase):
         self.assertEqual([(a, b) for a, b, _ in got], [("2026-12-03", "2026-12-04"), ("2026-12-15", "2026-12-17")])
         self.assertIn("観光物産展(西葛西駅 南口広場)", got[0][2])
         self.assertIn("グリーンパレス物産市", got[1][2])
-        self.assertTrue(all(e.category == "友好都市・物産展" and e.image_url is None for e in events))
+        self.assertTrue(all(e.category == "友好都市・物産展" and e.image_url == app.TSURUOKA_IMAGE_URL for e in events))
         self.assertEqual(st["status"], "ok")
 
     def test_station_square_variants_fall_back_to_the_station_pin_and_keep_the_real_place_name_in_the_title(self):
