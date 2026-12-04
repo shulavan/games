@@ -223,8 +223,193 @@ class CulturalCenterTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(app.APP_VERSION, "3.2.28")
+        self.assertEqual(app.APP_VERSION, "3.2.30")
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------- 区公式優先の重複統合 ----------------
+def _ev(title, source, category, **kw):
+    base = dict(title=title, start_date="2026-12-05", end_date="2026-12-05", venue="", address="", url="",
+                category=category, source=source)
+    base.update(kw)
+    return app.Event(**base)
+
+
+class OfficialFirstMergeTests(unittest.TestCase):
+    def test_fureai_festa_merges_into_the_ward_record_and_fills_blanks(self):
+        official = _ev("江戸川区障害者週間イベント みんなで楽しむふれあいフェスタ2026inアリオ葛西",
+                       "江戸川区公式イベントカレンダー", "区公式", venue="アリオ葛西1階ウエストコート",
+                       address="東京都江戸川区東葛西9-3-3", url="https://www.city.edogawa.tokyo.jp/event/1205ario.html",
+                       image_url="https://www.city.edogawa.tokyo.jp/images/75127/1205ario1.jpg", priority=1)
+        ario = _ev("ふれあいフェスタ", "アリオ葛西", "商業施設", venue="アリオ葛西 1階 正面入口ウエストコート，1階 GU前",
+                   address="東京都江戸川区東葛西9-3-3", url="https://kasai.ario.jp/event/1600006276/",
+                   start_time="10:00", end_time="17:00", description="ステージプログラム・体験コーナー",
+                   image_url="https://kasai.ario.jp/app/16/img/event/1600006276/img_3sgbq72j64aow.jpg", priority=8)
+        merged = app.merge_events([ario, official])
+        self.assertEqual(len(merged), 1)
+        ev = merged[0]
+        self.assertEqual(ev.title, official.title)                       # 区公式の題名・リンク・画像を優先
+        self.assertEqual(ev.url, "https://www.city.edogawa.tokyo.jp/event/1205ario.html")
+        self.assertEqual(ev.image_url, "https://www.city.edogawa.tokyo.jp/images/75127/1205ario1.jpg")
+        self.assertEqual(ev.category, "区公式")
+        self.assertEqual((ev.start_time, ev.end_time), ("10:00", "17:00"))   # 区公式に無い時刻はアリオから補完
+        self.assertIn("ステージ", ev.description)
+        self.assertIn("https://kasai.ario.jp/event/1600006276/", ev.source_urls)
+
+    def test_official_empty_image_is_filled_from_duplicate(self):
+        official = _ev("みんなで楽しむふれあいフェスタ2026inアリオ葛西", "江戸川区公式イベントカレンダー", "区公式",
+                       venue="アリオ葛西", address="東京都江戸川区東葛西9-3-3", url="https://www.city.edogawa.tokyo.jp/event/x.html")
+        ario = _ev("ふれあいフェスタ", "アリオ葛西", "商業施設", venue="アリオ葛西", address="東京都江戸川区東葛西9-3-3",
+                   url="https://kasai.ario.jp/event/1600006276/", image_url="https://kasai.ario.jp/app/16/img/event/1600006276/a.jpg")
+        ev = app.merge_events([official, ario])[0]
+        self.assertEqual(ev.url, "https://www.city.edogawa.tokyo.jp/event/x.html")
+        self.assertEqual(ev.image_url, "https://kasai.ario.jp/app/16/img/event/1600006276/a.jpg")
+
+    def test_short_title_alone_does_not_merge_different_places_or_two_private_sources(self):
+        official = _ev("みんなで楽しむふれあいフェスタ2026", "江戸川区公式イベントカレンダー", "区公式",
+                       venue="グリーンパレス", address="東京都江戸川区松島1-38-1")
+        ario = _ev("ふれあいフェスタ", "アリオ葛西", "商業施設", venue="アリオ葛西", address="東京都江戸川区東葛西9-3-3")
+        self.assertEqual(len(app.merge_events([official, ario])), 2)
+        a = _ev("クリスマスコンサート", "タワーホール船堀", "区内公共・文化", venue="タワーホール船堀", address="江戸川区船堀4-1-1")
+        b = _ev("Xマスクリスマスコンサートとオペラ", "江戸川まいぷれ", "地域・まいぷれ", venue="タワーホール船堀", address="江戸川区船堀4-1-1")
+        self.assertFalse(app.official_covers(a, b))
+
+
+# ---------------- クボタスピアーズ（えどりく開催のみ） ----------------
+SPEARS = """<html><body><main>
+<div class="match"><p class="date"><span>2026</span><span>12.13</span></p><p>Sun / 14:30</p>
+ <table><tr><td><img alt="クボタスピアーズ船橋・東京ベイ"></td><td>-<br>VS<br>-</td><td><img alt="ヤマハ静岡ブルーレヴズ"></td></tr></table>
+ <p><a href="https://league-one.jp/stadium/8">東京 秩父宮ラグビー場</a></p></div>
+<div class="match"><p class="date"><span>2027</span><span>01.16</span></p><p>Sat / 14:30</p>
+ <table><tr><td><img alt="クボタスピアーズ船橋・東京ベイ"></td><td>-<br>VS<br>-</td><td><img alt="三菱重工相模原ダイナボアーズ"></td></tr></table>
+ <p>NTT ジャパンラグビー リーグワン 2026-27</p><p><a href="https://league-one.jp/stadium/4">東京 スピアーズえどりくフィールド</a></p></div>
+<div class="match"><p class="date"><span>2027</span><span>03.13</span></p><p>Sat / 00:00 試合時間未定</p>
+ <table><tr><td><img alt="クボタスピアーズ船橋・東京ベイ"></td><td>-</td><td><img alt="リコーブラックラムズ東京"></td></tr></table>
+ <p><a href="https://league-one.jp/stadium/4">東京 スピアーズえどりくフィールド</a></p></div>
+</main></body></html>"""
+
+
+class SpearsTests(unittest.TestCase):
+    def test_only_edoriku_games(self):
+        with patch.object(app, "fetch_text", side_effect=fake_fetch({"https://www.kubota-spears.com/calendar/2026/": SPEARS})), \
+             patch.object(app, "TODAY", DEC4):
+            events, status = app.parse_spears_edoriku()
+        got = [(e.start_date, e.start_time, e.title) for e in events]
+        self.assertEqual(got[0], ("2027-01-16", "14:30", "クボタスピアーズ船橋・東京ベイ vs 三菱重工相模原ダイナボアーズ"))
+        self.assertEqual(got[1][:2], ("2027-03-13", None))       # 「00:00 試合時間未定」は時刻なし
+        self.assertNotIn("2026-12-13", [x[0] for x in got])       # 秩父宮開催は対象外
+        self.assertTrue(all("清新町" in e.address for e in events))
+
+
+# ---------------- 船堀シネパル ----------------
+CINEPAL = """<html><body><main><h2>上映中の作品</h2>
+<h4>わたしの知らない子どもたち</h4><img src="/tower/wp-content/uploads/2024/02/main-1.jpg"><p>上映中</p>
+<p><strong>【 12月4日(金)～12月24日(木) 】</strong></p><p>① 10時30分</p><p><strong>12月24日(木)終了 150分</strong></p>
+<p><a href="https://k2pic.com/film/wsk">公式HP</a></p>
+<h4>ゴジラ-0.0</h4><img src="/tower/wp-content/uploads/2024/12/godzilla.jpg"><p>上映中</p>
+<p><strong>【 11月3日(火)～12月24日(木) 】</strong></p><p>① 10時00分　② 12時50分　③ 15時40分　④ 18時30分</p>
+<h4>SUKIYAKI 上を向いて歩こう</h4><img src="/tower/wp-content/uploads/2025/09/sukiyaki.jpg"><p><strong>2026年12月25日(金)よりロードショー</strong></p>
+</main></body></html>"""
+
+
+class CinepalTests(unittest.TestCase):
+    def test_films_become_period_events_with_showtimes(self):
+        with patch.object(app, "fetch_text", side_effect=fake_fetch({app.CINEPAL_URL: CINEPAL})), patch.object(app, "TODAY", DEC4):
+            events, status = app.parse_cinepal()
+        by = {e.title: e for e in events}
+        self.assertEqual(set(by), {"【映画】わたしの知らない子どもたち", "【映画】ゴジラ-0.0"})
+        w = by["【映画】わたしの知らない子どもたち"]
+        self.assertEqual((w.start_date, w.end_date), ("2026-12-04", "2026-12-24"))
+        self.assertIn("10:30", w.description)
+        self.assertEqual(w.image_url, "https://www.towerhall.jp/tower/wp-content/uploads/2024/02/main-1.jpg")
+        g = by["【映画】ゴジラ-0.0"]
+        self.assertEqual(g.start_date, "2026-11-03")
+        self.assertIn("10:00 / 12:50 / 15:40 / 18:30", g.description)
+        self.assertIsNone(g.start_time)                          # 期間は終日扱い（回ごと・日ごとに分けない）
+
+
+# ---------------- AI取得元（ライブハウス・劇団・東京23FC） ----------------
+class AiPageSourceTests(unittest.TestCase):
+    def test_new_sources_are_registered(self):
+        import edogawa_ai_sources as ai
+        names = {x["name"] for x in ai.PAGE_SOURCES}
+        self.assertTrue({"ライブシアターオルフェウス", "BUSHBASH", "劇団フーダニット", "東京23FC（えどりく開催）"} <= names)
+
+    def test_23fc_keeps_only_edoriku_games(self):
+        import edogawa_ai_sources as ai
+        src = next(x for x in ai.PAGE_SOURCES if x["name"].startswith("東京23FC"))
+        parsed = {"events": [
+            {"date": "2027-01-17", "title": "東京23FC vs A", "start_time": "13:00", "end_time": "", "venue": "スピアーズえどりくフィールド",
+             "address": "", "kind": "event", "notes": "", "weekday": "日", "confidence": 0.95, "evidence": "スピアーズえどりくフィールド"},
+            {"date": "2027-01-24", "title": "東京23FC vs B", "start_time": "13:00", "end_time": "", "venue": "味の素フィールド西が丘",
+             "address": "", "kind": "event", "notes": "", "weekday": "日", "confidence": 0.95, "evidence": "味の素フィールド西が丘"}]}
+        status, events = {"accepted": 0, "rejected": {}}, []
+        with patch.object(app, "TODAY", DEC4):
+            ai._accept_rows(app, parsed, source_name="AI告知文: 東京23FC", url="https://tokyo23fc.jp/result/", venue_default="",
+                            address_default="", category="スポーツ観戦", priority=4, grounding_text=None, status=status,
+                            events=events, seen=set(), venue_filter=src["venue_filter"], venue_override=src["venue_override"])
+        self.assertEqual([e.title for e in events], ["東京23FC vs A"])
+        self.assertIn("清新町", events[0].address)
+        self.assertEqual(status["rejected"].get("outside_target_venue"), 1)
+
+    def test_bushbash_month_pages(self):
+        import edogawa_ai_sources as ai
+        src = next(x for x in ai.PAGE_SOURCES if x["name"] == "BUSHBASH")
+        fetched = []
+
+        class Fake:
+            TODAY = DEC4
+            norm = staticmethod(app.norm)
+
+            @staticmethod
+            def fetch_text(url, timeout=15):
+                fetched.append(url)
+                return None, {"http_status": 404}
+        ai.discover_page_candidates(Fake, [src], {"page_sources": []})
+        self.assertEqual(fetched, ["https://bushbash.org/schedule/2026/12/", "https://bushbash.org/schedule/2027/01/"])
+
+
+# ---------------- 地下鉄博物館・関口美術館（期間の催し） ----------------
+def _row(**kw):
+    base = {"date": "", "end_date": "", "title": "", "start_time": "", "end_time": "", "venue": "", "address": "",
+            "kind": "event", "notes": "", "weekday": "", "confidence": 0.95, "evidence": ""}
+    base.update(kw)
+    return base
+
+
+class MuseumPeriodTests(unittest.TestCase):
+    def run_rows(self, src_name, rows):
+        import edogawa_ai_sources as ai
+        src = next(x for x in ai.PAGE_SOURCES if x["name"] == src_name)
+        status, events = {"accepted": 0, "rejected": {}}, []
+        with patch.object(app, "TODAY", DEC4), \
+             patch.object(app, "geocode_edogawa_location", return_value=(35.66, 139.87, "test")):
+            ai._accept_rows(app, {"events": rows}, source_name=f"AI告知文: {src_name}", url=src["pages"][0],
+                            venue_default=src.get("venue", ""), address_default=src.get("address", ""),
+                            category=src["category"], priority=src["priority"], grounding_text=None, status=status,
+                            events=events, seen=set(), ward_confirmed=True, venue_address_map=src.get("venue_address_map"))
+        return events, status
+
+    def test_subway_museum_special_exhibition_is_one_period_event(self):
+        events, _ = self.run_rows("地下鉄博物館", [_row(
+            date="2026-12-15", end_date="2027-03-14", weekday="火",
+            title="特別展「東京メトロ東西線とJR線 相互直通運転60年のあゆみ展 東西線を走ったパープルライン」")])
+        self.assertEqual(len(events), 1)
+        self.assertEqual((events[0].start_date, events[0].end_date), ("2026-12-15", "2027-03-14"))
+        self.assertIn("東葛西6-3-1", events[0].address)
+
+    def test_ongoing_exhibition_is_kept_and_buildings_get_their_own_address(self):
+        events, status = self.run_rows("関口美術館", [
+            _row(date="2026-11-14", end_date="2027-03-14", weekday="土", venue="関口美術館 東館",
+                 title="印象派の夜明け前 バルビゾン派 Barbizon"),
+            _row(date="2026-10-31", end_date="2027-03-14", weekday="土", venue="関口美術館",
+                 title="柳原義達の世界・人体"),
+            _row(date="2026-05-16", end_date="2026-08-11", weekday="土", venue="関口美術館 東館", title="終了した展覧会")])
+        by = {e.title: e for e in events}
+        self.assertIn("中葛西6-15-7", by["印象派の夜明け前 バルビゾン派 Barbizon"].address)
+        self.assertIn("中葛西6-7-12", by["柳原義達の世界・人体"].address)
+        self.assertEqual(by["柳原義達の世界・人体"].start_date, "2026-10-31")     # 開催中なので残す
+        self.assertEqual(status["rejected"].get("past_event"), 1)
