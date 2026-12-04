@@ -3316,9 +3316,18 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
         // うれしくてふりふり
         track(pt().animate([{ transform:'rotate(0)' }, { transform:'rotate(-16deg)' }, { transform:'rotate(16deg)' }, { transform:'rotate(-12deg)' }, { transform:'rotate(12deg)' }, { transform:'rotate(0)' }], { duration:900, easing:'ease-in-out' }));
       }else{
-        // プレーヤーの反対側まで走って、また戻ってくる
-        const x = cx * 2;
-        track(wrap.animate([{ transform:'translate(0,0)' }, { transform:'translate(' + (x / 2) + 'px,' + (ry * .9) + 'px) scale(1.05)', offset:.25 }, { transform:'translate(' + x + 'px,0)', offset:.5 }, { transform:'translate(' + x + 'px,0) rotate(-10deg)', offset:.6 }, { transform:'translate(' + (x / 2) + 'px,' + (ry * .9) + 'px) scale(1.05)', offset:.8 }, { transform:'translate(0,0)' }], { duration:2200, easing:'ease-in-out' }));
+        // プレーヤーの反対側まで（手前を通って）走っていき、戻りはいちばん手前のレイヤでプレーヤーの上側をぐるっと回って1周
+        const x = cx * 2, FZ = opt.frontZ != null ? opt.frontZ : null;
+        const K = [{ transform:'translate(0,0)', offset:0 }, { transform:'translate(' + (x / 2) + 'px,' + (ry * .9) + 'px) scale(1.05)', offset:.2 }, { transform:'translate(' + x + 'px,0)', offset:.38 }, { transform:'translate(' + x + 'px,0) rotate(-10deg)', offset:.44 }, { transform:'translate(' + x + 'px,0)', offset:.48 }];
+        const top = ry + Math.abs(cy) + 10, N = 12;   // 上側はアイコンの上の端に少し重なるくらい
+        for(let i = 1; i <= N; i++){ const th = -i / N * Math.PI; K.push({ transform:'translate(' + (cx + cx * Math.cos(th)).toFixed(1) + 'px,' + (top * Math.sin(th)).toFixed(1) + 'px) scale(' + (1 + 0.08 * Math.sin(i / N * Math.PI)).toFixed(3) + ')', offset:+(.48 + .52 * i / N).toFixed(4) }); }
+        if(FZ != null) K.forEach(k => { k.zIndex = FZ; });
+        const D = 2600, a = track(wrap.animate(K, { duration:D, easing:'linear' }));
+        if(opt.onFront){
+          const ft = setTimeout(() => { try{ opt.onFront(true); }catch(e){} }, D * .46);
+          const off = () => { clearTimeout(ft); try{ opt.onFront(false); }catch(e){} };
+          a.addEventListener('finish', off); a.addEventListener('cancel', off);
+        }
       }
     }
     next();
@@ -3655,7 +3664,7 @@ body.edo-sampo-on .edo-hand{display:none !important}
   function life(o){
     const el = o.mk.getElement && o.mk.getElement(); const pet = el && el.querySelector('.edo-map-pet');
     if(!pet || pet.__life || !window.__EDO_PET_LIFE) return;
-    pet.__life = window.__EDO_PET_LIFE(pet, { cx:48, cy:-18, rx:52, ry:34, busy:() => o.running || pet.classList.contains('alert') });
+    pet.__life = window.__EDO_PET_LIFE(pet, { cx:48, cy:-18, rx:52, ry:34, busy:() => o.running || pet.classList.contains('alert'), onFront:on => { try{ o.mk.setZIndexOffset(on ? 3000 : -50); }catch(e){} } });   // 戻りはプレーヤーより手前
   }
   function follow(){
     try{
