@@ -53,6 +53,21 @@ DOC_SOURCES.append({
     "hint": "区立図書館の月間イベント情報。おはなし会・講座・展示などを1件ずつ抽出する。場所（図書館名・施設名・階/部屋）を"
             "venueに必ず入れる。事前予約や対象・定員はnotesに短く入れる。"})
 
+DOC_SOURCES.append({
+    "name": "ミラクルマルシェ（障害者就労支援事業所の販売会）", "venue": "", "address": "",
+    "templates": [f"{_DOC}/39771/r8miracle.pdf", f"{_DOC}/39771/r8miracle_1.pdf"],
+    "category": "商店街・地域", "priority": 4, "ward_confirmed": True,
+    "hint": "区内4か所（葛西区民館・松島コミュニティ会館・区役所前庭・東部区民館）で開く販売会の開催カレンダー。"
+            "開催日ごとに1件、titleは『ミラクルマルシェ（会場名）』、venueに会場名を入れる。出店事業所名はnotesに入れる。"})
+DOC_SOURCES.append({
+    "name": "SDGsシーズン 事業・イベント一覧", "venue": "", "address": "",
+    "templates": [f"{_DOC}/71775/hp1112.pdf"],
+    "category": "区公式", "priority": 3, "ward_confirmed": True,
+    "hint": "区の『SDGs Season in EDOGAWA』事業・イベント一覧の表（事業・イベント名｜日程｜開催場所｜担当）。"
+            "日にちの決まった催しを1件ずつ抽出し、venueには開催場所をそのまま入れる。"
+            "『9/25～12/9』のような期間の催しは date と end_date で1件。設置・回収・キャラバンなど催しでない取組や、"
+            "日付が複数並ぶ回収日程は出力しない。"})
+
 _KEISHICHO = "https://www.keishicho.metro.tokyo.lg.jp/about_mpd/shokai/ichiran/kankatsu"
 _TFD = "https://www.tfd.metro.tokyo.lg.jp"
 _HINT_PUBLIC = ("区民が参加できる催し（フェスタ・イベント・教室・講習会・訓練の見学や体験・展示など）を、日時が明記されたものだけ抽出する。"
@@ -64,11 +79,12 @@ PAGE_SOURCES: list[dict[str, Any]] = [
      "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC, "max_pages": 10},
     {"name": "小岩警察署", "index": f"{_KEISHICHO}/koiwa/about_ps/index.html", "link_prefix": f"{_KEISHICHO}/koiwa/about_ps/",
      "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC, "max_pages": 10},
-    {"name": "江戸川警察署", "index": f"{_KEISHICHO}/edogawa/about_ps/index.html", "link_prefix": f"{_KEISHICHO}/edogawa/about_ps/",
+    # 区内の警察署は葛西・小岩・小松川の3署（「江戸川警察署」は存在しない。v3.2.30までは404だった）
+    {"name": "小松川警察署", "index": f"{_KEISHICHO}/komatsugawa/about_ps/index.html", "link_prefix": f"{_KEISHICHO}/komatsugawa/about_ps/",
      "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC, "max_pages": 10},
     {"name": "江戸川消防署", "pages": [f"{_TFD}/fs/edogawa/event.html"], "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC},
-    {"name": "葛西消防署", "pages": [f"{_TFD}/fs/kasai/event.html"], "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC},
-    {"name": "小岩消防署", "pages": [f"{_TFD}/fs/koiwa/event.html"], "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC},
+    {"name": "葛西消防署", "pages": [f"{_TFD}/fs/kasai/index.html"], "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC},
+    {"name": "小岩消防署", "pages": [f"{_TFD}/fs/koiwa/index.html"], "category": "防犯・防災", "priority": 3, "hint": _HINT_PUBLIC},
     # ---- v3.2.28: ライブハウス・劇団・スポーツ（えどりく開催のみ） ----
     {"name": "ライブシアターオルフェウス", "pages": ["https://orpheusrecords.jp/sp/live/schedule/index.html"],
      "venue": "ライブシアターオルフェウス", "address": "東京都江戸川区西小岩1-27-16 オルフェウスビル2F", "ward_confirmed": True,
@@ -98,12 +114,23 @@ PAGE_SOURCES: list[dict[str, Any]] = [
      "hint": "地下鉄博物館（葛西駅高架下）のイベント・特別展の案内。特別展・企画展は会期（開始日と終了日）で1件、"
              "日にちを決めた催し（教室・体験・配布など）は開催日ごとに1件。開館時間（10時～17時）は催し固有の時刻ではないので時刻に入れない。"
              "休館日（毎週月曜日など）・入館料の案内・過去の催しは出力しない。"},
+    {"name": "地下鉄博物館（東京メトロ発表）", "index": "https://www.tokyometro.jp/news/index.html",
+     "link_prefix": "https://www.tokyometro.jp/news/", "link_text_filter": r"地下鉄博物館", "max_pages": 4,
+     "venue": "地下鉄博物館", "address": "東京都江戸川区東葛西6-3-1", "ward_confirmed": True,
+     "category": "博物館・美術館", "priority": 4, "max_chars": 6000,
+     "hint": "東京メトロのニュースリリースのうち地下鉄博物館の特別展・イベントの告知。特別展は会期（開始日と終了日）で1件。"
+             "開館時間・休館日・入館料の案内は出力しない。"},
     {"name": "関口美術館", "pages": ["http://www.bbcc.co.jp/", "http://www.bbcc.co.jp/museum/"],
      "venue": "関口美術館", "ward_confirmed": True, "category": "博物館・美術館", "priority": 4, "max_chars": 9000,
      "venue_address_map": [("東館", "関口美術館 東館", "東京都江戸川区中葛西6-15-7"),
                            ("関口美術館", "関口美術館 本館", "東京都江戸川区中葛西6-7-12")],
      "hint": "葛西の関口美術館（本館・東館）の展覧会とトークイベント等。展覧会は会期（開始日と終了日）で1件、venueは『関口美術館 本館』"
              "または『関口美術館 東館』。トークイベント等は開催日に1件。開館時間（11時～16時）は時刻に入れない。休館日の案内は出力しない。"},
+    {"name": "KOITTO（小岩駅周辺）", "pages": ["https://koitto518.com/"],
+     "category": "商店街・地域", "priority": 5, "max_chars": 9000,
+     "hint": "JR小岩駅周辺のまちづくり団体（KOITTO）の告知。マルシェ・まちフェス・商店街のイベント・ワークショップなど、"
+             "誰でも参加できる催しを開催日ごとに抽出する。会場名と住所（江戸川区南小岩・西小岩など）を必ず入れる。"
+             "店舗の営業案内・募集（出店者募集など）は出力しない。"},
     {"name": "アリオ葛西", "pages": ["https://kasai.ario.jp/event/"], "venue": "アリオ葛西", "address": "江戸川区東葛西9-3-3",
      "ward_confirmed": True, "category": "商業施設", "priority": 8, "max_chars": 9000,
      "hint": "ショッピングモールのイベント情報。ステージ・ワークショップ・体験・展示・マーケット・ショーなどの催しを1件ずつ抽出する。"
@@ -194,6 +221,8 @@ def discover_page_candidates(app: Any, sources: list[dict[str, Any]], status: di
                 found: list[str] = []
                 for a in soup.find_all("a", href=True):
                     url = urljoin(src["index"], a["href"].strip()).split("#")[0]
+                    if src.get("link_text_filter") and not re.search(src["link_text_filter"], app.norm(a.get_text(" ", strip=True))):
+                        continue
                     if (url.startswith(src["link_prefix"]) and url.endswith(".html") and url != src["index"]
                             and not url.endswith("/index.html") and url not in found):
                         found.append(url)
@@ -205,9 +234,9 @@ def discover_page_candidates(app: Any, sources: list[dict[str, Any]], status: di
                 continue
             info["pages"] += 1
             title, text = _page_title_and_text(app, html, int(src.get("max_chars", MAX_TEXT_CHARS)))
-            has_date = re.search(r"\d{1,2}月\s*\d{1,2}日|令和\s*\d+年|\d{1,2}/\d{1,2}\s*[（(]", text)
+            has_date = re.search(r"\d{1,2}月\s*\d{1,2}日|令和\s*\d+年|\d{1,2}/\d{1,2}\s*[（(]|20\d{2}[./]\d{1,2}[./]\d{1,2}", text)
             # 個別の行事ページは「日時」「場所」を持つ。一覧・案内ページ（日時なし）は読まない（無料枠の節約）。
-            looks_like_event = ("日時" in text and "場所" in text) if src.get("index") else True
+            looks_like_event = (("日時" in text and "場所" in text) or bool(src.get("link_text_filter"))) if src.get("index") else True
             if not has_date or not looks_like_event or len(text) < 60:
                 continue
             info["candidates"] += 1
@@ -306,6 +335,18 @@ def _text_prompt(cand: dict[str, Any], today: date) -> str:
 """
 
 
+def clean_ai_title(title: str, source_name: str = "") -> str:
+    """「tba」「芋煮会 (芋煮会)」「eyelet (eyelet / FIXED)」のような題名を整える（v3.2.31）。"""
+    t = re.sub(r"\s*[（(]\s*(?:tba|TBA|未定|t\.b\.a\.?)\s*[）)]", "", title).strip()
+    m = re.match(r"^(.+?)\s*[（(]\s*\1\s*(?:/\s*(.*?))?[）)]$", t)
+    if m:   # 「X (X / A / B)」→「X (A / B)」、「X (X)」→「X」
+        t = f"{m.group(1)} ({m.group(2)})" if m.group(2) else m.group(1)
+    if re.fullmatch(r"(?:tba|TBA|未定|t\.b\.a\.?)", t or ""):
+        venue = source_name.split(":")[-1].strip() or "会場"
+        t = f"{venue} 公演（内容未定）"
+    return t
+
+
 def _accept_rows(app: Any, parsed: dict[str, Any], *, source_name: str, url: str, venue_default: str, address_default: str,
                  category: str, priority: int, grounding_text: str | None, status: dict[str, Any],
                  events: list[Any], seen: set[tuple[str, str, str, str]], ward_confirmed: bool = False,
@@ -338,7 +379,7 @@ def _accept_rows(app: Any, parsed: dict[str, Any], *, source_name: str, url: str
         if day > horizon:
             reject("date_too_far")
             continue
-        title = app.norm(row.get("title", ""))
+        title = clean_ai_title(app.norm(row.get("title", "")), source_name)
         if not title:
             reject("empty_title")
             continue

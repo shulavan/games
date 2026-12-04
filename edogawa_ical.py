@@ -52,7 +52,7 @@ UTC = timezone.utc
 # テスト・再現実行用に EDOGAWA_TODAY=YYYY-MM-DD で「今日」を固定できる（未設定なら実日付）。
 TODAY = (date.fromisoformat(os.environ["EDOGAWA_TODAY"]) if os.environ.get("EDOGAWA_TODAY")
          else datetime.now(JST).date())
-APP_VERSION = "3.2.30"
+APP_VERSION = "3.2.31"
 
 OUTPUT_ICS = ROOT / "edogawa_events.ics"
 OUTPUT_JSON = ROOT / "edogawa_events.json"
@@ -236,6 +236,7 @@ def clean_source_boilerplate_lines(lines: list[str]) -> list[str]:
 
 def clean_location_text(value: str) -> str:
     """会場欄のナビ・交通案内・重複を除去する。"""
+    value = re.sub(r"(?:\s*[<>«»‹›]\s*){2,}", " ", str(value or ""))   # 「大ホール < < < < < 住所」（ページ送りの矢印）
     text = norm(value)
     text = re.split(r"\s*ホームページ\s*", text, maxsplit=1)[0]
     # 住所欄に続けて貼り付けられた別項目（講師・開館時間・休館日・問合せ）を落とす。
@@ -333,7 +334,9 @@ def is_non_event_page(title: str, text: str = "", url: str = "") -> bool:
         return True
     t = re.sub(r"[\s　・･/／｜|:：()（）]+", "", norm(title)).casefold()
     field_only_titles = {"主催", "後援", "協力", "共催", "問合せ", "問い合わせ", "お問い合わせ",
-                         "開催日", "開催日時", "開催場所", "場所", "会場", "住所", "所在地", "内容", "対象", "定員", "費用", "料金"}
+                         "開催日", "開催日時", "開催場所", "場所", "会場", "住所", "所在地", "内容", "対象", "定員", "費用", "料金",
+                         "持ち物", "申し込み", "申込み", "申込", "申し込み期間", "申し込み方法", "申込方法", "ホームページ",
+                         "関連リンク", "関連情報", "備考", "注意事項", "アクセス", "交通", "駐車場", "持ちもの", "服装"}
     if not t or t in {re.sub(r"[\s　・･/／｜|:：()（）]+", "", x).casefold()
                     for x in NON_EVENT_PAGE_TITLES | field_only_titles}:
         return True
@@ -1006,7 +1009,8 @@ def extract_detail(html: str, page_url: str, default_venue: str | None = None) -
     title_el = main.find("h1") or soup.find("h1") or main.find(["h2", "h3"])
     title = norm(title_el.get_text(" ", strip=True)) if title_el else ""
     # 図書館など「イベント情報」がH1、個別イベント名がH3/H4のCMSに対応。
-    if is_non_event_page(title, url=page_url):
+    if is_non_event_page(title, url=page_url) and not is_application_closed(title):
+        # （申込終了の題名はそのまま残し、後段で除外する。見出しの「持ち物」等を題名にしない）
         # H1が「主催」「開催日」などの項目ラベルになっているCMSでは、
         # 本文のイベント見出しを優先する。ページ共通タイトルはイベント名にしない。
         candidates = list(reversed(main.find_all(["h2", "h3", "h4"])))
@@ -1865,7 +1869,7 @@ def _source_rank(ev: Event) -> int:
 
 _CHROME_IMAGE_RE = re.compile(
     r"(?:/shared/(?:site_rn/)?images/|/site_rn/|/icon/|[/_-](?:logo|icon|btn|button|banner|dummy|noimage|"
-    r"no_image|default|spacer|pixel|1x1|loading|spinner|placeholder|brand|twitter|facebook|instagram|youtube|tweet|share|social|x_?icon|sdgs\d*|sns_\w+|qr\w*)(?:[._/-]|\d|$)"
+    r"no_image|default|spacer|pixel|1x1|loading|spinner|placeholder|brand|(?:co_)?go_?top|page_?top|totop|twitter|facebook|instagram|youtube|tweet|share|social|x_?icon|sdgs\d*|sns_\w+|qr\w*)(?:[._/-]|\d|$)"
     r"|/(?:tw|fb|x|line|ig|insta|sns)\.(?:gif|png|svg|jpe?g)(?:[?#]|$)"   # 鶴岡市の tw.gif 等のSNSアイコン（v3.2.28）
     r"|/img/bigbanner/)", re.I)                                              # アリオの一覧上部バナー（別イベントの告知画像）
 
@@ -1882,12 +1886,16 @@ def pick_detail_image(soup: BeautifulSoup, main: Any, page_url: str) -> str | No
     og:image はサイト共通ロゴが入っているページが多い（江戸川区公式は logo.png）ため最後に回す。
     """
     candidates: list[tuple[int, int, str]] = []
+    if "mypl.net" in urlparse(page_url).netloc.lower():      # まいぷれは og:image がイベント固有の画像
+        og = soup.find("meta", property="og:image")
+        if og and og.get("content") and not is_site_chrome_image(og["content"]):
+            return urljoin(page_url, og["content"].strip())
     for img in main.find_all("img"):
         src = img.get("src") or img.get("data-src") or img.get("data-original")
         if not src or str(src).startswith("data:"):
             continue
         url = urljoin(page_url, str(src).strip())
-        if is_site_chrome_image(url) or not re.search(r"\.(?:jpe?g|png|webp|gif)(?:\?|#|$)", url, re.I):
+        if is_site_chrome_image(url) or not re.search(r"\.(?:jpe?g|png|webp|gif)(?:\?|#|$)|/image\.php\?", url, re.I):
             continue
         try:
             width, height = int(img.get("width") or 0), int(img.get("height") or 0)
@@ -1936,8 +1944,13 @@ def fetch_image_for_page(url: str) -> str | None:
 def backfill_images(events: list[Event], max_fetch: int = IMAGE_BACKFILL_MAX) -> dict[str, int]:
     """一覧・CSV・PDF等で画像を取れなかったイベントに、詳細ページからイベント固有の画像を補う。"""
     feeds = _feed_urls()
+    titles_by_url: dict[str, set[str]] = {}
+    for ev in events:
+        titles_by_url.setdefault(ev.url, set()).add(_title_fingerprint(ev.title))
     urls: list[str] = []
     for ev in sorted(events, key=lambda e: (e.start_date, e.title)):
+        if len(titles_by_url.get(ev.url, ())) > 1:
+            continue   # 一覧・月間予定表のURL（BUSHBASH・スピアーズ等）。先頭の画像は別の催しのものなので補完しない
         if ev.image_url or not ev.url or urlparse(ev.url).scheme.lower() not in ("http", "https"):
             continue
         if urlparse(ev.url).path.lower().endswith((".pdf", ".csv", ".ics")) or normalize_event_url(ev.url) in feeds:
@@ -2008,10 +2021,20 @@ def official_covers(a: Event, b: Event) -> bool:
         return False
     shorter, longer = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
     if len(shorter) < 5 or shorter not in longer:
-        return False
+        # 「第2回江戸川区文化芸術祭 音楽祭」と「第47回 江戸川区音楽祭」: 回数・年・区名を外した核（音楽祭）で比べる。
+        ca, cb = _core_title(a.title), _core_title(b.title)
+        cs, cl = (ca, cb) if len(ca) <= len(cb) else (cb, ca)
+        if len(cs) < 3 or cs not in cl:
+            return False
     if a.start_time and b.start_time and a.start_time != b.start_time:
         return False
     return _same_place(a, b)
+
+
+def _core_title(title: str) -> str:
+    t = _title_fingerprint(title)
+    t = re.sub(r"第\d+回|20\d{2}年?(?:度)?|令和\d+年度?|江戸川区|えどがわ|江戸川", "", t)
+    return t
 
 
 def _events_are_same(a: Event, b: Event) -> bool:
@@ -2947,7 +2970,8 @@ def parse_listing_source(cfg: dict[str, Any]) -> tuple[list[Event], dict[str, An
         else:
             status["detail_failed"] = status.get("detail_failed", 0) + 1
         title = rec["title"] if cfg.get("prefer_listing_title") else (d.get("title") or rec["title"])
-        if ((d.get("is_non_event_page") and not cfg.get("prefer_listing_title"))
+        # 詳細ページに見出しが無い（題名が空）だけで「イベントではない」としない（レクリエーション公園で全13件が除外されていた）
+        if ((d.get("is_non_event_page") and d.get("title") and not cfg.get("prefer_listing_title"))
                 or is_non_event_page(title, d.get("text", ""), rec["url"])):
             _record_rejection(status, "non_event_page", title)
             continue
@@ -3372,6 +3396,10 @@ def parse_cultural_center_calendar(months: int = 12) -> tuple[list[Event], dict[
             day_text = norm(cells[0].get_text(" ", strip=True))
             title_cell = cells[2]
             title = norm(title_cell.get_text(" ", strip=True))
+            # 一覧の題名に付く札（主催共催公演・終了しました・〇月〇日より先行発売開始・絶賛販売中 等）を外す
+            title = re.sub(r"主催共催公演|共催公演|主催公演|終了しました|絶賛(?:発売|販売)中[!！]?|完売(?:御礼)?[!！]?|"
+                           r"\d{1,2}月\d{1,2}日より(?:先行)?(?:発売|販売|出品申込受付|申込受付|受付)開始", "", title)
+            title = norm(title)
             # 2026年4月〜2027年11月は改修で休館中。「休館中特別公演」は他会場で開くので除外しない（v3.2.28）。
             if not title or "休演" in title or "イベント掲載" in title or ("休館" in title and "公演" not in title):
                 continue
@@ -3589,6 +3617,17 @@ def parse_athletics_news_listing(max_details: int = 100) -> tuple[list[Event], d
             continue
         if href not in candidates:
             candidates[href] = title
+    # v3.2.31: 一覧HTMLから記事リンクを拾えない（ナビだけが候補になる）ため、WordPressのカテゴリRSSを先に使う。
+    feed_url = url.rstrip("/") + "/feed/"
+    feed_raw, feed_meta = fetch_text(feed_url, timeout=15)
+    status["feed_check"] = {"url": feed_url, **feed_meta}
+    feed_items: dict[str, str] = {}
+    if feed_raw:
+        for entry in parse_feed_entries(feed_raw, url):
+            if entry.get("url") and entry.get("title") and not is_non_event_page(entry["title"], url=entry["url"]):
+                feed_items[entry["url"]] = clean_title(entry["title"])
+    status["feed_candidates"] = len(feed_items)
+    candidates = {**feed_items, **{k: v for k, v in candidates.items() if k not in feed_items}}
     status["candidate_links"] = len(candidates)
     selected = list(candidates.items())[:max_details]
     status["truncated_candidates"] = max(0, len(candidates) - len(selected))
@@ -3926,9 +3965,37 @@ def _match_block_info(text: str) -> tuple[date | None, str | None]:
         day = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
     except ValueError:
         return None, None
-    mt = re.search(r"(?<![\d.])([01]?\d|2[0-3]):([0-5]\d)(?!\d)", t[m.end():])
-    kickoff = f"{int(mt.group(1)):02d}:{mt.group(2)}" if mt and mt.group(0) != "00:00" else None
+    times = [x for x in re.findall(r"(?<![\d.])((?:[01]?\d|2[0-3]):[0-5]\d)(?!\d)", t) if x not in ("00:00", "0:00")]
+    kickoff = f"{int(times[0].split(':')[0]):02d}:{times[0].split(':')[1]}" if times else None
+    if "未定" in t and not times:
+        kickoff = None
     return day, kickoff
+
+
+# リーグワンのチームロゴ画像名（teamIcon/team_ml/<slug>.png）→ チーム名。alt が空のページ向け。
+LEAGUEONE_TEAM_SLUGS = {
+    "bluerevs": "静岡ブルーレヴズ", "verblitz": "トヨタヴェルブリッツ", "steelers": "コベルコ神戸スティーラーズ",
+    "dynaboars": "三菱重工相模原ダイナボアーズ", "wildknights": "埼玉パナソニックワイルドナイツ",
+    "eagles": "横浜キヤノンイーグルス", "lupus": "東芝ブレイブルーパス東京", "bravelupus": "東芝ブレイブルーパス東京",
+    "heat": "栃木ホンダヒート", "sungoliath": "東京サントリーサンゴリアス", "blackrams": "リコーブラックラムズ東京",
+    "drocks": "浦安D-Rocks", "d-rocks": "浦安D-Rocks", "liners": "花園近鉄ライナーズ",
+}
+
+
+def _spears_opponent(block: Any) -> str:
+    text = norm(block.get_text(" ", strip=True))
+    for img in block.find_all("img"):
+        label = norm(img.get("alt", "") or img.get("title", ""))
+        if label and "スピアーズ" not in label and "クボタ" not in label and "ロゴ" not in label:
+            return label
+        slug = re.sub(r"\.(?:png|jpe?g|svg|gif|webp)$", "", str(img.get("src", "")).rsplit("/", 1)[-1].lower())
+        for key, team in LEAGUEONE_TEAM_SLUGS.items():
+            if key in slug:
+                return team
+    for team in dict.fromkeys(LEAGUEONE_TEAM_SLUGS.values()):
+        if team in text:
+            return team
+    return ""
 
 
 def parse_spears_edoriku() -> tuple[list[Event], dict[str, Any]]:
@@ -3966,8 +4033,7 @@ def parse_spears_edoriku() -> tuple[list[Event], dict[str, Any]]:
         if not day or (day, kickoff) in seen:
             continue
         seen.add((day, kickoff))
-        teams = [norm(img.get("alt", "")) for img in block.find_all("img") if norm(img.get("alt", ""))]
-        opponent = next((x for x in teams if "スピアーズ" not in x and "クボタ" not in x and "ロゴ" not in x), "")
+        opponent = _spears_opponent(block)
         league = "NTT ジャパンラグビー リーグワン" if "リーグワン" in text or "league-one" in str(block) else "ラグビー"
         title = f"クボタスピアーズ船橋・東京ベイ vs {opponent}" if opponent else "クボタスピアーズ船橋・東京ベイ ホームゲーム"
         if day < TODAY:
@@ -3990,7 +4056,11 @@ CINEPAL_VENUE = "船堀シネパル（タワーホール船堀）"
 
 def parse_cinepal() -> tuple[list[Event], dict[str, Any]]:
     """船堀シネパルの上映作品。作品ごとに上映期間（【12月4日(金)～12月24日(木)】）の期間イベントを1件作り、
-    上映時刻（①10時30分 ②13時40分…）は説明に入れる（毎日同じ時刻で上映回が複数あるため、日ごと・回ごとには分けない）。"""
+    上映時刻（①10時30分 ②13時40分…）は説明に入れる（毎日同じ時刻で上映回が複数あるため、日ごと・回ごとには分けない）。
+
+    v3.2.31: 見出しで区切る方式では一部の作品しか取れなかったため、上映期間の文字列を起点に、
+    直前の見出し＝作品名、期間の後ろ（次の見出しまで）＝上映時刻、直前の画像＝ポスター、として読む。
+    """
     name = "船堀シネパル（映画）"
     html, meta = fetch_text(CINEPAL_URL, timeout=18)
     status = {"name": name, "url": CINEPAL_URL, **meta, "status": "failed", "candidate_rows": 0, "accepted": 0, "rejected": {}}
@@ -3999,41 +4069,62 @@ def parse_cinepal() -> tuple[list[Event], dict[str, Any]]:
     soup = BeautifulSoup(html, "html.parser")
     for el in soup.find_all(["nav", "footer", "header", "aside", "script", "style"]):
         el.decompose()
-    main = soup.find("main") or soup.find("article") or soup.body or soup
-    headings = [h for h in main.find_all(["h2", "h3", "h4", "h5"]) if norm(h.get_text(" ", strip=True))]
+    period_re = re.compile(r"(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*[（(]\s*([月火水木金土日])[^）)]*[）)]\s*[～〜~ー－-]\s*"
+                           r"(?:(\d{1,2})\s*月\s*)?(\d{1,2})\s*日\s*[（(]\s*([月火水木金土日])")
+    heading_names = ["h1", "h2", "h3", "h4", "h5"]
     events: list[Event] = []
-    for i, head in enumerate(headings):
+    seen_titles: set[str] = set()
+    for node in soup.find_all(string=lambda x: bool(x) and any(c in x for c in "～〜~ー－")):
+        text = norm(node)
+        m = period_re.search(text)
+        if not m or "【" not in text + norm(getattr(node.parent, "get_text", lambda *a, **k: "")(" ")):
+            continue
+        head = node.find_previous(heading_names)
+        if not head:
+            continue
         title = norm(head.get_text(" ", strip=True))
-        # 見出しから次の同格以上の見出しまでを作品1件分とする
-        parts, images, links = [], [], []
-        for el in head.next_elements:
-            if el in headings[i + 1:i + 2]:
-                break
-            if getattr(el, "name", None) == "img" and el.get("src"):
-                images.append(urljoin(CINEPAL_URL, el["src"]))
-            elif getattr(el, "name", None) == "a" and el.get("href"):
-                links.append((norm(el.get_text(" ", strip=True)), urljoin(CINEPAL_URL, el["href"])))
-            elif isinstance(el, str):
-                parts.append(el)
-        block = norm(" ".join(parts))
-        m = re.search(r"【\s*(\d{1,2}月\s*\d{1,2}日\s*[（(][^）)]*[）)])\s*[～〜~-]\s*(\d{1,2}月\s*\d{1,2}日\s*[（(][^）)]*[）)])\s*】", block)
-        if not m:
+        if not title or title in seen_titles:
             continue
         status["candidate_rows"] += 1
-        spans = parse_date_spans(f"{m.group(1)}～{m.group(2)}", require_year=True, include_past=True)
-        if not spans or spans[0][1] < TODAY:
+        mo1, d1, w1, mo2, d2, w2 = m.groups()
+        y1 = year_from_weekday(int(mo1), int(d1), w1)
+        y2 = year_from_weekday(int(mo2 or mo1), int(d2), w2)
+        if not y1 or not y2:
+            _record_rejection(status, "period_year_unknown", title)
+            continue
+        start, end = date(y1, int(mo1), int(d1)), date(y2, int(mo2 or mo1), int(d2))
+        if end < start or end < TODAY:
             _record_rejection(status, "no_period_or_ended", title)
             continue
-        start, end = spans[0][0], spans[0][1]
-        # norm() で「①」は「1」になるため、回番号に頼らず「10時30分」を拾う（重複は除く）
+        seen_titles.add(title)
+        # 期間の後ろ〜次の見出しまでの文字から上映時刻・上映時間を読む
+        tail_parts, links = [], []
+        for el in node.next_elements:
+            if getattr(el, "name", None) in heading_names:
+                break
+            if getattr(el, "name", None) == "a" and el.get("href"):
+                links.append((norm(el.get_text(" ", strip=True)), urljoin(CINEPAL_URL, el["href"])))
+            elif isinstance(el, str):
+                tail_parts.append(el)
+                if len(tail_parts) > 400:
+                    break
+        tail = norm(" ".join(tail_parts))
         shows = list(dict.fromkeys(f"{int(h):02d}:{mi}" for h, mi in
-                                   re.findall(r"(?<!\d)(\d{1,2})\s*時\s*(\d{2})\s*分", block[m.end():])))
-        runtime = re.search(r"(?<![時\d])(\d{2,3})\s*分", block[m.end():])
-        if images:
-            image = next((x for x in images if not is_site_chrome_image(x)), None)
-        else:   # 画像が見出しより前に置かれる版: 直前の画像を使う
+                                   re.findall(r"(?<!\d)(\d{1,2})\s*時\s*(\d{2})\s*分", tail)))
+        runtime = re.search(r"(?<![時\d])(\d{2,3})\s*分", tail)
+        # ポスター: 作品名の見出し〜上映期間の間の画像。無ければ見出しの直前の画像（その間に別の見出しが無いもの）
+        image = None
+        for el in head.next_elements:
+            if el is node:
+                break
+            if getattr(el, "name", None) == "img" and el.get("src") and not is_site_chrome_image(el["src"]):
+                image = urljoin(CINEPAL_URL, el["src"])
+                break
+        if not image:
             prev = head.find_previous("img")
-            image = urljoin(CINEPAL_URL, prev["src"]) if prev and prev.get("src") and not is_site_chrome_image(prev["src"]) else None
+            if (prev and prev.get("src") and not is_site_chrome_image(prev["src"])
+                    and prev.find_next(heading_names) is head):
+                image = urljoin(CINEPAL_URL, prev["src"])
         official = next((u for label, u in links if "公式" in label), None)
         desc = "上映時刻: " + (" / ".join(shows) if shows else "公式ページをご確認ください")
         if runtime:
