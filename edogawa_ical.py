@@ -52,7 +52,7 @@ UTC = timezone.utc
 # テスト・再現実行用に EDOGAWA_TODAY=YYYY-MM-DD で「今日」を固定できる（未設定なら実日付）。
 TODAY = (date.fromisoformat(os.environ["EDOGAWA_TODAY"]) if os.environ.get("EDOGAWA_TODAY")
          else datetime.now(JST).date())
-APP_VERSION = "3.2.32"
+APP_VERSION = "3.2.34"
 
 OUTPUT_ICS = ROOT / "edogawa_events.ics"
 OUTPUT_JSON = ROOT / "edogawa_events.json"
@@ -1860,6 +1860,8 @@ def _source_rank(ev: Event) -> int:
     source = norm(ev.source + " " + ev.category)
     # AIで読んだ区の資料（SDGs一覧PDF等）はカテゴリが「区公式」でも区公式カレンダーより下位にする（v3.2.32）。
     # 同じ催しが区公式カレンダーにもあれば、区公式カレンダーの記録を残して空欄だけ補う。
+    if "手入力" in ev.source:          # 人が確認して載せた催し（manual_events.json）は区公式と同じ扱い
+        return 0
     if norm(ev.source).startswith(("AI資料", "AI告知文")):
         return 1 if "区公式" in source else 3
     if "江戸川区公式イベントカレンダー" in source or ("区公式" in source and "オープンデータ" not in source):
@@ -2793,7 +2795,7 @@ def parse_city_calendar(months: int = 12) -> tuple[list[Event], dict[str, Any]]:
         else:
             status["detail_failed"] = status.get("detail_failed", 0) + 1
         title = d.get("title") or item["title"]
-        if d.get("is_non_event_page") or is_non_event_page(title, d.get("text", ""), url):
+        if (d.get("is_non_event_page") and d.get("title")) or is_non_event_page(title, d.get("text", ""), url):
             status["rejected"]["non_event_page"] = status["rejected"].get("non_event_page", 0) + 1
             continue
         external_name = d.get("outside_facility_mention") or outside_facility_mention(d.get("text", ""))
@@ -3662,7 +3664,7 @@ def parse_athletics_news_listing(max_details: int = 100) -> tuple[list[Event], d
             else:
                 status["detail_failed"] = status.get("detail_failed", 0) + 1
             title = detail.get("title") or listed_title
-            if detail.get("is_non_event_page") or is_non_event_page(title, detail.get("text", ""), u):
+            if (detail.get("is_non_event_page") and detail.get("title")) or is_non_event_page(title, detail.get("text", ""), u):
                 _record_rejection(status, "non_event_page", title)
                 continue
             spans = detail.get("spans") or []
@@ -4155,7 +4157,183 @@ def parse_cinepal() -> tuple[list[Event], dict[str, Any]]:
             events.append(ev); status["accepted"] += 1
         else:
             _record_rejection(status, diagnose_rejection(title, (start, end), CINEPAL_VENUE, "", CINEPAL_URL), title)
+    # v3.2.33: 実ページで3作品中1作品しか取れなかった（期間の文字が複数の要素に分かれている等）。
+    # ページ全体の行から「【 期間 】」を探し、直前の見出し（h1〜h5の文字と一致する行）を作品名とする方式でも読む。
+    full = BeautifulSoup(html, "html.parser")
+    heading_texts = {norm(h.get_text(" ", strip=True)) for h in full.find_all(heading_names) if norm(h.get_text(" ", strip=True))}
+    lines = [norm(x) for x in full.get_text("\n").split("\n") if norm(x)]
+    joined = "\n".join(lines)
+    offsets, pos = [], 0
+    for line in lines:
+        offsets.append(pos); pos += len(line) + 1
+    status["period_texts"] = []
+    for m in re.finditer(r"【\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*[（(]\s*([月火水木金土日])[^）)]*[）)]\s*[～〜~ー－-]\s*"
+                         r"(?:(\d{1,2})\s*月\s*)?(\d{1,2})\s*日\s*[（(]\s*([月火水木金土日])[^】]*】", joined):
+        status["period_texts"].append(m.group(0).replace("\n", " ")[:40])
+        idx = max(i for i, off in enumerate(offsets) if off <= m.start())
+        title = next((lines[j] for j in range(idx - 1, max(-1, idx - 12), -1) if lines[j] in heading_texts), "")
+        if not title or title in seen_titles or re.search(r"上映|スケジュール|作品|シネパル|映画", title) and len(title) <= 8:
+            continue
+        mo1, d1, w1, mo2, d2, w2 = m.groups()
+        y1, y2 = year_from_weekday(int(mo1), int(d1), w1), year_from_weekday(int(mo2 or mo1), int(d2), w2)
+        if not y1 or not y2:
+            continue
+        start, end = date(y1, int(mo1), int(d1)), date(y2, int(mo2 or mo1), int(d2))
+        if end < start or end < TODAY:
+            continue
+        seen_titles.add(title)
+        status["candidate_rows"] += 1
+        tail = joined[m.end(): m.end() + 300]
+        nxt = min([tail.find("\n" + h + "\n") for h in heading_texts if tail.find("\n" + h + "\n") > 0] or [len(tail)])
+        tail = tail[:nxt]
+        shows = list(dict.fromkeys(f"{int(h):02d}:{mi}" for h, mi in
+                                   re.findall(r"(?<!\d)(\d{1,2})\s*時\s*(\d{2})\s*分", tail)))
+        runtime = re.search(r"(?<![時\d])(\d{2,3})\s*分", tail)
+        head = next((h for h in full.find_all(heading_names) if norm(h.get_text(" ", strip=True)) == title), None)
+        image = None
+        if head is not None:
+            nxt_img, prev_img = head.find_next("img"), head.find_previous("img")
+            if nxt_img and nxt_img.get("src") and not is_site_chrome_image(nxt_img["src"]) and nxt_img.find_previous(heading_names) is head:
+                image = urljoin(CINEPAL_URL, nxt_img["src"])
+            elif prev_img and prev_img.get("src") and not is_site_chrome_image(prev_img["src"]) and prev_img.find_next(heading_names) is head:
+                image = urljoin(CINEPAL_URL, prev_img["src"])
+        desc = "上映時刻: " + (" / ".join(shows) if shows else "公式ページをご確認ください")
+        if runtime:
+            desc += f"（上映時間 {runtime.group(1)}分）"
+        desc += "\n上映時刻・期間は変更になる場合があります。タワーホール船堀の休館日（年末年始など）は上映がありません。"
+        ev = make_event(f"【映画】{title}", (start, end), CINEPAL_VENUE, "", CINEPAL_URL, name, category="映画",
+                        default_venue="タワーホール船堀", image_url=image, priority=5, description=desc)
+        if ev:
+            events.append(ev); status["accepted"] += 1
+        else:
+            _record_rejection(status, diagnose_rejection(title, (start, end), CINEPAL_VENUE, "", CINEPAL_URL), title)
+    status["films"] = sorted(seen_titles)
     status["status"] = "ok" if events else ("no_event_candidates" if not status["candidate_rows"] else "zero_valid_events")
+    return events, status
+
+
+KASAI_POLICE = ("葛西警察署", "東京都江戸川区東葛西6-39-1")
+# スピアーズの月間スケジュールで「江戸川区内の行事」とみなす語（会場が書かれていないため、主催の署・施設の所在地を地図位置にする）
+SPEARS_WARD_EVENT_PLACES = [
+    (re.compile(r"葛西警察署"), KASAI_POLICE),
+    (re.compile(r"小岩警察署"), ("小岩警察署", "東京都江戸川区東小岩6-9-17")),
+    (re.compile(r"小松川警察署"), None),            # 所在地未確認のため会場不明として扱う
+    (re.compile(r"えどりく|江戸川区陸上競技場"), (EDORIKU_VENUE, EDORIKU_ADDRESS)),
+    (re.compile(r"アリオ葛西"), ("アリオ葛西", "東京都江戸川区東葛西9-3-3")),
+    (re.compile(r"江戸川区役所|江戸川区総合体育館"), None),
+]
+
+
+def parse_spears_schedule() -> tuple[list[Event], dict[str, Any]]:
+    """クボタスピアーズの月間スケジュール（/schedule/index.php・/schedule/YYYYMM.php）から、
+    江戸川区内の行事（EVENT欄。例: 12/18 葛西警察署防犯イベント）を取る。アカデミー・トレーニング・誕生日は対象外。"""
+    name = "クボタスピアーズ（区内イベント）"
+    status = {"name": name, "status": "failed", "candidate_rows": 0, "accepted": 0, "rejected": {}, "pages": []}
+    events: list[Event] = []
+    pages = ["https://www.kubota-spears.com/schedule/index.php"]
+    nxt = (TODAY.replace(day=1) + timedelta(days=32)).replace(day=1)
+    pages.append(f"https://www.kubota-spears.com/schedule/{nxt.year}{nxt.month:02d}.php")
+    for page in pages:
+        html, meta = fetch_text(page, timeout=18)
+        status["pages"].append({"url": page, **meta})
+        if not html:
+            continue
+        soup = BeautifulSoup(html, "html.parser")
+        heading = norm(soup.get_text(" ", strip=True)[:3000])
+        ym = re.search(r"(20\d{2})\s*[年./]\s*(\d{1,2})\s*月?", heading)
+        year, month = (int(ym.group(1)), int(ym.group(2))) if ym else (
+            (TODAY.year, TODAY.month) if page.endswith("index.php") else (nxt.year, nxt.month))
+        if page.endswith("index.php") and not ym:
+            year, month = TODAY.year, TODAY.month
+        rows = soup.find_all("tr") or []
+        for row in rows:
+            cells = row.find_all(["td", "th"])
+            if len(cells) < 2:
+                continue
+            day_text = norm(cells[0].get_text(" ", strip=True))
+            if not re.fullmatch(r"\d{1,2}", day_text):
+                continue
+            lines = [norm(x) for x in cells[-1].get_text("\n").split("\n") if norm(x)]
+            items, label = [], ""
+            for line in lines:
+                if re.fullmatch(r"[A-Z]{3,}", line):
+                    label = line
+                elif label == "EVENT":
+                    items.append(line)
+            for item in items:
+                place = next((pl for rx, pl in SPEARS_WARD_EVENT_PLACES if rx.search(item)), False)
+                if place is False:
+                    continue
+                status["candidate_rows"] += 1
+                try:
+                    day = date(year, month, int(day_text))
+                except ValueError:
+                    continue
+                if day < TODAY:
+                    _record_rejection(status, "past_event", item)
+                    continue
+                if place is None:
+                    _record_rejection(status, "venue_unknown", item)
+                    continue
+                venue, address = place
+                desc = (f"クボタスピアーズ船橋・東京ベイの月間スケジュール（EVENT）に掲載。"
+                        f"会場・時間は掲載されていないため、地図位置は{venue}の所在地です。詳細は主催者の発表をご確認ください。")
+                ev = make_event(f"{item}（クボタスピアーズ参加）", (day, day), venue, address, page, name,
+                                category="防犯・防災" if "警察" in item or "消防" in item else "スポーツ観戦",
+                                default_venue=venue, priority=5, description=desc)
+                if ev:
+                    events.append(ev); status["accepted"] += 1
+                else:
+                    _record_rejection(status, diagnose_rejection(item, (day, day), venue, address, page), item)
+    status["status"] = "ok" if events else ("no_event_candidates" if not status["candidate_rows"] else "zero_valid_events")
+    return events, status
+
+
+MANUAL_EVENTS_FILE = Path(__file__).with_name("manual_events.json")
+
+
+def parse_manual_events() -> tuple[list[Event], dict[str, Any]]:
+    """手入力のイベント（manual_events.json）。GitHub Actions から接続できない公式サイト（地下鉄博物館など）の
+    特別展・催しを、人が確認した内容で載せるためのもの。終了日を過ぎた行は自動で出なくなる。
+
+    形式: {"events": [{"title", "start_date", "end_date"?, "start_time"?, "end_time"?, "venue", "address",
+                         "url", "image_url"?, "category"?, "description"?, "source_note"?}]}
+    """
+    name = "手入力イベント（manual_events.json）"
+    status: dict[str, Any] = {"name": name, "status": "ok", "accepted": 0, "rejected": {}, "rows": 0}
+    try:
+        data = json.loads(MANUAL_EVENTS_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        status["status"] = "no_file"
+        return [], status
+    except (OSError, ValueError) as exc:
+        status.update({"status": "failed", "error": f"{type(exc).__name__}: {exc}"})
+        return [], status
+    events: list[Event] = []
+    for row in (data.get("events") or []):
+        status["rows"] += 1
+        title = norm(row.get("title", ""))
+        try:
+            start = date.fromisoformat(str(row["start_date"]))
+            end = date.fromisoformat(str(row.get("end_date") or row["start_date"]))
+        except (KeyError, ValueError):
+            _record_rejection(status, "bad_date", title)
+            continue
+        if end < TODAY:
+            _record_rejection(status, "past_event", title)
+            continue
+        desc = norm(row.get("description", "")) or title
+        if row.get("source_note"):
+            desc += f"\n（{row['source_note']}）"
+        ev = make_event(title, (start, end), row.get("venue", ""), row.get("address", ""), row.get("url", ""),
+                        row.get("source") or name, category=row.get("category", "区内公共・文化"),
+                        default_venue=row.get("venue", ""), start_time=row.get("start_time") or None,
+                        end_time=row.get("end_time") or None, image_url=row.get("image_url") or None,
+                        priority=int(row.get("priority", 4)), description=desc)
+        if ev:
+            events.append(ev); status["accepted"] += 1
+        else:
+            _record_rejection(status, diagnose_rejection(title, (start, end), row.get("venue", ""), row.get("address", ""), row.get("url", "")), title)
     return events, status
 
 
@@ -4460,7 +4638,7 @@ def scrape_all(months: int = 12, include_supplements: bool = True) -> tuple[list
         all_events.extend(tsuruoka_events); reports["sources"]["鶴岡市・江戸川区内物産展"] = tsuruoka_status
         ario_events, ario_status = parse_ario_kasai()
         all_events.extend(ario_events); reports["sources"][ario_status["name"]] = ario_status
-        for parser in (parse_spears_edoriku, parse_cinepal):
+        for parser in (parse_spears_edoriku, parse_spears_schedule, parse_cinepal, parse_manual_events):
             extra_events, extra_status = parser()
             all_events.extend(extra_events); reports["sources"][extra_status["name"]] = extra_status
         # Kintone/KViewer は内容・取得仕様の確認が終わるまで収集対象外。

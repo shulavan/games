@@ -108,7 +108,8 @@ PAGE_SOURCES: list[dict[str, Any]] = [
      "hint": "サッカー・東京23FCの試合日程。会場が『スピアーズえどりくフィールド』（江戸川区陸上競技場）の試合だけを1件ずつ抽出する。"
              "titleは『東京23FC vs 対戦相手（大会名）』、start_timeはキックオフ時刻、venueは日程表に書かれた会場名をそのまま入れる。"},
     # ---- v3.2.29: 博物館・美術館 ----
-    {"name": "地下鉄博物館", "pages": ["https://www.chikahaku.jp/event/", "https://www.chikahaku.jp/"],
+    {"name": "地下鉄博物館", "page_templates": ["https://www.chikahaku.jp/event/{y}/"],
+     "pages": ["https://www.chikahaku.jp/event/"], "url_context_fallback": True, "url_context_max": 1,
      "venue": "地下鉄博物館", "address": "東京都江戸川区東葛西6-3-1", "ward_confirmed": True,
      "category": "博物館・美術館", "priority": 4, "max_chars": 9000,
      "hint": "地下鉄博物館（葛西駅高架下）のイベント・特別展の案内。特別展・企画展は会期（開始日と終了日）で1件、"
@@ -120,12 +121,15 @@ PAGE_SOURCES: list[dict[str, Any]] = [
      "category": "博物館・美術館", "priority": 4, "max_chars": 6000,
      "hint": "東京メトロのニュースリリースのうち地下鉄博物館の特別展・イベントの告知。特別展は会期（開始日と終了日）で1件。"
              "開館時間・休館日・入館料の案内は出力しない。"},
-    {"name": "関口美術館", "pages": ["http://www.bbcc.co.jp/", "http://www.bbcc.co.jp/museum/"],
+    # 公式サイトは本文がほぼ画像で日付の文字が無い（v3.2.32の実行で2ページ取得・候補0件）。展覧会情報サイト artscape の展覧会ページも読む。
+    {"name": "関口美術館", "pages": ["http://www.bbcc.co.jp/", "http://www.bbcc.co.jp/museum/",
+                                   "https://artscape.jp/exhibitions/83203/", "https://artscape.jp/exhibitions/81163/"],
      "venue": "関口美術館", "ward_confirmed": True, "category": "博物館・美術館", "priority": 4, "max_chars": 9000,
      "venue_address_map": [("東館", "関口美術館 東館", "東京都江戸川区中葛西6-15-7"),
                            ("関口美術館", "関口美術館 本館", "東京都江戸川区中葛西6-7-12")],
      "hint": "葛西の関口美術館（本館・東館）の展覧会とトークイベント等。展覧会は会期（開始日と終了日）で1件、venueは『関口美術館 本館』"
-             "または『関口美術館 東館』。トークイベント等は開催日に1件。開館時間（11時～16時）は時刻に入れない。休館日の案内は出力しない。"},
+             "または『関口美術館 東館』。トークイベント等は開催日に1件。開館時間（11時～16時）は時刻に入れない。休館日の案内は出力しない。"
+             "会期は『10.31－2027. 3.14』『11.14(土)－2027. 3.14(日)』のように開始日の年が省かれる（開始日は終了日の前年または同年。今日以前に始まった開催中の展覧会もある）。"},
     {"name": "KOITTO（小岩駅周辺）", "pages": ["https://koitto518.com/"],
      "category": "商店街・地域", "priority": 5, "max_chars": 9000,
      "hint": "JR小岩駅周辺のまちづくり団体（KOITTO）の告知。マルシェ・まちフェス・商店街のイベント・ワークショップなど、"
@@ -234,7 +238,8 @@ def discover_page_candidates(app: Any, sources: list[dict[str, Any]], status: di
                 continue
             info["pages"] += 1
             title, text = _page_title_and_text(app, html, int(src.get("max_chars", MAX_TEXT_CHARS)))
-            has_date = re.search(r"\d{1,2}月\s*\d{1,2}日|令和\s*\d+年|\d{1,2}/\d{1,2}\s*[（(]|20\d{2}[./]\d{1,2}[./]\d{1,2}", text)
+            has_date = re.search(r"\d{1,2}月\s*\d{1,2}日|令和\s*\d+年|\d{1,2}/\d{1,2}\s*[（(]|20\d{2}\s*[./]\s*\d{1,2}\s*[./]\s*\d{1,2}"
+                                 r"|\d{1,2}\.\d{1,2}\s*[（(]?[月火水木金土日]?[）)]?\s*[-－–~～〜]\s*(?:20\d{2}\s*\.\s*)?\d{1,2}\.\d{1,2}", text)
             # 個別の行事ページは「日時」「場所」を持つ。一覧・案内ページ（日時なし）は読まない（無料枠の節約）。
             looks_like_event = (("日時" in text and "場所" in text) or bool(src.get("link_text_filter"))) if src.get("index") else True
             if not has_date or not looks_like_event or len(text) < 60:
@@ -246,6 +251,16 @@ def discover_page_candidates(app: Any, sources: list[dict[str, Any]], status: di
                                "venue_address_map": src.get("venue_address_map"),
                                "category": src["category"], "priority": src["priority"], "hint": src.get("hint", ""),
                                "ward_confirmed": bool(src.get("ward_confirmed")), "max_chars": int(src.get("max_chars", MAX_TEXT_CHARS))})
+        if src.get("url_context_fallback") and info["pages"] == 0 and urls:
+            # 公式サイトが GitHub Actions から接続できない（地下鉄博物館: 接続タイムアウト）。
+            # Gemini の URL参照（url_context）で Google 側からページを読ませる。本文照合ができないため、日付・曜日の検証だけで受け入れる。
+            for url in urls[: int(src.get("url_context_max", 2))]:
+                info["url_context"] = info.get("url_context", 0) + 1
+                candidates.append({"source": src["name"], "title": f"{src['name']}（URL参照）", "url": url, "text": "",
+                                   "url_context": True, "venue": src.get("venue", ""), "address": src.get("address", ""),
+                                   "venue_address_map": src.get("venue_address_map"),
+                                   "category": src["category"], "priority": src["priority"], "hint": src.get("hint", ""),
+                                   "ward_confirmed": bool(src.get("ward_confirmed")), "max_chars": int(src.get("max_chars", MAX_TEXT_CHARS))})
         status["page_sources"].append(info)
     return candidates
 
@@ -305,6 +320,32 @@ def _call_gemini(client: Any, prompt: str, pdf: bytes | None) -> dict[str, Any]:
     if not text:
         raise RuntimeError("Gemini returned an empty response")
     parsed = json.loads(text)
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("events"), list):
+        raise ValueError("Gemini JSON schema mismatch: events array missing")
+    return parsed
+
+
+def _call_gemini_url_context(client: Any, prompt: str, url: str) -> dict[str, Any]:
+    """URL参照ツールでページを読ませる（構造化出力と併用できないため、JSONを本文から取り出す）。"""
+    from google.genai import types
+
+    response = client.models.generate_content(
+        model=MODEL_NAME, contents=[prompt + f"\n\n読むページ: {url}\n出力は次の形のJSONだけ: " + '{"events": [...]}'],
+        config=types.GenerateContentConfig(tools=[types.Tool(url_context=types.UrlContext())], temperature=0))
+    meta = None
+    try:
+        meta = response.candidates[0].url_context_metadata
+    except (AttributeError, IndexError, TypeError):
+        meta = None
+    if meta is not None:
+        states = [str(getattr(m, "url_retrieval_status", "")) for m in (getattr(meta, "url_metadata", None) or [])]
+        if states and not any("SUCCESS" in x for x in states):
+            raise RuntimeError(f"url_context could not retrieve the page: {states}")
+    text = getattr(response, "text", None) or ""
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        raise RuntimeError("Gemini url_context returned no JSON")
+    parsed = json.loads(m.group(0))
     if not isinstance(parsed, dict) or not isinstance(parsed.get("events"), list):
         raise ValueError("Gemini JSON schema mismatch: events array missing")
     return parsed
@@ -479,7 +520,8 @@ def collect_ai_events(app: Any, page_candidates: list[dict[str, Any]] | None = N
         seen: set[tuple[str, str, str, str]] = set()
         raw_log: dict[str, Any] = {}
 
-        def interpret(key: str, label: str, prompt: str, pdf: bytes | None, info: dict[str, Any]) -> dict[str, Any] | None:
+        def interpret(key: str, label: str, prompt: str, pdf: bytes | None, info: dict[str, Any],
+                      url_context: str | None = None) -> dict[str, Any] | None:
             used.add(key)
             if key in cache:
                 status["cache_hits"] += 1
@@ -490,7 +532,7 @@ def collect_ai_events(app: Any, page_candidates: list[dict[str, Any]] | None = N
                 info["status"] = "skipped_budget"
                 return None
             status["calls"] += 1
-            parsed = _call_gemini(client, prompt, pdf)
+            parsed = _call_gemini_url_context(client, prompt, url_context) if url_context else _call_gemini(client, prompt, pdf)
             cache[key] = parsed
             info["cache"] = "miss"
             return parsed
@@ -537,8 +579,15 @@ def collect_ai_events(app: Any, page_candidates: list[dict[str, Any]] | None = N
         for cand in candidates:
             info = {"source": cand.get("source", ""), "title": cand["title"], "url": cand["url"], "accepted": 0, "rejected": {}}
             try:
-                key = _cache_key("page", cand["url"], app.TODAY, cand["text"][:int(cand.get("max_chars", MAX_TEXT_CHARS))] + cand.get("hint", ""))
-                parsed = interpret(key, cand["url"], _text_prompt(cand, app.TODAY), None, info)
+                if cand.get("url_context"):
+                    # 本文が無いので週ごとにキャッシュ（同じ週はGeminiを呼び直さない）
+                    week = "%d-W%02d" % app.TODAY.isocalendar()[:2]
+                    key = _cache_key("urlctx", cand["url"], app.TODAY, week + cand.get("hint", ""))
+                    prompt = _text_prompt({**cand, "text": "（本文は下記URLのページを参照して読むこと）"}, app.TODAY)
+                    parsed = interpret(key, cand["url"], prompt, None, info, url_context=cand["url"])
+                else:
+                    key = _cache_key("page", cand["url"], app.TODAY, cand["text"][:int(cand.get("max_chars", MAX_TEXT_CHARS))] + cand.get("hint", ""))
+                    parsed = interpret(key, cand["url"], _text_prompt(cand, app.TODAY), None, info)
                 if parsed is not None:
                     raw_log[cand["url"]] = parsed
                     info["extracted"] = len(parsed["events"])
@@ -546,7 +595,7 @@ def collect_ai_events(app: Any, page_candidates: list[dict[str, Any]] | None = N
                     _accept_rows(app, parsed, source_name=f"AI告知文: {cand.get('source', '')}", url=cand["url"],
                                  venue_default=cand.get("venue", ""), address_default=cand.get("address", ""),
                                  category=cand.get("category", "区内公共・文化"), priority=int(cand.get("priority", 3)),
-                                 grounding_text=cand["text"], status=sub, events=events, seen=seen,
+                                 grounding_text=cand["text"] or None, status=sub, events=events, seen=seen,
                                  ward_confirmed=bool(cand.get("ward_confirmed")),
                                  venue_filter=cand.get("venue_filter"), venue_override=cand.get("venue_override"),
                                  venue_address_map=cand.get("venue_address_map"))
