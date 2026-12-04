@@ -333,7 +333,7 @@ class PageSourcesUnit(unittest.TestCase):
 
     def test_ario_kasai_and_fire_and_police_sources_are_configured(self):
         names = {s["name"] for s in ai.PAGE_SOURCES}
-        self.assertTrue({"葛西警察署", "小岩警察署", "江戸川警察署", "江戸川消防署", "アリオ葛西"} <= names)
+        self.assertTrue({"葛西警察署", "小岩警察署", "小松川警察署", "江戸川消防署", "アリオ葛西"} <= names)
         ario = next(s for s in ai.PAGE_SOURCES if s["name"] == "アリオ葛西")
         self.assertTrue(ario["ward_confirmed"]); self.assertEqual(ario["venue"], "アリオ葛西")
 

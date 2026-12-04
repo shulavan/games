@@ -223,7 +223,7 @@ class CulturalCenterTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(app.APP_VERSION, "3.2.30")
+        self.assertEqual(app.APP_VERSION, "3.2.31")
 
 
 if __name__ == "__main__":
@@ -413,3 +413,87 @@ class MuseumPeriodTests(unittest.TestCase):
         self.assertIn("中葛西6-7-12", by["柳原義達の世界・人体"].address)
         self.assertEqual(by["柳原義達の世界・人体"].start_date, "2026-10-31")     # 開催中なので残す
         self.assertEqual(status["rejected"].get("past_event"), 1)
+
+
+# ---------------- v3.2.31: v3.2.30 の実データ（ics 357件）で見つかった問題 ----------------
+class V3231RealDataTests(unittest.TestCase):
+    def test_page_top_buttons_are_not_event_images(self):
+        self.assertTrue(app.is_site_chrome_image("https://static.mypl.net/common/base/images/co_gotop.png"))
+        self.assertTrue(app.is_site_chrome_image("https://www.towerhall.jp/tower/wp-content/themes/twp/img/pagetop.png"))
+
+    def test_mypl_uses_og_image(self):
+        with patch.object(app, "TODAY", DEC4):
+            d = app.extract_detail(MYPL_DETAIL.replace("<p>シェア</p>", '<img src="https://static.mypl.net/common/base/images/co_gotop.png"><p>シェア</p>'),
+                                   "https://edogawa.mypl.net/event/00000481707/")
+        self.assertIn("image.php?id=365906", d["image_url"])
+
+    def test_listing_url_shared_by_several_events_is_not_backfilled(self):
+        evs = [_ev("eyelet", "AI告知文: BUSHBASH", "ライブ・音楽", url="https://bushbash.org/schedule/2026/12/"),
+               _ev("芋煮会", "AI告知文: BUSHBASH", "ライブ・音楽", url="https://bushbash.org/schedule/2026/12/")]
+        with patch.object(app, "fetch_image_for_page", return_value="https://bushbash.org/wp-content/uploads/2026/12/261204.jpeg") as f:
+            app.backfill_images(evs)
+        f.assert_not_called()
+        self.assertTrue(all(e.image_url is None for e in evs))
+
+    def test_ai_title_cleanup(self):
+        import edogawa_ai_sources as ai
+        self.assertEqual(ai.clean_ai_title("芋煮会 (芋煮会)"), "芋煮会")
+        self.assertEqual(ai.clean_ai_title("EXPLOSION GUT presents (tba)"), "EXPLOSION GUT presents")
+        self.assertEqual(ai.clean_ai_title("eyelet (eyelet / FIXED / SESTEAR)"), "eyelet (FIXED / SESTEAR)")
+        self.assertEqual(ai.clean_ai_title("tba", "AI告知文: BUSHBASH"), "BUSHBASH 公演（内容未定）")
+
+    def test_location_arrows_removed(self):
+        self.assertEqual(app.clean_location_text("大ホール < < < < < 江戸川区船堀4丁目1番1号"), "大ホール 江戸川区船堀4丁目1番1号")
+
+    def test_music_festival_official_and_hall_records_merge(self):
+        official = _ev("第2回江戸川区文化芸術祭 音楽祭", "江戸川区公式イベントカレンダー", "区公式", start_date="2026-12-13",
+                       end_date="2026-12-13", venue="タワーホール船堀 大ホール(5階)", address="江戸川区船堀四丁目1番1号",
+                       url="https://www.city.edogawa.tokyo.jp/event/261213grandart_ongakusai.html")
+        hall = _ev("第47回 江戸川区音楽祭", "タワーホール船堀", "区内文化", start_date="2026-12-13", end_date="2026-12-13",
+                   venue="大ホール", address="江戸川区船堀4丁目1番1号", start_time="13:00", end_time="16:30",
+                   url="https://www.towerhall.jp/event/tribe_events-7346/")
+        merged = app.merge_events([hall, official])
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0].title, "第2回江戸川区文化芸術祭 音楽祭")
+        self.assertEqual((merged[0].start_time, merged[0].end_time), ("13:00", "16:30"))
+
+    def test_closed_application_page_keeps_its_title_not_a_field_heading(self):
+        html = """<html><body><main><h1>【申込は終了しました】活き活きけんこう塾 東部区民館</h1>
+        <h2>開催日時</h2><p>2027年2月2日(火曜日)10時00分から11時15分</p><h2>持ち物</h2><p>タオル</p></main></body></html>"""
+        with patch.object(app, "TODAY", DEC4):
+            d = app.extract_detail(html, "https://www.city.edogawa.tokyo.jp/event/261006ikiiki.html")
+        self.assertNotEqual(d["title"], "持ち物")
+        self.assertTrue(app.is_non_event_page("持ち物"))
+
+    def test_cultural_center_badges_are_removed_from_titles(self):
+        month = CULTURE_MONTH.replace("主催共催公演 江戸川区総合文化センター 休館中特別公演 新春コンサート",
+                                      "主催共催公演 1月10日より先行発売開始 江戸川区総合文化センター 休館中特別公演 新春コンサート")
+        pages = {"https://edogawa-bunkacenter.jp/calendar/2027/01/": month,
+                 "https://edogawa-bunkacenter.jp/calendar/2027/01/999/": CULTURE_DETAIL}
+        seen = []
+        with patch.object(app, "fetch_text", side_effect=fake_fetch(pages)), patch.object(app, "TODAY", DEC4), \
+             patch.object(app, "_append_direct_event", side_effect=lambda ev, st, **kw: seen.append(kw["title"])):
+            app.parse_cultural_center_calendar(months=3)
+        self.assertEqual(seen, ["江戸川区総合文化センター 休館中特別公演 新春コンサート"])
+
+    def test_spears_opponent_from_logo_file_name_and_time_before_date(self):
+        html = """<html><body><div class="m"><p>Sat / 14:30</p><p><span>2027</span><span>01.16</span></p>
+        <img src="/lib/cmn_img/teamIcon/team_ml/spears.png"><img src="/lib/cmn_img/teamIcon/team_ml/dynaboars.png">
+        <a href="https://league-one.jp/stadium/4">東京 スピアーズえどりくフィールド</a></div></body></html>"""
+        with patch.object(app, "fetch_text", side_effect=fake_fetch({"https://www.kubota-spears.com/calendar/2026/": html})), \
+             patch.object(app, "TODAY", DEC4):
+            events, _ = app.parse_spears_edoriku()
+        self.assertEqual((events[0].title, events[0].start_time),
+                         ("クボタスピアーズ船橋・東京ベイ vs 三菱重工相模原ダイナボアーズ", "14:30"))
+
+    def test_cinepal_reads_every_film_even_when_poster_precedes_title(self):
+        html = """<html><body><main><h2>上映作品</h2>
+        <img src="/up/a.jpg"><h4>わたしの知らない子どもたち</h4><p>上映中</p><p>【 12月4日(金)～12月24日(木) 】</p><p>① 10時30分</p>
+        <img src="/up/b.jpg"><h4>太陽を盗んだ男／4Kデジタルリマスター</h4><p>上映中</p><p><b>【 12月4日(金)～12月24日(木) 】</b></p><p>① 13時40分 ② 18時00分</p>
+        <img src="/up/c.jpg"><h4>ゴジラ-0.0</h4><p>【 11月3日(火)～12月24日(木) 】</p><p>① 10時00分</p></main></body></html>"""
+        with patch.object(app, "fetch_text", side_effect=fake_fetch({app.CINEPAL_URL: html})), patch.object(app, "TODAY", DEC4):
+            events, status = app.parse_cinepal()
+        self.assertEqual(len(events), 3, status)
+        taiyo = next(e for e in events if "太陽を盗んだ男" in e.title)
+        self.assertIn("13:40 / 18:00", taiyo.description)
+        self.assertIn("/up/b.jpg", taiyo.image_url)
