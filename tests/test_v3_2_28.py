@@ -223,7 +223,7 @@ class CulturalCenterTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(app.APP_VERSION, "3.2.32")
+        self.assertEqual(app.APP_VERSION, "3.2.34")
 
 
 if __name__ == "__main__":
@@ -549,3 +549,95 @@ class V3232DuplicateTests(unittest.TestCase):
                     venue="中央図書館", address="江戸川区中央3丁目1番3号", url=pdf)
         merged = app.merge_events([copy, other, official])
         self.assertEqual(sorted(e.title for e in merged), ["2026えどがわボランティアフェスティバル", "サイエンスショー"])
+
+
+# ---------------- v3.2.33 ----------------
+SPEARS_MONTH = """<html><body><h2>2026年12月</h2><table>
+<tr><th>日</th><th>曜</th><th></th></tr>
+<tr><td>2</td><td>WED</td><td>CSR<br>クボタスピアーズアカデミー（江戸川クラス）<br>BIRTHDAY<br>立川理道選手</td></tr>
+<tr><td>13</td><td>SUN</td><td>GAME<br>NTTリーグワン2026-27　第1節 ヤマハ静岡ブルーレヴズ戦<br>EVENT<br>船橋市パブリックビューイングイベント</td></tr>
+<tr><td>18</td><td>FRI</td><td>TRAINING<br>トレーニング<br>EVENT<br>葛西警察署防犯イベント</td></tr>
+</table></body></html>"""
+
+
+class V3233Tests(unittest.TestCase):
+    def test_spears_monthly_schedule_picks_ward_events_only(self):
+        pages = {"https://www.kubota-spears.com/schedule/index.php": SPEARS_MONTH}
+        with patch.object(app, "fetch_text", side_effect=fake_fetch(pages)), patch.object(app, "TODAY", DEC4), \
+             patch.object(app, "geocode_edogawa_location", return_value=(35.66, 139.87, "test")):
+            events, status = app.parse_spears_schedule()
+        self.assertEqual([(e.start_date, e.title) for e in events],
+                         [("2026-12-18", "葛西警察署防犯イベント(クボタスピアーズ参加)")])
+        self.assertIn("東葛西6-39-1", events[0].address)
+        self.assertIn("会場・時間は掲載されていない", events[0].description)
+
+    def test_cinepal_period_split_across_elements(self):
+        html = """<html><body><main><h2>上映中の作品</h2>
+        <h4>わたしの知らない子どもたち</h4><img src="/up/a.jpg"><p>上映中</p>
+        <p><strong>【 12月4日(金)</strong><strong>～12月24日(木) 】</strong></p><p>① 10時30分</p>
+        <h4>太陽を盗んだ男／4Kデジタルリマスター</h4><img src="/up/b.jpg"><p>上映中</p>
+        <p><strong>【 12月4日(金)～</strong><span>12月24日(木) 】</span></p><p>① 13時40分　② 18時00分</p>
+        <h4>ゴジラ-0.0</h4><img src="/up/c.jpg"><p><strong>【 11月3日(火)～12月24日(木) 】</strong></p><p>① 10時00分</p>
+        <h4>SUKIYAKI 上を向いて歩こう</h4><p>2026年12月25日(金)よりロードショー</p></main></body></html>"""
+        with patch.object(app, "fetch_text", side_effect=fake_fetch({app.CINEPAL_URL: html})), patch.object(app, "TODAY", DEC4):
+            events, status = app.parse_cinepal()
+        titles = sorted(e.title for e in events)
+        self.assertEqual(len(titles), 3, status)
+        taiyo = next(e for e in events if "太陽を盗んだ男" in e.title)
+        self.assertIn("13:40 / 18:00", taiyo.description)
+        self.assertTrue(taiyo.image_url.endswith("/up/b.jpg"))
+        self.assertEqual(next(e for e in events if "子どもたち" in e.title).image_url, "https://www.towerhall.jp/up/a.jpg")
+
+
+# ---------------- v3.2.34: 地下鉄博物館・関口美術館 ----------------
+class V3234Tests(unittest.TestCase):
+    def test_manual_events_file_ships_the_subway_museum_exhibition(self):
+        with patch.object(app, "TODAY", DEC4):
+            events, status = app.parse_manual_events()
+        self.assertEqual(status["accepted"], 1, status)
+        ev = events[0]
+        self.assertEqual((ev.start_date, ev.end_date), ("2026-12-15", "2027-03-14"))
+        self.assertEqual(ev.url, "https://www.chikahaku.jp/event/2026/special-2026_1215_0314.html")
+        self.assertIn("東葛西6-3-1", ev.address)
+        self.assertEqual(app._source_rank(ev), 0)
+
+    def test_manual_rows_disappear_after_end_date(self):
+        with patch.object(app, "TODAY", date(2027, 3, 15)):
+            events, status = app.parse_manual_events()
+        self.assertEqual(events, [])
+        self.assertEqual(status["rejected"].get("past_event"), 1)
+
+    def test_unreachable_site_falls_back_to_gemini_url_context(self):
+        import edogawa_ai_sources as ai
+        src = next(x for x in ai.PAGE_SOURCES if x["name"] == "地下鉄博物館")
+
+        class Fake:
+            TODAY = DEC4
+            norm = staticmethod(app.norm)
+
+            @staticmethod
+            def fetch_text(url, timeout=15):
+                return None, {"error": "ConnectTimeout"}
+        status = {"page_sources": []}
+        cands = ai.discover_page_candidates(Fake, [src], status)
+        self.assertEqual(len(cands), 1)
+        self.assertTrue(cands[0]["url_context"])
+        self.assertEqual(cands[0]["url"], "https://www.chikahaku.jp/event/")
+
+    def test_sekiguchi_top_page_date_format_counts_as_dated(self):
+        import edogawa_ai_sources as ai
+        src = next(x for x in ai.PAGE_SOURCES if x["name"] == "関口美術館")
+        page = ("<html><body><p>【本館】戦後日本を代表する彫刻家「柳原義達の世界・人体」</p><p>10.31－2027. 3.14</p>"
+                "<p>11：00－16：00 休館日 月曜日</p><p>【東館】印象派の夜明け前 バルビゾン派</p><p>11.14(土)－2027. 3.14(日)</p>"
+                "<p>美術館という特別な空間で作品を発表してみませんか。葛西駅から徒歩10分。</p></body></html>")
+        status = {"page_sources": []}
+
+        class Fake:
+            TODAY = DEC4
+            norm = staticmethod(app.norm)
+
+            @staticmethod
+            def fetch_text(url, timeout=15):
+                return (page, {"http_status": 200}) if url == "http://www.bbcc.co.jp/" else (None, {"http_status": 404})
+        cands = ai.discover_page_candidates(Fake, [src], status)
+        self.assertTrue(any(c["url"] == "http://www.bbcc.co.jp/" for c in cands), status)

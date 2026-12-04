@@ -736,7 +736,8 @@ class SystemTests(unittest.TestCase):
         self.patches = [patch.object(app, n, self.tmp / f) for n, f in (
             ("OUTPUT_ICS", "edogawa_events.ics"), ("OUTPUT_JSON", "edogawa_events.json"),
             ("OUTPUT_STATUS", "source_status.json"), ("OUTPUT_FAILED_STATUS", "source_status_failed.json"),
-            ("VENUES_FILE", "venues.json"), ("GEOCODE_CACHE_FILE", "geo.json"))]
+            ("VENUES_FILE", "venues.json"), ("GEOCODE_CACHE_FILE", "geo.json"),
+            ("MANUAL_EVENTS_FILE", "manual_events.json"))]   # v3.2.34: 手入力イベントは無い前提
         for p in self.patches: p.start()
         app._FETCH_CACHE.clear()
         self.offline = patch.object(app.SESSION, "get", side_effect=app.requests.exceptions.ConnectionError("offline"))
