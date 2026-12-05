@@ -4073,6 +4073,107 @@ body.edo-sampo-on .edo-hand{display:none !important}
 #edo-use-btns button{padding:2px 8px !important;min-height:0 !important;gap:6px !important;border-color:transparent !important;box-shadow:var(--edo-nm-out,0 4px 12px rgba(0,0,0,.35)) !important}
 </style>
 
+<script id="edogawa-v220">
+/* 【ver1.7.0】ゴールのしやすさ（CPUに勝てない、というレビューへの対応）
+   ・最初の10ゴール（だれかが目的地に着いた回数）のうち8回は、人間のプレーヤーが先にゴールできるようにします
+     （1・2回目は必ず人間。のこり8回のうち2回だけ、CPUにも本気を出させます）
+   ・11回目からは、目的地ごとに50%で人間のプレーヤーが先にゴールできるようにします
+   ・「人間に勝たせる」目的地では、CPUは
+       ① 人間より先に進んでいるときは、サイコロが小さい目になりやすい
+       ② ゴールに届く目が出ても（乗り物・ロケットなどでも）、ゴールの2マス手前で止まる
+     のどちらかで、人間より先にゴールしません（人間がゴールすれば、その目的地は終わりです）
+   ・回数は端末に記録します（このしくみを入れたときから数えます） */
+(function(){
+  'use strict';
+  const app = window.EdogawaSugoroku; if(!app) return;
+  const KEY = 'edogawa_assist_v1';
+  const FIRST = 10, FIRST_WIN = 8, LATER_RATE = 0.5, KEEP = 2;
+  const ld = () => { try{ return JSON.parse(localStorage.getItem(KEY) || 'null') || null; }catch(e){ return null; } };
+  const sv = o => { try{ localStorage.setItem(KEY, JSON.stringify(o)); }catch(e){} };
+  function state(){
+    let o = ld();
+    if(!o || typeof o !== 'object') o = {};
+    if(!Number.isFinite(o.legs)) o.legs = 0;
+    if(!Array.isArray(o.plan) || o.plan.length !== FIRST){
+      // 1・2回目は必ず人間。3〜10回目のうち2回だけCPUにも勝つチャンス
+      const rest = []; for(let i = 0; i < FIRST - 2; i++) rest.push(i < FIRST_WIN - 2);
+      for(let i = rest.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+      o.plan = [true, true].concat(rest);
+    }
+    return o;
+  }
+  const isCpu = p => !!(p && p.isCpu && !p.remoteHuman);
+  const humans = () => (app.players || []).filter(p => p && !isCpu(p));
+  // CPUと人間が両方いるゲームだけ（オンラインの参加側では動かしません）
+  const applies = () => { const ps = app.players || []; return ps.some(isCpu) && humans().length > 0 && !(app.isMultiplayer && !app.isHost) && !document.body.classList.contains('edo-visited-only'); };
+  const legKey = () => { const d = app.currentDestination; return String(app.edoGameId || '') + '|' + String(app.goalNodeIdx) + '|' + (d ? d.name + '@' + d.lat + ',' + d.lng : ''); };
+  // いまの目的地は「人間に勝たせる」か（目的地ごとに1回だけ決めます）
+  function humanWins(){
+    if(!applies()) return false;
+    const o = state(), k = legKey();
+    if(!o.cur || o.cur.key !== k){
+      const win = o.legs < FIRST ? !!o.plan[o.legs] : Math.random() < LATER_RATE;
+      o.cur = { key:k, win, n:o.legs + 1 }; sv(o);
+    }
+    return !!o.cur.win;
+  }
+  const remain = p => { try{ const r = app.remainingSquares(p); return r == null ? Infinity : r; }catch(e){ return Infinity; } };
+  const bestHuman = () => Math.min(...humans().map(remain));
+
+  // ① サイコロ：人間より先（または近く）にいるCPUは、小さい目になりやすい
+  const origBias = app.__edoBiasRoll;
+  app.__edoBiasRoll = function(p, raw){
+    let r = raw;
+    try{ if(typeof origBias === 'function') r = origBias.call(app, p, raw); }catch(e){}
+    try{
+      if(isCpu(p) && humanWins()){
+        const me = remain(p), hu = bestHuman();
+        if(me <= hu + 6) r = Math.random() < 0.8 ? 1 : Math.min(r, 2);
+      }
+    }catch(e){}
+    return r;
+  };
+  // ② ゴールに届く動きは、ゴールの2マス手前で止めます（乗り物・ロケット・🉐・空の旅でも）
+  const origMove = app.movePlayerSteps;
+  if(typeof origMove === 'function'){
+    app.movePlayerSteps = function(player, totalSteps, ...rest){
+      try{
+        if(isCpu(player) && totalSteps > 0 && humanWins()){
+          const avail = remain(player);
+          if(Number.isFinite(avail) && totalSteps >= avail){
+            const capped = Math.max(0, avail - KEEP);
+            if(capped !== totalSteps){
+              const k = legKey();   // ログは目的地ごとに1回だけ
+              if(player.__assistLog !== k){ player.__assistLog = k; try{ app.addLog && app.addLog('🐢 ' + player.name + ' は ゴールの手前で ひと休み'); }catch(e){} }
+              totalSteps = capped;
+            }
+          }
+        }
+      }catch(e){}
+      return origMove.call(this, player, totalSteps, ...rest);
+    };
+  }
+  // ゴールしたら回数を数えます
+  const origGoal = app.handleGoalReach;
+  if(typeof origGoal === 'function'){
+    app.handleGoalReach = function(player){
+      const first = !this.goalHandledThisLeg;
+      const r = origGoal.apply(this, arguments);
+      try{
+        if(first && applies()){
+          const o = state();
+          o.legs += 1; o.cur = null;
+          o.humanGoals = (o.humanGoals | 0) + (isCpu(player) ? 0 : 1);
+          sv(o);
+        }
+      }catch(e){}
+      return r;
+    };
+  }
+  app.__edoAssist = { state, humanWins, reset:() => sv(null) };
+})();
+</script>
+
 <script id="edogawa-v39-footer">(function(){"use strict";const app=window.EdogawaSugoroku;if(!app)return;function relabel(){const btn=document.getElementById("roll-dice-btn");const label=document.getElementById("roll-dice-btn-label");if(!btn||!label)return;const cp=app.players?.[app.currentPlayerIdx];if(!cp)return;const dieIcon=btn.querySelector("span:first-child");let stateText="";if(cp.skipTurn)stateText=cp.skipTurnType==="railTransfer"?"🚉 乗換中 1回休み":"🛌 1回休み";else if(cp.wheelchairTurns>0)stateText=`🦽 ケガ中 あと${cp.wheelchairTurns}回`;const box=document.getElementById("active-player-footer");const nlen=String(cp.name||"").length;if(box){box.classList.toggle("is-long-name",nlen>=5);box.classList.toggle("is-long-name6",nlen>=6)}const badge=document.getElementById("active-player-status-badge");if(badge){if(cp.skipTurn)badge.textContent="1回休み";else if(cp.wheelchairTurns>0)badge.textContent=`ケガ あと${cp.wheelchairTurns}回`}if(stateText){btn.classList.add("is-state-only");if(dieIcon)dieIcon.style.display="none";label.innerHTML=stateText}else{btn.classList.remove("is-state-only");if(dieIcon)dieIcon.style.display=""}}EdoU.hook.after("updateHUD",(function(){try{relabel()}catch(e){}}));app._v38Relabel=relabel})();</script>
 </body>
 </html>
