@@ -1,6 +1,86 @@
 <!DOCTYPE html>
 <html lang="ja" class="h-full w-full overflow-hidden">
 <head>
+<script id="edogawa-places-adapter">
+/* 【ver1.7.0】場所のデータは、江戸川双六・江戸川イベントiCal 共通の場所マスタ（data/edogawa-places.json）1つにまとめました。
+   これまでの個別ファイル（edogawa-opendata.json・edogawa-hotels.json・conveni.json・pachinko.json・fishing.json・publicBus.json・
+   sugoroku-data.json の facilities／destinations）を読みに行ったときは、マスタから同じ形のデータを作って返します。
+   （双六の中の読み込み処理はそのまま。場所の位置はマスタでまとめた位置になります） */
+(function(){
+  'use strict';
+  var URLS = ['https://shulavan.github.io/data/edogawa-places.json', '../data/edogawa-places.json', './edogawa-places.json'];
+  var FILES = { 'sugoroku-data.json':1, 'edogawa-opendata.json':1, 'edogawa-hotels.json':1, 'conveni.json':1, 'pachinko.json':1, 'fishing.json':1, 'publicBus.json':1 };
+  var origFetch = window.fetch ? window.fetch.bind(window) : null;
+  if(!origFetch) return;
+  var P = null;
+  function master(){
+    if(!P) P = (async function(){
+      for(var k = 0; k < URLS.length; k++){
+        try{ var r = await origFetch(URLS[k], { cache:'no-cache' }); if(r.ok){ var j = await r.json(); if(j && Array.isArray(j.places)) return j; } }catch(e){}
+      }
+      return null;
+    })();
+    return P;
+  }
+  // 出どころ（src）ごとの記録を、元の並び順で
+  function rows(m, src){
+    var out = [];
+    m.places.forEach(function(p){ (p.refs || []).forEach(function(r){ if(r.src === src && p.lat != null && p.lng != null) out.push({ r:r, p:p }); }); });
+    out.sort(function(a, b){ return (a.r.i || 0) - (b.r.i || 0); });
+    return out;
+  }
+  function addr(o){ return ('a' in o.r) ? o.r.a : (o.p.address || ''); }
+  function std(o){ var x = { name:o.r.name, lat:o.p.lat, lng:o.p.lng }; var a = addr(o); if(a) x.address = a; return Object.assign(x, o.r.x || {}); }
+  function jp(o, nameKey){ var x = {}; x[nameKey] = o.r.name; x['住所'] = addr(o); x['緯度'] = o.p.lat; x['経度'] = o.p.lng; return Object.assign(x, o.r.x || {}); }
+  function catOf(o){   // 古い形のマスタ（refs に c が無い）にも対応
+    if(o.r.c) return String(o.r.c);
+    var s = o.r.src + ':', c = (o.p.cats || []).filter(function(x){ return x.indexOf(s) === 0; })[0];
+    return c ? c.slice(s.length) : '';
+  }
+  function groupBy(list, prefix){
+    var g = {};
+    list.forEach(function(o){ var c = catOf(o); if(prefix){ if(c.indexOf(prefix) !== 0) return; c = c.slice(prefix.length); } (g[c] = g[c] || []).push(std(o)); });
+    return g;
+  }
+  function meta(m, src){ return Object.assign({}, ((m.sources || {})[src] || {}).meta || {}); }
+  function build(m, file){
+    switch(file){
+      case 'edogawa-opendata.json': return Object.assign(meta(m, 'opendata'), { groups:groupBy(rows(m, 'opendata'), '') });
+      case 'edogawa-hotels.json': { var h = rows(m, 'hotels').map(std); return Object.assign(meta(m, 'hotels'), { count:h.length, hotels:h }); }
+      case 'conveni.json': return rows(m, 'conveni').map(function(o){ return jp(o, '店舗名'); });
+      case 'pachinko.json': return rows(m, 'pachinko').map(function(o){ return jp(o, '店舗名'); });
+      case 'fishing.json': return rows(m, 'fishing').map(function(o){ return jp(o, '場所名'); });
+      case 'publicBus.json': return rows(m, 'sento').map(function(o){ return jp(o, '銭湯名'); });
+    }
+    return null;
+  }
+  function fileOf(input){
+    try{
+      var u = new URL(typeof input === 'string' ? input : (input && input.url) || '', location.href);
+      var f = u.pathname.split('/').pop();
+      return FILES[f] ? f : null;
+    }catch(e){ return null; }
+  }
+  function json(obj){ return new Response(JSON.stringify(obj), { status:200, headers:{ 'Content-Type':'application/json' } }); }
+  window.fetch = async function(input, init){
+    var f = fileOf(input);
+    if(!f) return origFetch(input, init);
+    var m = await master();
+    if(!m) return origFetch(input, init);   // マスタが読めないときは、これまでのファイルを読みに行きます
+    if(f === 'sugoroku-data.json'){
+      // セリフ・CPUの名前などは sugoroku-data.json のまま。施設・目的地はマスタから
+      var base = {};
+      try{ var r = await origFetch(input, init); if(r.ok) base = await r.json(); }catch(e){}
+      var g = rows(m, 'game');
+      if(g.length){ base.facilities = groupBy(g, 'facilities.'); base.destinations = groupBy(g, 'destinations.'); }
+      return json(base);
+    }
+    return json(build(m, f));
+  };
+  window.__EDO_PLACES = { master:master, build:build };
+})();
+</script>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>江戸川双六 ｜ 江戸川区のリアル地図で遊ぶスマホすごろく</title>

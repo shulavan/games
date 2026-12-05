@@ -11,7 +11,7 @@
  * アプリを更新した時は、下の CACHE_VERSION の数字を1つ上げてアップロードしてください。
  * 次回起動時に古いキャッシュを破棄して新しいHTMLを取り込みます。
  */
-const CACHE_VERSION = 'v7';   // ver1.7.0（イベントの iCal を data/events/ から読む版）
+const CACHE_VERSION = 'v8';   // ver1.7.0（場所を data/edogawa-places.json、イベントを data/events/ から読む版）
 const CACHE_NAME = `edogawa-sugoroku-${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -19,9 +19,8 @@ const PRECACHE_URLS = [
   './manifest.json',
   // データは /data/ に、アイコンは /img/ に置いています
   '../data/sugoroku-data.json',
-  '../data/edogawa-opendata.json',
+  '../data/edogawa-places.json',   // 場所のデータ（施設・ホテル・コンビニ・釣り場など）はこの1つにまとめました
   '../data/quiz_data.json',
-  '../data/edogawa-hotels.json',
   '../img/icon-192.png',
   '../img/icon-512.png',
   '../img/icon-maskable-512.png'
