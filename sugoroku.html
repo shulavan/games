@@ -3029,7 +3029,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const fm = g('visited-pin-modal'); if(!fm) return;
     fm.dataset.sp = '1';
     DIARY_EDIT = (opt && opt.entry) || null;
-    const tt = g('visited-pin-form-title'); if(tt) tt.textContent = 'この場所のことを日記登録';
+    const tt = g('visited-pin-form-title'); if(tt) tt.textContent = (opt && opt.title) || 'この場所のことを日記登録';
     // 「江戸川区内／位置精度 約5m」→「◯◯周辺」（ほかの文字と同じ大きさ）
     const lc = g('visited-pin-form-location'), dr = DIARY_EDIT || app.visitedPinDraft;
     if(lc && dr){ lc.classList.add('sp-dl-loc'); lc.textContent = '…'; nearLabel(dr.lat, dr.lng).then(t => { lc.textContent = t; }); }
@@ -3247,6 +3247,138 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     nearLabel(e.lat, e.lng).then(t => { const n = body.querySelector('.sp-dd-near'); if(n) n.textContent = t; });
     if(e.weather === undefined) loadWeathers([e]).then(() => { const w = body.querySelector('.sp-dd-wx'); if(w) w.textContent = e.weather || ''; });
     if(e.photoPath){ const u = await photoUrl(e); const p = body.querySelector('.sp-dd-ph'); if(p && u) p.innerHTML = '<img src="' + esc(u) + '" class="visited-photo-preview" alt="写真">'; }
+  }
+  // ---------- 【ver1.7.0】登録画面はひとつに：どこから開いても「この場所のことを日記登録」（レビューは「◯◯をレビューする」）。日付の曜日・天気・◯◯周辺 ----------
+  (function unifyForm(){
+    const t = setInterval(() => {
+      const fm = g('visited-pin-modal'); if(!fm || fm.__unify) return; fm.__unify = true; clearInterval(t);
+      let shown = false;
+      new MutationObserver(() => {
+        const vis = getComputedStyle(fm).display !== 'none';
+        if(vis && !shown){
+          shown = true;
+          const d = app.visitedPinDraft || {};
+          if(d.reviewOf) diaryForm({ title:(d.reviewOf.name || 'この施設') + 'をレビューする' });
+          else if(d.editId){ const e = (app.visitedEntries || []).find(x => x.id === d.editId); diaryForm({ entry:e || { id:d.editId, lat:d.lat, lng:d.lng } }); }
+          else diaryForm();
+        }else if(!vis) shown = false;
+      }).observe(fm, { attributes:true, attributeFilter:['style', 'class'] });
+    }, 500);
+  })();
+  // ---------- 【ver1.7.0】まわり500mの施設を小さなアイコンで（散歩の地図・双六の地図）→ タップで「この施設をレビューする」 ----------
+  const SMALL_R = 500;
+  const TAP_KEY = 'edogawa_fac_taps_v1', TAPQ_KEY = 'edogawa_fac_tapq_v1';
+  const placeKey = f => String(f.name) + '@' + (+f.lat).toFixed(5) + ',' + (+f.lng).toFixed(5);
+  // タップの記録（施設ごとの回数）：端末に記録し、保存先（Supabase の facility_taps）にも送ります（だれがタップしたかは送りません）
+  function recordTap(f, mode){
+    const k = placeKey(f);
+    try{ const o = ld(TAP_KEY, {}); const r = o[k] || { n:0, name:f.name, e:f.emoji || '' }; r.n++; r.t = Date.now(); o[k] = r; sv(TAP_KEY, o); }catch(e){}
+    try{ const q = ld(TAPQ_KEY, []); q.push({ place_key:k, name:String(f.name).slice(0, 80), lat:+f.lat, lng:+f.lng, mode }); sv(TAPQ_KEY, q.slice(-300)); }catch(e){}
+    flushTaps();
+  }
+  let TAP_BUSY = false;
+  async function flushTaps(){
+    if(TAP_BUSY || !app.visitedSupabase) return;
+    const q = ld(TAPQ_KEY, []); if(!q.length) return;
+    TAP_BUSY = true;
+    try{ const r = await app.visitedSupabase.from('facility_taps').insert(q.slice(0, 100)); if(!r.error) sv(TAPQ_KEY, ld(TAPQ_KEY, []).slice(q.slice(0, 100).length)); }catch(e){}
+    TAP_BUSY = false;
+  }
+  setInterval(flushTaps, 60000);
+  // タップしたときの吹き出し：「🏪 ◯◯」「この施設をレビューする」
+  function reviewBubble(f, show){
+    const box = document.createElement('div'); box.className = 'sp-rv';
+    box.innerHTML = '<div class="sp-rv-n">' + esc(f.emoji || '📍') + ' ' + esc(f.name) + '</div><button type="button" class="sp-rv-go">✍️ この施設をレビューする</button>' +
+      (() => { let n = 0; try{ n = app.facilityReviews ? app.facilityReviews(f).length : 0; }catch(e){} return n ? '<div class="sp-rv-c">レビュー ' + n + '件</div>' : ''; })();
+    box.querySelector('.sp-rv-go').onclick = ev => { ev.stopPropagation(); show(false); openReview(f); };
+    ['click', 'pointerdown', 'mousedown', 'touchstart', 'dblclick'].forEach(k => box.addEventListener(k, ev => ev.stopPropagation()));
+    return box;
+  }
+  async function openReview(f){
+    let ok = false;
+    try{ ok = app.openFacilityReviewFor ? await app.openFacilityReviewFor({ name:f.name, lat:f.lat, lng:f.lng, emoji:f.emoji }) : false; }catch(e){ ok = false; }
+    if(!ok) toast('レビューの画面を開けませんでした（保存先につながらないときは、時間をおいてお試しください）', 3600);
+  }
+  // 散歩の地図
+  let SM_MARKS = [], SM_AT = null;
+  function paintSmallFac(force){
+    if(!MAP || !POS || !window.maplibregl) return;
+    if(!force && SM_AT && dist(SM_AT, POS) < 50) return;
+    SM_AT = { lat:POS.lat, lng:POS.lng };
+    SM_MARKS.forEach(m => { try{ m.remove(); }catch(e){} }); SM_MARKS = [];
+    const cps = COURSE ? COURSE.cps : [];
+    facilities().filter(f => dist(POS, f) <= SMALL_R && !cps.some(c => dist(c, f) < 15)).slice(0, 120).forEach(f => {
+      const d = document.createElement('div'); d.className = 'sp-sf'; d.textContent = f.emoji || '📍'; d.title = f.name;
+      ['pointerdown', 'mousedown', 'touchstart'].forEach(k => d.addEventListener(k, ev => ev.stopPropagation()));
+      d.addEventListener('click', ev => { ev.stopPropagation(); recordTap(f, 'sampo'); askReview(f); });
+      SM_MARKS.push(new maplibregl.Marker({ element:d, anchor:'center' }).setLngLat([f.lng, f.lat]).addTo(MAP));
+    });
+  }
+  function askReview(f){
+    closePost();
+    const l = g('edo-sampo-pq'); if(!l) return;
+    POST_AT = { lat:f.lat, lng:f.lng, acc:0 };
+    const wrap = document.createElement('div'); wrap.className = 'sp-pq';
+    const b = reviewBubble(f, () => closePost()); b.classList.add('sp-pq-b');
+    wrap.appendChild(b); l.appendChild(wrap);
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'sp-rv-x'; x.textContent = '✕'; x.onclick = closePost; b.appendChild(x);
+    placePost();
+    POST_T = setTimeout(closePost, 10000);
+  }
+  setInterval(() => { if(g('edo-sampo')?.classList.contains('show')) paintSmallFac(false); }, 3000);
+  // 双六の地図：自分のいるマスのまわり500m
+  let GM_LAYER = null, GM_AT = null, GM_Z = null;
+  function myPlayerLL(){
+    try{ const ps = app.players || []; const me = ps.find(p => p && !p.isCpu && !p.remoteHuman) || ps[app.currentPlayerIdx]; const pm = me && (app.playerMarkers || [])[me.id]; return pm && pm.getLatLng ? pm.getLatLng() : null; }catch(e){ return null; }
+  }
+  function paintGameSmall(){
+    const map = app.map; if(!map || !window.L || document.body.classList.contains('edo-visited-only')) { if(GM_LAYER){ try{ GM_LAYER.remove(); }catch(e){} GM_LAYER = null; GM_AT = null; } return; }
+    const ll = myPlayerLL(); if(!ll) return;
+    const z = map.getZoom();
+    if(GM_AT && dist(GM_AT, { lat:ll.lat, lng:ll.lng }) < 40 && GM_Z === (z >= 15) && GM_LAYER && map.hasLayer(GM_LAYER)) return;
+    GM_AT = { lat:ll.lat, lng:ll.lng }; GM_Z = z >= 15;
+    if(!GM_LAYER){ GM_LAYER = L.layerGroup(); }
+    GM_LAYER.clearLayers(); if(!map.hasLayer(GM_LAYER)) GM_LAYER.addTo(map);
+    if(z < 15) return;   // 引いた地図では出しません
+    // すでに大きなアイコンがある施設には出しません
+    const big = [];
+    try{ map.eachLayer(l => { if(l instanceof L.Marker && l.options && l.options.icon && /facility-poi-icon|edo-pachi-icon|edo-fish-icon/.test(l.options.icon.options.className || '')) big.push(l.getLatLng()); }); }catch(e){}
+    facilities().filter(f => dist(GM_AT, f) <= SMALL_R && !big.some(b => dist({ lat:b.lat, lng:b.lng }, f) < 25)).slice(0, 120).forEach(f => {
+      const mk = L.marker([f.lat, f.lng], { icon:L.divIcon({ className:'edo-sf-icon', html:'<div class="edo-sf">' + esc(f.emoji || '📍') + '</div>', iconSize:[30, 30], iconAnchor:[15, 15] }), zIndexOffset:-100, keyboard:false, title:f.name });
+      mk.on('click', () => {
+        recordTap(f, 'game');
+        const box = reviewBubble(f, () => map.closePopup());
+        mk.bindPopup(box, { className:'edo-sf-pop', closeButton:true, autoPan:true, autoPanPaddingTopLeft:[16, 150], autoPanPaddingBottomRight:[16, 320], offset:[0, -10] }).openPopup();
+      });
+      GM_LAYER.addLayer(mk);
+    });
+  }
+  setInterval(() => { try{ paintGameSmall(); }catch(e){} }, 2000);
+  // ---------- 管理：施設タップランキング（トップページ → 管理 → 検証用メニュー） ----------
+  async function openTapRanking(){
+    let m = g('edo-tap-rank');
+    if(!m){ m = document.createElement('div'); m.id = 'edo-tap-rank'; m.setAttribute('data-edo-norc', '1'); document.body.appendChild(m); m.addEventListener('click', ev => { if(ev.target === m) m.classList.remove('show'); }); }
+    m.innerHTML = '<div class="tr-box"><div class="tr-h"><b>📊 施設タップランキング</b><button type="button" class="edo-x tr-x" aria-label="閉じる">✕</button></div><div class="tr-tabs"><button type="button" data-t="all" class="on">みんな（保存先）</button><button type="button" data-t="me">この端末</button></div><div class="tr-list"><div class="tr-none">読み込み中…</div></div></div>';
+    m.classList.add('show');
+    m.querySelector('.tr-x').onclick = () => m.classList.remove('show');
+    const paint = async t => {
+      m.querySelectorAll('.tr-tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+      const box = m.querySelector('.tr-list'); let rows = [], note = '';
+      if(t === 'all'){
+        try{
+          if(app.ensureVisitedLoaded) await app.ensureVisitedLoaded();
+          await flushTaps();
+          const r = await app.visitedSupabase.from('facility_tap_ranking').select('place_key,name,taps,last_at').order('taps', { ascending:false }).limit(100);
+          if(r.error) throw r.error; rows = (r.data || []).map(x => ({ name:x.name, n:x.taps, t:x.last_at ? Date.parse(x.last_at) : 0, k:x.place_key }));
+        }catch(e){ note = '保存先から読めませんでした（「supabase_施設タップの集計.sql」を実行すると、みんなの集計が見られます）'; }
+      }else{
+        const o = ld(TAP_KEY, {}); rows = Object.keys(o).map(k => ({ name:o[k].name, n:o[k].n, t:o[k].t, k })).sort((a, b) => b.n - a.n).slice(0, 100);
+      }
+      const rv = k => { try{ const m2 = /^(.*)@([\d.]+),([\d.]+)$/.exec(k); return m2 && app.facilityReviews ? app.facilityReviews({ lat:+m2[2], lng:+m2[3] }).length : 0; }catch(e){ return 0; } };
+      box.innerHTML = (note ? '<div class="tr-none">' + esc(note) + '</div>' : '') + (rows.length ? rows.map((x, i) => '<div class="tr-r"><span class="no">' + (i + 1) + '</span><span class="nm">' + esc(x.name) + '</span><span class="rv">✍️' + rv(x.k) + '</span><span class="n">' + x.n.toLocaleString('ja-JP') + '回</span></div>').join('') : (note ? '' : '<div class="tr-none">まだタップの記録がありません</div>'));
+    };
+    m.querySelectorAll('.tr-tabs button').forEach(b => b.onclick = () => paint(b.dataset.t));
+    paint('all');
   }
   // ---------- ロックモード：ONのあいだは、ロックモードのボタン以外さわれません（散歩・スタンプはそのまま） ----------
   let LOCK = false;
@@ -3523,7 +3655,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       }
     }
     placeMe(); if(FOLLOW && !PREVIEW()) center(!!prev);
-    checkStamp(); paintStat(); paintFoot(); mgTick(); paintHere(); paintDock();
+    checkStamp(); paintStat(); paintFoot(); mgTick(); paintHere(); paintDock(); paintSmallFac(false);
     const nowIn = inWard(POS);
     if(!COURSE && (!prev || prev.cached || nowIn !== WAS_IN)) paintPanel();
     if(COURSE && WAS_IN === true && !nowIn) toast('📍 江戸川区の外に出ました。江戸川区内の場所でご利用ください', 4000);
@@ -4554,7 +4686,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if(POS){ placeMe(); center(false); }
     startWatch();
     if(COURSE) drawCourse(false);
-    paintRoute();
+    paintRoute(); SM_AT = null;
     paintHead(); paintFoot(); paintTitle(); paintHere(true); resetPet(); keepAwake(true);
     g('edo-sampo-back')?.classList.remove('show'); document.body.classList.remove('edo-sampo-paused');
   }
@@ -4577,13 +4709,17 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     b.innerHTML = '👣 江戸川さんぽスタンプラリー<span class="sub">現在地から歩いてスタンプを集めます（検証中・本番前）</span>';
     b.onclick = () => { m.classList.remove('show'); open(); };
     ttl.insertAdjacentElement('afterend', b);
+    const r = document.createElement('button'); r.type = 'button'; r.className = 'edo-dev-btn'; r.id = 'edo-dev-taprank';
+    r.innerHTML = '📊 施設タップランキング<span class="sub">地図の施設アイコンがタップされた回数（多い順）・レビュー数</span>';
+    r.onclick = () => { m.classList.remove('show'); openTapRanking(); };
+    b.insertAdjacentElement('afterend', r);
   }
   new MutationObserver(() => { try{ addDevBtn(); }catch(e){} }).observe(document.body, { childList:true, subtree:true });
 
   // 【ver1.7.0】ページを読みなおしたら、コース選びから（歩いていたコースはスタンプ帳に残します）
   if(COURSE){ try{ saveBook(); }catch(e){} COURSE = null; saveCourse(); }
 
-  window.__EDOGAWA_SAMPO_TEST = { map:() => MAP, mg:{ spawn:mgSpawn, marks:() => MG_MARKS, play:() => MG_PLAY, every:() => COURSE ? mgEvery() : 0, count:MG_COUNT, finish:mgFinish, games:MG_GAMES }, openKinen, gameRoll, rewards:() => ld(REWARD_KEY, []), tryPick, pet:() => PET, rollFind, inWard, flushItems, pending:() => ld(PEND_KEY, {}), open, close, onPos, pickMode, makeCourse, facilities, setFacilities:l => { FAC_OVERRIDE = l; }, course:() => COURSE, stats:() => STATS, MODES, project, dist, pickEvent, goEvent, askPost, closePost, pause:pauseSampo, resume:resumeSampo, modeMenu:openModeMenu, postHere };
+  window.__EDOGAWA_SAMPO_TEST = { map:() => MAP, mg:{ spawn:mgSpawn, marks:() => MG_MARKS, play:() => MG_PLAY, every:() => COURSE ? mgEvery() : 0, count:MG_COUNT, finish:mgFinish, games:MG_GAMES }, openKinen, gameRoll, rewards:() => ld(REWARD_KEY, []), tryPick, pet:() => PET, rollFind, inWard, flushItems, pending:() => ld(PEND_KEY, {}), open, close, onPos, pickMode, makeCourse, facilities, setFacilities:l => { FAC_OVERRIDE = l; }, course:() => COURSE, stats:() => STATS, MODES, project, dist, pickEvent, goEvent, askPost, closePost, openTapRanking, pause:pauseSampo, resume:resumeSampo, modeMenu:openModeMenu, postHere };
 })();
 </script>
 <style id="edogawa-v217-css">
@@ -4728,6 +4864,32 @@ body.edo-sampo-on #edo-rank-modal{z-index:2147483300 !important}
 #edo-sampo-cal .cl-c{min-height:54px;border-radius:8px;background:#1e293b;padding:3px 2px;display:flex;flex-direction:column;align-items:center;gap:1px;overflow:hidden}
 #edo-sampo-cal .cl-c.off{background:transparent}
 #visited-own-list-modal{display:none !important}
+.sp-sf{width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,.92);border:2px solid rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1;cursor:pointer;box-shadow:0 2px 5px rgba(0,0,0,.25)}
+.sp-sf:active{transform:scale(.9)}
+.sp-cp,.sp-mg,.sp-me{z-index:2}
+.edo-sf-icon{background:none;border:0}
+.edo-sf{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.92);border:2px solid rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;font-size:16px;line-height:1;box-shadow:0 2px 5px rgba(0,0,0,.25)}
+.sp-rv{position:relative;min-width:200px;text-align:center}
+.sp-rv-n{font-size:14px;font-weight:900;color:#0f172a;padding:0 26px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-rv-go{margin-top:8px;width:100%;padding:10px 12px;border:0;border-radius:12px;background:#f59e0b;color:#0f172a;font-size:14px;font-weight:900}
+.sp-rv-c{margin-top:6px;font-size:11.5px;font-weight:800;color:#64748b}
+.sp-rv-x{position:absolute;right:-6px;top:-6px;width:28px;height:28px;border:0;border-radius:50%;background:#e2e8f0;color:#0f172a;font-size:14px;font-weight:900}
+.edo-sf-pop .leaflet-popup-content{margin:12px 14px}
+#edo-tap-rank{position:fixed;inset:0;z-index:2147483400;display:none;align-items:center;justify-content:center;padding:12px;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif}
+#edo-tap-rank.show{display:flex}
+#edo-tap-rank .tr-box{width:min(460px,100%);max-height:88vh;display:flex;flex-direction:column;background:var(--t-deep,#0f172a);color:var(--t-text,#f1f5f9);border:2px solid #f59e0b;border-radius:20px;padding:12px;box-shadow:0 18px 48px rgba(0,0,0,.5)}
+#edo-tap-rank .tr-h{display:flex;align-items:center;gap:8px;padding-bottom:8px;border-bottom:1px solid rgba(148,163,184,.3)}
+#edo-tap-rank .tr-h b{flex:1;font-size:17px;color:var(--t-accent,#fbbf24)}
+#edo-tap-rank .tr-tabs{display:flex;gap:6px;margin:10px 0 6px}
+#edo-tap-rank .tr-tabs button{flex:1;padding:8px 0;border:0;border-radius:10px;background:var(--t-surf,#1e293b);color:inherit;font-weight:900;font-size:13px;opacity:.75}
+#edo-tap-rank .tr-tabs button.on{background:#f59e0b;color:#0f172a;opacity:1}
+#edo-tap-rank .tr-list{overflow-y:auto;min-height:0}
+#edo-tap-rank .tr-r{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid rgba(148,163,184,.2);font-size:13.5px;font-weight:800}
+#edo-tap-rank .tr-r .no{flex:0 0 28px;text-align:center;font-weight:900;color:var(--t-accent,#fbbf24)}
+#edo-tap-rank .tr-r .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#edo-tap-rank .tr-r .rv{font-size:12px;opacity:.8}
+#edo-tap-rank .tr-r .n{font-weight:900;white-space:nowrap}
+#edo-tap-rank .tr-none{padding:14px;text-align:center;font-size:12.5px;font-weight:800;opacity:.75}
 /* 【ver1.7.0】散歩の画面も、双六と同じ背景色（テーマ）の色を使います（双六ブラックはこれまでどおり） */
 #edo-sampo{--sp-nm:var(--edo-nm-out,0 5px 12px rgba(0,0,0,.62),-4px -4px 10px rgba(148,163,184,.11),inset 1px 1px 0 rgba(255,255,255,.07))}
 #edo-sampo .sp-t,#edo-sampo .sp-hl button,#edo-sampo .sp-tools button,#edo-sampo .sd-my,#edo-sampo .sp-foot .sp-stop{background:var(--t-surf,#0f172a) !important;color:var(--t-text,#f1f5f9) !important}
