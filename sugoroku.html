@@ -2813,8 +2813,12 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     { k:5,  name:'定番コースモード',   km:5,  cps:15, ic:'🥾' },
     { k:10, name:'ガッツリどんどん',   km:10, cps:30, ic:'🏃' },
     // 【ver1.7.0】今日のイベントの会場へ。距離はイベントしだいなので、チェックポイントは 1kmあたり3か所（最低1か所）
-    { k:'ev', name:'イベントへGo！',   km:0,  cps:0,  ic:'🎪', ev:true }
+    { k:'ev', name:'イベントへGo！',   km:0,  cps:0,  ic:'🎪', ev:true },
+    // 【ver1.7.0】ゴールのない自由な散歩。まわり約1kmごとの施設がチェックポイント（どれからでも）。歩きゲージは最大10km
+    { k:'free', name:'おでかけフリー探索', km:10, cps:0, ic:'🧭', free:true }
   ];
+  const FREE_LEN = 10000, FREE_N = 6, FREE_MIN = 700, FREE_MAX = 1300;
+  const isFree = () => !!(COURSE && COURSE.mode === 'free');
   const EV_CP_PER_KM = 3, EV_MG_PER_KM = 15, EV_MIN_M = 300;
   const STRAIGHT = 0.85;          // 直線距離で選ぶので、道なりの距離に合わせて約85%にします
   const PITCH = 62, ZOOM = 17.2;   // ドローン撮影と同じ傾き（散歩の地図はこの傾きがふつう。双六の地図は真上から）
@@ -2889,6 +2893,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       // 双六の縮小マップと同じ大きさ・同じ位置の枠（チェックポイントの一覧）
       '<div class="sp-info" id="edo-sampo-info"></div>' +
       '<div class="sp-tools"><button type="button" class="sp-test" title="検証用：地図をタップした場所へ移動">🧪</button></div>' +
+      '<div class="sp-panel-cover" id="edo-sampo-pcover"></div>' +
       '<div class="sp-panel" id="edo-sampo-panel"></div>' +
       // コースの確認（真上から全体を見る）：◯戻る・◯決定
       '<div class="sp-pv" id="edo-sampo-pv"><button type="button" class="sp-rb sp-pv-back"><span class="e">↩️</span><span>戻る</span></button><button type="button" class="sp-rb sp-pv-go"><span class="e">✅</span><span>決定</span></button></div>' +
@@ -2925,6 +2930,16 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     el.querySelector('#edo-sampo-info').addEventListener('pointerdown', () => showInfo());   // 枠を触っている間は消しません（10kmのスクロールなど）
     el.querySelector('#edo-sampo-info').addEventListener('scroll', () => showInfo(), true);
     el.addEventListener('pointerdown', ev => { const t = ev.target; if(!t.closest) return; if(t.closest('#edo-sampo-info') || t.closest('.sp-chk')) return; hideInfo(); }, true);
+    // 【ver1.7.0】モードの選択（パネル）が出ているあいだは、まわりをぼかして地図やほかのボタンにさわれなくします。右上の ✕ で散歩を終わる
+    try{
+      const pn = el.querySelector('#edo-sampo-panel');
+      const sync = () => {
+        const on = !pn.classList.contains('off') && pn.innerHTML.trim() !== '';
+        el.classList.toggle('sp-pmodal', on);
+        if(on && !pn.querySelector(':scope > .sp-px')){ const x = document.createElement('button'); x.type = 'button'; x.className = 'sp-px edo-x'; x.setAttribute('aria-label', '散歩を終わる'); x.textContent = '✕'; x.onclick = () => close(); pn.insertBefore(x, pn.firstChild); }
+      };
+      new MutationObserver(sync).observe(pn, { attributes:true, attributeFilter:['class'], childList:true });
+    }catch(e){}
     // 下の枠の高さ（ゲージがあるとき・ないとき）に合わせて、パネル・お知らせの位置を決めます
     try{ const dk = el.querySelector('.sp-dock'); const setH = () => el.style.setProperty('--sp-dock-h', Math.round(dk.getBoundingClientRect().height || 140) + 'px'); new ResizeObserver(setH).observe(dk); setH(); }catch(e){}
     el.querySelector('.sp-test').onclick = ev => { TEST_TAP = !TEST_TAP; ev.currentTarget.classList.toggle('on', TEST_TAP); toast(TEST_TAP ? '🧪 テスト：地図をタップした場所に、自分が移動します' : '🧪 テストを終わりました（実際の現在地を使います）'); };
@@ -2941,7 +2956,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     set('.sd-money', fmtMan(myMoney() + ld(REWARD_KEY, []).reduce((a, o) => a + (o.kind === 'money' ? (Number(o.amount) || 0) : 0), 0)));
     const pet = root.querySelector('.sd-pet'); if(pet) pet.style.display = PET.has ? '' : 'none';
     const d = g('edo-sampo-dest');
-    if(d){ const t = COURSE ? COURSE.dest + '（' + COURSE.km + 'km）' : '未選択'; const sp = d.querySelector('span'); if(sp.textContent !== t) sp.textContent = t; }
+    if(d){ const t = COURSE ? (isFree() ? 'なし（フリー探索）' : COURSE.dest + '（' + COURSE.km + 'km）') : '未選択'; const sp = d.querySelector('span'); if(sp.textContent !== t) sp.textContent = t; }
     root.classList.toggle('sp-preview', PREVIEW());
     paintBgm();
   }
@@ -2958,14 +2973,14 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   // 目的地をタップ：目的地を見せます（歩き出すと自分の位置に戻ります）
   function lookDest(){
     if(!COURSE || !MAP) return;
-    const c = COURSE.cps[COURSE.cps.length - 1];
+    const c = isFree() ? nextCp() : COURSE.cps[COURSE.cps.length - 1]; if(!c) return;
     setFollow(false);
     try{ MAP.easeTo({ center:[c.lng, c.lat], zoom:ZOOM, pitch:pitchNow(), duration:900 }); }catch(e){}
   }
   function shareSampo(){
     const url = 'https://shulavan.github.io/games/sugoroku.html';
     const m = COURSE ? (MODES.find(x => x.k === COURSE.mode) || MODES[0]) : null;
-    const text = COURSE ? '江戸川さんぽスタンプラリーで「' + COURSE.dest + '」まで ' + m.ic + m.name + '（約' + COURSE.km + 'km）を歩いています👣' : '江戸川区を歩いてスタンプを集める「江戸川さんぽスタンプラリー」👣';
+    const text = isFree() ? '江戸川さんぽスタンプラリーの「🧭おでかけフリー探索」で、まちを歩いてスタンプを集めています👣（' + COURSE.cps.filter(c => c.got).length + '個）' : COURSE ? '江戸川さんぽスタンプラリーで「' + COURSE.dest + '」まで ' + m.ic + m.name + '（約' + COURSE.km + 'km）を歩いています👣' : '江戸川区を歩いてスタンプを集める「江戸川さんぽスタンプラリー」👣';
     try{ if(navigator.share){ navigator.share({ title:'江戸川さんぽスタンプラリー', text, url }).catch(() => {}); return; } }catch(e){}
     try{ navigator.clipboard.writeText(text + ' ' + url); toast('🔗 シェアする文をコピーしました'); }catch(e){ toast('🔗 ' + url); }
   }
@@ -3114,6 +3129,15 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       }catch(x){ return; }
     }
   }
+  // 日記リスト（双六の「行ったところ」の一覧も）：枠の外をタップで閉じます
+  (function listOutside(){
+    const t = setInterval(() => {
+      ['visited-pin-list-modal', 'visited-own-list-modal'].forEach(id => {
+        const m = g(id); if(!m || m.__out) return; m.__out = true;
+        m.addEventListener('click', ev => { if(ev.target !== m) return; m.style.display = 'none'; m.classList.add('hidden'); m.classList.remove('flex'); try{ if(id === 'visited-own-list-modal' && app.hideVisitedOwnList) app.hideVisitedOwnList(); }catch(e){} });
+      });
+    }, 1000);
+  })();
   function diaryRestoreGame(){
     // 双六の「行ったところ」で一覧・詳細を開くときは、元の見出しに戻します
     const lm = g('visited-pin-list-modal'); if(lm && lm.classList.contains('sp-diary')){ lm.classList.remove('sp-diary'); const h = lm.querySelector('h3'); if(h) h.textContent = '📌 この場所の記録'; lm.querySelector('.sp-dl-tabs')?.remove(); }
@@ -3555,7 +3579,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   function paintTitle(){
     const el = g('edo-sampo-ttl'); if(!el) return;
     const m = COURSE ? (MODES.find(x => x.k === COURSE.mode) || MODES[0]) : CUR_MODE;
-    el.textContent = m ? m.ic + m.name + ' ' + (COURSE ? COURSE.km + 'km' : m.ev ? '' : '約' + m.km + 'km') : '👣 さんぽスタンプラリー';
+    el.textContent = m ? m.ic + m.name + ' ' + (COURSE ? (isFree() ? '' : COURSE.km + 'km') : m.ev || m.free ? '' : '約' + m.km + 'km') : '👣 さんぽスタンプラリー';
     paintDock();
   }
   // 【ver1.7.0】江戸川区の外では使えません（区の境界で判定）
@@ -3571,11 +3595,13 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       return;
     }
     CUR_MODE = null; paintTitle();
-    el.innerHTML = '<div class="sp-h">どのくらい歩く？</div><div class="sp-today">👣 今日 <b>' + fmtM(todayM()) + '</b>（約' + Math.round(todayM() / STEP_M).toLocaleString('ja-JP') + '歩）</div>' + MODES.filter(m => !m.ev).map(m =>
+    el.innerHTML = '<div class="sp-h">どのくらい歩く？</div><div class="sp-today">👣 今日 <b>' + fmtM(todayM()) + '</b>（約' + Math.round(todayM() / STEP_M).toLocaleString('ja-JP') + '歩）</div>' +
+      '<button type="button" class="sp-mode sp-free"><span class="ic">🧭</span><span class="nm">おでかけフリー探索</span><span class="km">（ゴールなし）</span></button>' +
+      '<button type="button" class="sp-mode sp-ev"><span class="ic">🎪</span><span class="nm">イベントへGo！</span><span class="km">（今日のイベント）</span></button>' + MODES.filter(m => !m.ev && !m.free).map(m =>
       '<button type="button" class="sp-mode" data-k="' + m.k + '"><span class="ic">' + m.ic + '</span><span class="nm">' + esc(m.name) + '</span><span class="km">（約' + m.km + 'km）</span></button>').join('') +
-      '<button type="button" class="sp-mode sp-ev"><span class="ic">🎪</span><span class="nm">イベントへGo！</span><span class="km">（今日のイベント）</span></button>' +
-      '<div class="sp-note">チェックポイントでスタンプ1個ごとに 🎁 宝くじ（連番・バラ各10枚）</div>';
-    el.querySelectorAll('.sp-mode:not(.sp-ev)').forEach(b => b.onclick = () => pickMode(MODES.find(m => m.k === +b.dataset.k)));
+      '';
+    el.querySelector('.sp-free').onclick = pickFree;
+    el.querySelectorAll('.sp-mode:not(.sp-ev):not(.sp-free)').forEach(b => b.onclick = () => pickMode(MODES.find(m => m.k === +b.dataset.k)));
     el.querySelector('.sp-ev').onclick = pickEvent;
   }
   function pickMode(mode){
@@ -3640,6 +3666,40 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     setTimeout(() => { try{ const h = m.querySelector('.bx').getBoundingClientRect().height; if(PREVIEW()) drawCourse(true, h + 30); }catch(e){} }, 120);
   }
   function hideEventDetail(){ const m = g('edo-ev-modal'); if(m && m.classList.contains('sp-from')){ m.classList.remove('show', 'sp-from'); } }
+
+  // ---------- 【ver1.7.0】おでかけフリー探索：まわり約1km（700m〜1.3km）の施設を、方角を分けて6か所。スタンプをもらうと、その先約1kmにまた1か所 ----------
+  function freePick(from, n, avoid){
+    const list = facilities().map(f => Object.assign({ d:dist(from, f), br:bearing(from, f) }, f)).filter(f => f.d >= FREE_MIN && f.d <= FREE_MAX && !avoid.some(a => dist(a, f) < 400));
+    const out = [];
+    for(let i = 0; i < n; i++){
+      const lo = i * 360 / n, hi = (i + 1) * 360 / n;
+      let c = list.filter(f => f.br >= lo && f.br < hi && !out.includes(f));
+      if(!c.length) c = list.filter(f => !out.includes(f) && out.every(o => dist(o, f) >= 400));
+      if(!c.length) break;
+      const top = Math.min(...c.map(f => f.tier)); c = c.filter(f => f.tier === top);
+      out.push(c[Math.floor(Math.random() * c.length)]);
+    }
+    return out;
+  }
+  const angle0 = () => { let a = 0; while(a === 0) a = Math.floor(Math.random() * 25) - 12; return a; };
+  function pickFree(){
+    if(!POS) return;
+    const mode = MODES.find(m => m.free), start = { lat:POS.lat, lng:POS.lng };
+    const picked = freePick(start, FREE_N, []);
+    if(!picked.length){ toast('まわり約1kmに施設が見つかりませんでした（施設のデータを読み込み中かもしれません）', 3600); return; }
+    CUR_MODE = mode;
+    COURSE = { id:'c' + Date.now(), preview:true, order:false, free:true, pet:!!PET.has, picks:0, pickN:10, dest:'フリー探索', mode:'free', at:Date.now(), start, km:10, len:FREE_LEN, road:false, walked:0, line:null,
+               cps:picked.map(f => ({ name:f.name, lat:f.lat, lng:f.lng, emoji:f.emoji, got:0, angle:angle0() })) };
+    showPreview();
+  }
+  // スタンプをもらったら：ゲージの位置（歩いた距離）と番号を付けて、その先約1kmに新しいチェックポイント
+  function freeAfterStamp(c){
+    const got = COURSE.cps.filter(x => x.got).length;
+    c.no = got; c.walkedAt = Math.min(FREE_LEN, COURSE.walked || 0);
+    const open = COURSE.cps.filter(x => !x.got);
+    const add = freePick(c, 1, COURSE.cps.concat(open));
+    add.forEach(f => COURSE.cps.push({ name:f.name, lat:f.lat, lng:f.lng, emoji:f.emoji, got:0, angle:angle0() }));
+  }
 
   // ---------- ルート ----------
   async function routeFoot(points){
@@ -3727,8 +3787,9 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     drawCourse(true);
     g('edo-sampo-pv')?.classList.add('show');
     if(COURSE.event) setTimeout(showEventDetail, 300);   // イベントへGo！：お知らせのかわりにイベントの詳細
-    if(COURSE.__fewer) toast('ℹ️ ルートの近くに施設が少ないため、チェックポイントは' + COURSE.__fewer + 'か所です', 4000);
-    else toast((COURSE.event ? '🎪 ' : '🗺️ ') + '約' + COURSE.km + 'km・スタンプ' + COURSE.cps.length + '個のコースです', 3200);
+    if(isFree()) toast('🧭 まわりのチェックポイント' + COURSE.cps.length + 'か所。どこからでもスタンプがもらえます（ゴールはありません）', 4200);
+    else if(COURSE.__fewer) toast('ℹ️ ルートの近くに施設が少ないため、チェックポイントは' + COURSE.__fewer + 'か所です', 4000);
+    else if(!isFree()) toast((COURSE.event ? '🎪 ' : '🗺️ ') + '約' + COURSE.km + 'km・スタンプ' + COURSE.cps.length + '個のコースです', 3200);
     paintDock();
   }
   function previewBack(){
@@ -3737,7 +3798,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     COURSE = null; drawCourse(); paintFoot(); paintDock();
     setFollow(true); center(true);
     hideEventDetail();
-    if(mode && mode.ev) pickEvent(); else if(mode) pickMode(mode); else paintPanel();
+    if(mode && mode.ev) pickEvent(); else if(mode && !mode.free) pickMode(mode); else paintPanel();
   }
   function previewGo(){
     if(!COURSE) return;
@@ -3760,20 +3821,21 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if(!MAP) return;
     try{
       const src = MAP.getSource('route'); if(!src) return;
-      src.setData(COURSE ? { type:'Feature', geometry:{ type:'LineString', coordinates:COURSE.line } } : { type:'FeatureCollection', features:[] });
+      src.setData(COURSE && COURSE.line && COURSE.line.length > 1 ? { type:'Feature', geometry:{ type:'LineString', coordinates:COURSE.line } } : { type:'FeatureCollection', features:[] });
     }catch(e){}
     MARKS.forEach(m => { try{ m.remove(); }catch(e){} }); MARKS = [];
     if(!COURSE || !window.maplibregl) return;
     COURSE.cps.forEach((c, i) => {
       const d = document.createElement('div');
       d.className = 'sp-cp' + (c.got ? ' got' : '') + (c.goal ? ' goal' : '');
-      d.innerHTML = '<div class="sp-cp-b">' + (c.got ? '㊞' : c.goal ? '🎯' : (i + 1)) + '</div><div class="sp-cp-n">' + esc(c.name) + '</div>';
+      d.innerHTML = '<div class="sp-cp-b">' + (c.got ? '㊞' : c.goal ? '🎯' : isFree() ? '🧭' : (i + 1)) + '</div><div class="sp-cp-n">' + esc(c.name) + '</div>';
       d.onclick = ev => { ev.stopPropagation(); toast((c.goal ? '🎯 目的地：' : '📍 ' + (i + 1) + '：') + c.name + (POS ? '（ここから' + fmtM(dist(POS, c)) + '）' : '') + (c.got ? '　スタンプ済み' : '')); };
       MARKS.push(new maplibregl.Marker({ element:d, anchor:'bottom' }).setLngLat([c.lng, c.lat]).addTo(MAP));
     });
     if(fit){
       try{
-        const xs = COURSE.line.map(p => p[0]).concat(COURSE.cps.map(c => c.lng)), ys = COURSE.line.map(p => p[1]).concat(COURSE.cps.map(c => c.lat));
+        const ln = (COURSE.line || []).concat(COURSE.start ? [[COURSE.start.lng, COURSE.start.lat]] : []);
+        const xs = ln.map(p => p[0]).concat(COURSE.cps.map(c => c.lng)), ys = ln.map(p => p[1]).concat(COURSE.cps.map(c => c.lat));
         const top = 110, bottom = padBottom || 130;   // ヘッダーと ◯戻る・◯決定（イベントの詳細）にかからないように
         MAP.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding:{ top, bottom, left:36, right:36 }, pitch:0, bearing:0, duration:900, maxZoom:17 });
       }catch(e){}
@@ -3807,7 +3869,11 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       m.onclick = ev => { if(ev.target === m) done(false); };
     });
   }
-  function nextCp(){ return COURSE ? COURSE.cps.find(c => !c.got) : null; }
+  function nextCp(){
+    if(!COURSE) return null;
+    if(isFree()){ let b = null, bd = Infinity; COURSE.cps.forEach(c => { if(!c.got){ const d = cpDist(c); if(d < bd){ bd = d; b = c; } } }); return b; }   // フリー探索：いちばん近いチェックポイント
+    return COURSE.cps.find(c => !c.got);
+  }
   // 【ver1.7.0】歩いているあいだは、パネルは出さず、フッターのゲージと（止まったとき・タップしたとき）右上の枠で案内します
   function paintCourse(){
     const el = g('edo-sampo-panel'); if(!el || !COURSE) return;
@@ -3840,16 +3906,21 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       const s0 = el.querySelector('.sf-stat'); if(s0.innerHTML !== h0) s0.innerHTML = h0;
       el.classList.add('show'); return;
     }
-    const len = Math.max(1, COURSE.len || COURSE.km * 1000), done = !nextCp();
+    const len = Math.max(1, COURSE.len || COURSE.km * 1000), done = !isFree() && !nextCp();
     const pc = done ? 100 : Math.max(0, Math.min(100, Math.max(posAt(), COURSE.walked || 0) / len * 100));
     if(!el.querySelector('.sf-bar') || el.__cid !== COURSE.id){
       el.__cid = COURSE.id;
       // ゲージの上にチェックポイントの番号（①②③…・最後が目的地）
-      const nums = COURSE.cps.map((c, i) => '<b class="sf-cp' + (c.goal ? ' goal' : '') + '" data-i="' + i + '" style="left:' + Math.max(0, Math.min(100, (c.at != null ? c.at : (i + 1) / COURSE.cps.length * len) / len * 100)) + '%">' + CIRC(i + 1) + '</b>').join('');
+      const nums = isFree() ? '' : COURSE.cps.map((c, i) => '<b class="sf-cp' + (c.goal ? ' goal' : '') + '" data-i="' + i + '" style="left:' + Math.max(0, Math.min(100, (c.at != null ? c.at : (i + 1) / COURSE.cps.length * len) / len * 100)) + '%">' + CIRC(i + 1) + '</b>').join('');
       el.innerHTML = '<div class="sf-main"><div class="sf-bar"><div class="sf-cps">' + nums + '</div><i></i><span class="sf-me">🚶</span></div><button type="button" class="sp-stop">中止</button></div><div class="sf-stat"></div>';
       el.querySelector('.sp-stop').onclick = openModeMenu;   // 中止・終了：コースの中止／散歩を終わる／とじる を選ぶ
     }
-    el.querySelectorAll('.sf-cp').forEach(b => { const c = COURSE.cps[+b.dataset.i]; b.classList.toggle('got', !!(c && c.got)); });
+    if(isFree()){
+      // フリー探索：ゲージは最大10km。スタンプをもらったときの位置に、もらった順の番号
+      const cps = el.querySelector('.sf-cps'), got = COURSE.cps.filter(c => c.got).sort((a, b) => a.got - b.got);
+      const sig = got.map(c => c.no + ':' + Math.round(c.walkedAt || 0)).join(',');
+      if(cps && cps.__sig !== sig){ cps.__sig = sig; cps.innerHTML = got.map((c, i) => '<b class="sf-cp got" style="left:' + Math.max(0, Math.min(100, (c.walkedAt || 0) / FREE_LEN * 100)) + '%">' + CIRC(c.no || i + 1) + '</b>').join(''); }
+    }else el.querySelectorAll('.sf-cp').forEach(b => { const c = COURSE.cps[+b.dataset.i]; b.classList.toggle('got', !!(c && c.got)); });
     el.querySelector('.sf-bar i').style.width = pc + '%';
     el.querySelector('.sf-me').style.left = pc + '%';
     // ゲージの下：今日・このコースの距離（右上のチェックポイントの枠からはなくしました）
@@ -3872,7 +3943,9 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     let h = '<div class="si-list">';
     // 楕円の間の行に「🔽 あと◯m」（その下のチェックポイントまでの残り）。いちばん上の行は「あと◯m」だけ（下詰め）
     const dist2 = c => c.got ? '' : (() => { const t = fmtM(remainTo(c, at)); const m = t.match(/^([\d.,]+)(\D+)$/); return '<small>あと</small>' + (m ? m[1] + '<u>' + m[2] + '</u>' : t); })();
-    COURSE.cps.forEach((c, i) => {
+    // フリー探索：もらったスタンプ（順番）→ まだのチェックポイント（近い順）
+    const cl = isFree() ? COURSE.cps.filter(c => c.got).sort((a, b) => a.got - b.got).concat(COURSE.cps.filter(c => !c.got).sort((a, b) => cpDist(a) - cpDist(b))) : COURSE.cps;
+    cl.forEach((c, i) => {
       h += '<div class="si-gap' + (i ? '' : ' first') + '"><span class="si-arw">' + (i ? '🔽' : '') + '</span><span class="si-d">' + dist2(c) + '</span></div>';
       h += '<div class="si-row' + (c.got ? ' got' : '') + (c === nx ? ' next' : '') + (c.goal ? ' goal' : '') + '"><span class="si-ov">' + (c.got ? '<i class="si-zumi" style="transform:rotate(' + (c.angle || -12) + 'deg)">済</i>' : '') +
         '<span class="si-nm">' + (c.goal ? '🎯' : '') + esc(c.name) + '</span></span></div>';
@@ -3939,9 +4012,11 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if(!hit) { paintCourse(); return; }
     const inOrder = hit === nextCp();
     if(!inOrder) COURSE.order = false;
-    hit.got = Date.now(); saveCourse(); saveBook();
+    hit.got = Date.now();
+    if(isFree()) freeAfterStamp(hit);
+    saveCourse(); saveBook();
     STATS.stamps = (STATS.stamps || 0) + 1;
-    const all = COURSE.cps.every(c => c.got); if(all) STATS.courses = (STATS.courses || 0) + 1;
+    const all = !isFree() && COURSE.cps.every(c => c.got); if(all) STATS.courses = (STATS.courses || 0) + 1;
     saveStats(); drawCourse(); paintCourse();
     let later = true;
     try{ const r = app.__edoGiftLottery && app.__edoGiftLottery(GIFT, GIFT, (hit.goal ? '目的地' : 'チェックポイント') + 'のスタンプ！', 'さんぽスタンプ'); later = !r || r.later; }catch(e){}
@@ -3982,7 +4057,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   function saveBook(){
     if(!COURSE) return;
     const rec = { id:COURSE.id || ('c' + COURSE.at), dest:COURSE.dest || (COURSE.cps[COURSE.cps.length - 1] || {}).name || '', mode:COURSE.mode, at:COURSE.at, bonus:COURSE.bonus || 0,
-                  cps:COURSE.cps.map(c => ({ name:c.name, got:c.got || 0, angle:c.angle, goal:!!c.goal })) };
+                  cps:(isFree() ? COURSE.cps.filter(c => c.got).sort((a, b) => a.got - b.got) : COURSE.cps).map(c => ({ name:c.name, got:c.got || 0, angle:c.angle, goal:!!c.goal })) };
     const i = BOOK.findIndex(r => r.id === rec.id);
     if(i >= 0) BOOK[i] = rec; else BOOK.unshift(rec);
     BOOK = BOOK.slice(0, 200);
@@ -4300,7 +4375,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   const luckyOn = () => { try{ return !!(app.fortuneLuckyThemeOn && app.fortuneLuckyThemeOn()); }catch(e){ return false; } };
   const mgMult = () => luckyOn() ? 3 : 1;
   let MG_WALK = 0, MG_MARKS = [], MG_PLAY = null;
-  const mgCount = () => COURSE.mode === 'ev' ? Math.max(5, Math.round(COURSE.km * EV_MG_PER_KM)) : (MG_COUNT[COURSE.mode] || 15);
+  const mgCount = () => COURSE.mode === 'free' ? 150 : COURSE.mode === 'ev' ? Math.max(5, Math.round(COURSE.km * EV_MG_PER_KM)) : (MG_COUNT[COURSE.mode] || 15);
   function mgEvery(){ return Math.max(25, (COURSE.len || COURSE.km * 1000) / mgCount()); }
   function mgTick(){
     if(!COURSE || PREVIEW() || !MAP || !POS || MG_PLAY || !window.maplibregl) return;
@@ -4483,6 +4558,14 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 #edo-sampo{position:fixed;inset:0;z-index:2147482000;display:none;background:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;color:#0f172a}
 #edo-sampo.show{display:block}
 #edo-sampo .sp-map{position:absolute;inset:0}
+#edo-sampo .sp-panel-cover{position:absolute;inset:0;z-index:30;display:none;background:rgba(2,6,23,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#edo-sampo.sp-pmodal .sp-panel-cover{display:block}
+#edo-sampo .sp-panel{z-index:31 !important}
+#edo-sampo.sp-pmodal .sp-hl,#edo-sampo.sp-pmodal .sp-tools{z-index:3}
+#edo-sampo .sp-toast{z-index:33 !important}
+#edo-sampo .sp-px{position:absolute;right:10px;top:10px;z-index:2}
+#edo-sampo .sp-panel.mid .sp-h{padding:0 44px}
+#edo-sampo .sp-panel .sp-lh{padding-right:46px}
 /* 【ver1.7.0】散歩の画面：双六の画面と同じボタン・枠のデザイン */
 #edo-sampo{--sp-nm:0 5px 12px rgba(0,0,0,.62),-4px -4px 10px rgba(148,163,184,.11),inset 1px 1px 0 rgba(255,255,255,.07)}
 #edo-sampo .sp-here{position:absolute;right:12px;top:17px;z-index:3;max-width:72vw;box-sizing:border-box;display:block;padding:4px 12px;border-radius:8px;border:2px solid transparent;background:rgba(2,6,23,.9);color:#f1f5f9;font-size:11px;line-height:16.5px;box-shadow:0 2px 8px rgba(0,0,0,.4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* 双六の「現在地:」と同じ位置・同じデザイン */
@@ -4575,6 +4658,15 @@ body:not(.edo-sampo-on) .sp-wx{display:none}
 .sp-wx-pick.on{font-size:18px}
 .sp-wx-pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px}
 body.edo-sampo-on #visited-pin-list-modal,body.edo-sampo-on #visited-pin-detail-modal{z-index:2147482400 !important}
+/* 【ver1.7.0】モーダルの枠の外は、ぼかし・暗くする背景をなくして統一（枠の外は地図などがそのまま見えます）
+   ※ 全画面で遊ぶ画面（ミニゲーム・あみだ・競艇・対戦・ゴール待ち）、始めに必ず答える画面（利用規約・ニックネーム・ログイン・お子さま確認）、
+     散歩のモードの選択、案内中（チュートリアル・はじめの説明・通信待ち）は、さわれないことが分かるよう今までどおり */
+#facility-modal,#menu-modal,#settings-modal,#doc-modal,#log-modal,#pwa-install-modal,#mp-save-modal,#mp-saved-notice-modal,#resume-choice-modal,#host-absent-modal,#restart-confirm-modal,#host-recruitment-modal,#guest-waiting-modal,#goal-modal,#event-modal,#kingyo-modal,#rocket-gift-modal,#edogawa-property-modal,
+#visited-pin-modal,#visited-pin-list-modal,#visited-pin-detail-modal,#visited-own-list-modal,#edo-theme-modal,#edo-badge-screen,#edo-notice,#edo-backup-modal,#edo-menu-sheet,#edo-list-modal,.edo-dev-ov,#edo-goshuin,#edo-update-notice,
+#edo-rank-modal,#edo-move-modal,#edo-fortune,#edo-shop,#edo-cpn-ask,#edo-tax,#edo-m7-status,#edo-ch-box,#edo-gw-modal,#edo-rail-modal,#edo-railset-modal,#edo-stfix-modal,#edo-m7-notice,#edo-ev-modal,#edo-today-ev,#edo-item-list,
+#edo-sampo-cal,#edo-sampo-my,#edo-sampo-petlog,#edo-sampo-menu,#edo-sampo-stamp,#edo-sampo-book,#edo-kinen,#edo-sampo-ask{background:transparent !important;background-color:transparent !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important}
+/* 「✕」はどのモーダルも同じデザイン（イベント詳細の ✕ と同じ） */
+.edo-x,#visited-pin-list-close,#visited-pin-detail-close,#visited-pin-form-close,#edo-sampo-cal .cl-x,#edo-sampo-my .mp-x,#edo-sampo-petlog .pl-x,#edo-sampo-book .gs-x,#edo-rank-modal .rk-x{flex:0 0 40px !important;width:40px !important;height:40px !important;border-radius:12px !important;border:1px solid rgba(148,163,184,.5) !important;background:#334155 !important;color:#fff !important;display:flex !important;align-items:center;justify-content:center;font-size:20px !important;font-weight:900 !important;line-height:1 !important;padding:0 !important;box-shadow:none !important}
 .sp-dl-tabs{display:flex;gap:6px;margin:0 0 10px;padding:4px;border-radius:14px;background:rgba(148,163,184,.15)}
 .sp-dl-tabs button{flex:1;padding:8px 0;border:0;border-radius:10px;background:transparent;font-size:14px;font-weight:900;color:inherit;opacity:.7}
 .sp-dl-tabs button.on{background:#f59e0b;color:#0f172a;opacity:1;box-shadow:0 2px 6px rgba(0,0,0,.2)}
