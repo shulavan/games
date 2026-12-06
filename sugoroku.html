@@ -1530,9 +1530,10 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     try{ await loadEvents(); }catch(e){ return null; }
     const k = keyOfMs(Date.now()), now = Date.now();
     return (EV || []).filter(e => e.geo && onDay(e, k) && !(e.end && !e.end.allDay && e.end.ms < now))
-      .map(e => ({ uid:e.uid || e.summary, title:String(e.summary || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim(), venue:venueName(e) || String(e.location || '').split(/[\s　]/)[0], time:timeLabel(e), lat:e.geo.lat, lng:e.geo.lng, placeId:e.placeId || '', ev:e }));
+      .map(e => ({ uid:e.uid || e.summary, title:String(e.summary || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim(), venue:venueName(e) || String(e.location || '').split(/[\s　]/)[0], time:timeLabel(e), now:!!(e.start.allDay || e.start.ms <= now), startMs:e.start.allDay ? 0 : e.start.ms, range:(() => { try{ return fmtRange(e); }catch(x){ return ''; } })(), lat:e.geo.lat, lng:e.geo.lng, placeId:e.placeId || '', ev:e }));
   };
   app.__edoOpenEvent = e => { try{ openEvent(e); }catch(x){} };
+  app.__edoShowEventDetail = e => { try{ showDetail(e); }catch(x){ console.warn('[v213]', x); } };   // 【ver1.7.0】さんぽ：地図は開かずに詳細だけ
   // 共有されたURL（?ev=…）で開いたら、トップページが出たところでそのイベントを表示します
   (function(){
     let key = ''; try{ key = new URLSearchParams(location.search).get('ev') || ''; }catch(e){}
@@ -2882,13 +2883,13 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       '<div class="sp-ttl" id="edo-sampo-ttl" hidden></div>' +
       // 双六の縮小マップと同じ大きさ・同じ位置の枠（チェックポイントの一覧）
       '<div class="sp-info" id="edo-sampo-info"></div>' +
-      '<div class="sp-tools"><button type="button" class="sp-post" aria-label="投稿">🖋️</button><button type="button" class="sp-test" title="検証用：地図をタップした場所へ移動">🧪</button></div>' +
+      '<div class="sp-tools"><button type="button" class="sp-test" title="検証用：地図をタップした場所へ移動">🧪</button></div>' +
       '<div class="sp-panel" id="edo-sampo-panel"></div>' +
       // コースの確認（真上から全体を見る）：◯戻る・◯決定
       '<div class="sp-pv" id="edo-sampo-pv"><button type="button" class="sp-rb sp-pv-back"><span class="e">↩️</span><span>戻る</span></button><button type="button" class="sp-rb sp-pv-go"><span class="e">✅</span><span>決定</span></button></div>' +
       '<div class="sp-dock" id="edo-sampo-dock">' +
         '<div class="sd-row1"><div class="sd-me"><span class="sd-av">' + avatarHtml() + '<i class="sd-pet">🐶</i></span><span class="sd-tx"><b class="sd-nm"></b><b class="sd-money"></b></span></div>' +
-        '<button type="button" class="sp-follow on sd-here" aria-label="現在地に戻る"><span class="e">📍</span><span>現在地</span></button>' +
+        '<button type="button" class="sp-follow on sd-here" aria-label="現在地に戻って投稿"><span class="e">🖋️</span><span>現在地</span></button>' +
         '<div class="sd-stack"><button type="button" class="sp-bk sd-book">📒 スタンプ帳</button><button type="button" class="sd-mode">👣 さんぽモード</button></div></div>' +
         // 歩きゲージ（双六のプレーヤー枠と同じ高さ）＋今日・このコースの距離
         '<div class="sp-foot" id="edo-sampo-foot"></div>' +
@@ -2898,7 +2899,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       '<div class="sp-start" id="edo-sampo-start"><span>スタート</span><small></small></div>';
     document.body.appendChild(el);
     el.querySelector('.sp-bk').onclick = openBook;
-    el.querySelector('.sp-follow').onclick = () => { setFollow(true); center(true); };
+    el.querySelector('.sp-follow').onclick = () => { setFollow(true); center(true); setTimeout(() => { if(POS) askPost(POS.lat, POS.lng, POS.acc || 10, true); }, 450); };
     el.querySelector('.sp-pv-back').onclick = previewBack;
     el.querySelector('.sp-pv-go').onclick = previewGo;
     el.querySelector('.sd-mode').onclick = openModeMenu;
@@ -2908,7 +2909,6 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     el.querySelector('.sp-bgm').onclick = () => { try{ app.toggleBGM && app.toggleBGM(); }catch(e){} setTimeout(paintBgm, 60); };
     el.querySelector('.sp-fs').onclick = () => { try{ if(document.fullscreenElement){ document.exitFullscreen && document.exitFullscreen().catch(() => {}); } else goFull(); }catch(e){} };
     el.querySelector('.sp-view').onclick = toggleView;
-    el.querySelector('.sp-post').onclick = postHere;
     el.querySelector('#edo-sampo-info').addEventListener('pointerdown', () => showInfo());   // 枠を触っている間は消しません（10kmのスクロールなど）
     el.querySelector('#edo-sampo-info').addEventListener('scroll', () => showInfo(), true);
     // 下の枠の高さ（ゲージがあるとき・ないとき）に合わせて、パネル・お知らせの位置を決めます
@@ -2969,14 +2969,26 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     try{ if(navigator.share){ navigator.share({ title:'江戸川さんぽスタンプラリー', text, url }).catch(() => {}); return; } }catch(e){}
     try{ navigator.clipboard.writeText(text + ' ' + url); toast('🔗 シェアする文をコピーしました'); }catch(e){ toast('🔗 ' + url); }
   }
-  // 🖋️：散歩の画面から、いまいる場所の「行ったところ」を投稿
-  async function postHere(){
-    if(!POS){ toast('📍 現在地を確認しています…'); return; }
-    if(!(await ask('🖋️ 現在地で投稿しますか？', '「行ったところ」の記録として、写真やひとことを残せます。', '投稿する', 'やめる'))) return;
-    let r = null;
-    try{ r = app.__edoVisitedPostAt ? await app.__edoVisitedPostAt(POS.lat, POS.lng, POS.acc || 10) : 'none'; }catch(e){ r = 'error'; }
-    if(r !== true) toast({ outside:'📍 江戸川区の外のため、投稿できません', config:'投稿の保存先が設定されていません', offline:'投稿の保存先につながりませんでした。時間をおいてお試しください', none:'投稿の画面を開けませんでした' }[r] || '投稿の画面を開けませんでした', 3600);
+  // 【ver1.7.0】投稿：地図をタップした場所（または 🖋️現在地 で自分の場所）に「この場所でいいですか？」→「はい」で「行ったところ」の投稿フォーム
+  let POST_MK = null, POST_T = 0;
+  function closePost(){ clearTimeout(POST_T); if(POST_MK){ try{ POST_MK.remove(); }catch(e){} POST_MK = null; } }
+  function askPost(lat, lng, acc, here){
+    closePost();
+    if(!MAP || !window.maplibregl) return;
+    const d = document.createElement('div'); d.className = 'sp-pq';
+    d.innerHTML = '<div class="sp-pq-b"><div class="sp-pq-t">' + (here ? '現在地でいいですか？' : 'この場所でいいですか？') + '</div><div class="sp-pq-a"><button type="button" class="sp-pq-y">はい</button><button type="button" class="sp-pq-n">いいえ</button></div></div><div class="sp-pq-pin">🖋️</div>';
+    ['click', 'pointerdown', 'mousedown', 'touchstart', 'dblclick'].forEach(k => d.addEventListener(k, ev => ev.stopPropagation()));
+    d.querySelector('.sp-pq-n').onclick = closePost;
+    d.querySelector('.sp-pq-y').onclick = async () => {
+      closePost();
+      let r = null;
+      try{ r = app.__edoVisitedPostAt ? await app.__edoVisitedPostAt(lat, lng, acc) : 'none'; }catch(e){ r = 'error'; }
+      if(r !== true) toast({ outside:'📍 江戸川区の外のため、投稿できません', config:'投稿の保存先が設定されていません', offline:'投稿の保存先につながりませんでした。時間をおいてお試しください', none:'投稿の画面を開けませんでした' }[r] || '投稿の画面を開けませんでした', 3600);
+    };
+    POST_MK = new maplibregl.Marker({ element:d, anchor:'bottom' }).setLngLat([lng, lat]).addTo(MAP);
+    POST_T = setTimeout(closePost, 10000);   // そのままにしたときは10秒で消します
   }
+  function postHere(){ if(POS) askPost(POS.lat, POS.lng, POS.acc || 10, true); }
   // 👤マイページ：マイページの中から別の画面を開いたら、散歩の画面はいったん下げて「👣 さんぽにもどる」を出します
   function openMyPage(){
     try{ app.openGameMenuSheet && app.openGameMenuSheet(); }catch(e){ toast('マイページを開けませんでした'); return; }
@@ -3045,7 +3057,8 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       MAP = new maplibregl.Map({ container:'edo-sampo-map', center:[c.lng, c.lat], zoom:ZOOM, pitch:PITCH, bearing:0, maxPitch:85,
         attributionControl:false, fadeDuration:0, renderWorldCopies:false, style:{ version:8, sources, layers } });
       MAP.on('dragstart', () => { FOLLOW = false; g('edo-sampo')?.querySelector('.sp-follow')?.classList.remove('on'); syncMeMode(); });
-      MAP.on('click', ev => { if(TEST_TAP) onPos({ lat:ev.lngLat.lat, lng:ev.lngLat.lng, acc:5, test:true }); else showInfo(); });   // 画面をタップしたら枠を表示
+      // 画面をタップしたら枠を表示し、その場所に「この場所でいいですか？」（投稿）
+      MAP.on('click', ev => { if(TEST_TAP){ onPos({ lat:ev.lngLat.lat, lng:ev.lngLat.lng, acc:5, test:true }); return; } showInfo(); if(!PREVIEW()) askPost(ev.lngLat.lat, ev.lngLat.lng, 0, false); });
       MAP.on('load', () => { drawCourse(); });
     }catch(e){ console.warn('[sampo] map', e); MAP = null; }
   }
@@ -3185,6 +3198,8 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 
   // ---------- 【ver1.7.0】イベントへGo！：今日のイベントの中から、現在地にいちばん近い会場へ ----------
   //   近すぎる会場（300m未満）は飛ばします。距離に合わせて、チェックポイントは 1kmあたり3か所・ミニゲームは 1kmあたり15個
+  // 【ver1.7.0】イベントへGo！：今日のイベントを、現在地から近い順に一覧（開催中・これから開催のもの）→ 選ぶとコースとイベントの詳細
+  let EV_SEL = null;
   async function pickEvent(){
     const el = g('edo-sampo-panel'); if(!el || !POS) return;
     const ev = MODES.find(m => m.ev);
@@ -3192,18 +3207,42 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     el.className = 'sp-panel mid'; el.innerHTML = '<div class="sp-wait">🎪 今日のイベントを探しています…</div>';
     let list = null;
     try{ list = typeof app.__edoTodayEvents === 'function' ? await app.__edoTodayEvents() : null; }catch(e){ list = null; }
-    if(!COURSE && g('edo-sampo-panel') === el && CUR_MODE === ev){
-      const back = msg => { el.innerHTML = '<div class="sp-wait">' + msg + '</div><button type="button" class="sp-mode sp-evback"><span class="ic">‹</span><span class="nm">モードの選択にもどる</span></button>'; el.querySelector('.sp-evback').onclick = () => paintPanel(); };
-      if(list == null){ back('今日のイベントを読み込めませんでした。時間をおいてお試しください'); return; }
-      const near = list.map(e => Object.assign({ d:dist(POS, e) }, e)).filter(e => inWard(e)).sort((a, b) => a.d - b.d);
-      const far = near.filter(e => e.d >= EV_MIN_M);
-      const pick = far[0] || null;
-      if(!pick){ back(near.length ? '今日のイベントは、どれもすぐ近く（' + EV_MIN_M + 'm以内）です' : '今日は、地図にのせられるイベントがありません'); return; }
-      const km = pick.d / STRAIGHT / 1000;
-      const mode = Object.assign({}, ev, { km:Math.round(km * 10) / 10, cps:Math.max(1, Math.round(km * EV_CP_PER_KM)) });
-      makeCourse(mode, { name:pick.venue || pick.title, lat:pick.lat, lng:pick.lng, emoji:'🎪', event:{ uid:pick.uid, title:pick.title, time:pick.time } });
+    if(COURSE || CUR_MODE !== ev) return;
+    const head = '<div class="sp-lh"><button type="button" class="sp-back">‹ もどる</button><b>🎪 イベントへGo！</b><span>今日のイベント</span></div>';
+    const near = (list || []).map(e => Object.assign({ d:dist(POS, e) }, e)).filter(e => inWard(e)).sort((a, b) => a.d - b.d);
+    if(!near.length){
+      el.className = 'sp-panel mid';
+      el.innerHTML = head + '<div class="sp-wait">' + (list == null ? '今日のイベントを読み込めませんでした。時間をおいてお試しください' : '今日は、地図にのせられるイベントがありません') + '</div>';
+      el.querySelector('.sp-back').onclick = () => paintPanel(); return;
     }
+    el.className = 'sp-panel list';
+    el.innerHTML = head + '<div class="sp-sub">現在地から近い順（開催中・これから開催）</div><div class="sp-list">' + near.map((e, i) =>
+      '<button type="button" class="sp-fac sp-evrow" data-i="' + i + '"><span class="ic">🎪</span><span class="nm"><b>' + esc(e.title) + '</b><small>' +
+      (e.now ? '<i class="on">開催中</i>' : '<i>' + esc(e.time) + '〜</i>') + esc(e.venue || '') + '</small></span><span class="d">' + fmtM(e.d) + '</span></button>').join('') + '</div>';
+    el.querySelector('.sp-back').onclick = () => paintPanel();
+    el.querySelectorAll('.sp-evrow').forEach(b => b.onclick = () => goEvent(near[+b.dataset.i]));
   }
+  function goEvent(pick){
+    const ev = MODES.find(m => m.ev);
+    const km = Math.max(0.1, pick.d / STRAIGHT / 1000);
+    const mode = Object.assign({}, ev, { km:Math.round(km * 10) / 10, cps:Math.max(1, Math.round(km * EV_CP_PER_KM)) });
+    EV_SEL = pick;
+    makeCourse(mode, { name:pick.venue || pick.title, lat:pick.lat, lng:pick.lng, emoji:'🎪', event:{ uid:pick.uid, title:pick.title, time:pick.time } });
+  }
+  // コースの確認と同時に、イベントの詳細（下に「閉じる」）。詳細のあいだは、ルートを画面の上半分に見せます
+  function showEventDetail(){
+    const pick = EV_SEL; if(!pick || !pick.ev || typeof app.__edoShowEventDetail !== 'function') return;
+    app.__edoShowEventDetail(pick.ev);
+    const m = g('edo-ev-modal'); if(!m) return;
+    m.classList.add('jump', 'sp-from');
+    const ft = m.querySelector('.ft');
+    if(ft && !ft.querySelector('.sp-evclose')){ const b = document.createElement('button'); b.type = 'button'; b.className = 'sp-evclose'; b.textContent = '閉じる'; ft.appendChild(b); }
+    const done = () => { m.classList.remove('show'); setTimeout(() => { if(PREVIEW()) drawCourse(true); }, 50); };
+    m.querySelector('.sp-evclose').onclick = done;
+    const cl = m.querySelector('.cl'); if(cl) cl.onclick = done;
+    setTimeout(() => { try{ const h = m.querySelector('.bx').getBoundingClientRect().height; if(PREVIEW()) drawCourse(true, h + 30); }catch(e){} }, 120);
+  }
+  function hideEventDetail(){ const m = g('edo-ev-modal'); if(m && m.classList.contains('sp-from')){ m.classList.remove('show', 'sp-from'); } }
 
   // ---------- ルート ----------
   async function routeFoot(points){
@@ -3290,8 +3329,9 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     setFollow(false);
     drawCourse(true);
     g('edo-sampo-pv')?.classList.add('show');
+    if(COURSE.event) setTimeout(showEventDetail, 300);   // イベントへGo！：お知らせのかわりにイベントの詳細
     if(COURSE.__fewer) toast('ℹ️ ルートの近くに施設が少ないため、チェックポイントは' + COURSE.__fewer + 'か所です', 4000);
-    else toast((COURSE.event ? '🎪 ' + COURSE.event.title + (COURSE.event.time ? '（' + COURSE.event.time + '〜）' : '') + '　' : '🗺️ ') + '約' + COURSE.km + 'km・スタンプ' + COURSE.cps.length + '個のコースです', COURSE.event ? 4500 : 3200);
+    else toast((COURSE.event ? '🎪 ' : '🗺️ ') + '約' + COURSE.km + 'km・スタンプ' + COURSE.cps.length + '個のコースです', 3200);
     paintDock();
   }
   function previewBack(){
@@ -3299,11 +3339,12 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const mode = MODES.find(m => m.k === (COURSE && COURSE.mode)) || CUR_MODE;
     COURSE = null; drawCourse(); paintFoot(); paintDock();
     setFollow(true); center(true);
-    if(mode && !mode.ev) pickMode(mode); else paintPanel();
+    hideEventDetail();
+    if(mode && mode.ev) pickEvent(); else if(mode) pickMode(mode); else paintPanel();
   }
   function previewGo(){
     if(!COURSE) return;
-    g('edo-sampo-pv')?.classList.remove('show'); g('edo-sampo-toast')?.classList.remove('show');
+    g('edo-sampo-pv')?.classList.remove('show'); g('edo-sampo-toast')?.classList.remove('show'); hideEventDetail();
     delete COURSE.preview; delete COURSE.__fewer; COURSE.at = Date.now(); COURSE.walked = 0; COURSE.mgN = 0; MG_WALK = 0;
     saveCourse(); saveBook();
     paintCourse(); paintTitle();
@@ -3317,7 +3358,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   }
 
   // ---------- 地図にコースを描く ----------
-  function drawCourse(fit){
+  function drawCourse(fit, padBottom){
     if(!MAP) return;
     try{
       const src = MAP.getSource('route'); if(!src) return;
@@ -3335,7 +3376,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if(fit){
       try{
         const xs = COURSE.line.map(p => p[0]).concat(COURSE.cps.map(c => c.lng)), ys = COURSE.line.map(p => p[1]).concat(COURSE.cps.map(c => c.lat));
-        const top = 70, bottom = 130;   // ヘッダーと ◯戻る・◯決定 にかからないように
+        const top = 110, bottom = padBottom || 130;   // ヘッダーと ◯戻る・◯決定（イベントの詳細）にかからないように
         MAP.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding:{ top, bottom, left:36, right:36 }, pitch:0, bearing:0, duration:900, maxZoom:17 });
       }catch(e){}
     }
@@ -4003,7 +4044,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   function close(){
     const el = g('edo-sampo'); if(el) el.classList.remove('show');
     document.body.classList.remove('edo-sampo-on'); stopWatch(); keepAwake(false); hideInfo();
-    g('edo-sampo-back')?.classList.remove('show'); document.body.classList.remove('edo-sampo-paused'); g('edo-sampo-menu')?.classList.remove('show');
+    g('edo-sampo-back')?.classList.remove('show'); document.body.classList.remove('edo-sampo-paused'); g('edo-sampo-menu')?.classList.remove('show'); closePost(); hideEventDetail();
     ['edo-sampo-stamp', 'edo-sampo-book'].forEach(id => g(id)?.classList.remove('show'));
     // 開く前が全画面でなければ、全画面を終わります
     try{ if(!FS_BEFORE && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); }catch(e){}
@@ -4025,7 +4066,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   // 【ver1.7.0】ページを読みなおしたら、コース選びから（歩いていたコースはスタンプ帳に残します）
   if(COURSE){ try{ saveBook(); }catch(e){} COURSE = null; saveCourse(); }
 
-  window.__EDOGAWA_SAMPO_TEST = { map:() => MAP, mg:{ spawn:mgSpawn, marks:() => MG_MARKS, play:() => MG_PLAY, every:() => COURSE ? mgEvery() : 0, count:MG_COUNT, finish:mgFinish, games:MG_GAMES }, openKinen, gameRoll, rewards:() => ld(REWARD_KEY, []), tryPick, pet:() => PET, rollFind, inWard, flushItems, pending:() => ld(PEND_KEY, {}), open, close, onPos, pickMode, makeCourse, facilities, setFacilities:l => { FAC_OVERRIDE = l; }, course:() => COURSE, stats:() => STATS, MODES, project, dist, pickEvent, pause:pauseSampo, resume:resumeSampo, modeMenu:openModeMenu, postHere };
+  window.__EDOGAWA_SAMPO_TEST = { map:() => MAP, mg:{ spawn:mgSpawn, marks:() => MG_MARKS, play:() => MG_PLAY, every:() => COURSE ? mgEvery() : 0, count:MG_COUNT, finish:mgFinish, games:MG_GAMES }, openKinen, gameRoll, rewards:() => ld(REWARD_KEY, []), tryPick, pet:() => PET, rollFind, inWard, flushItems, pending:() => ld(PEND_KEY, {}), open, close, onPos, pickMode, makeCourse, facilities, setFacilities:l => { FAC_OVERRIDE = l; }, course:() => COURSE, stats:() => STATS, MODES, project, dist, pickEvent, goEvent, askPost, closePost, pause:pauseSampo, resume:resumeSampo, modeMenu:openModeMenu, postHere };
 })();
 </script>
 <style id="edogawa-v217-css">
@@ -4051,7 +4092,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 #edo-sampo.sp-preview .sp-dock{display:none}
 #edo-sampo .sd-row1{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:72px;pointer-events:none}
 #edo-sampo .sd-row1 > *{pointer-events:auto}
-#edo-sampo .sd-me{display:flex;align-items:center;gap:10px;min-width:0;max-width:calc(50% - 46px);box-sizing:border-box;padding:8px 12px;border-radius:12px;border:2px solid transparent;background:#020617;color:#f1f5f9;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+#edo-sampo .sd-me{display:flex;align-items:center;gap:10px;min-height:68px;min-width:0;max-width:calc(50% - 46px);box-sizing:border-box;padding:8px 12px;border-radius:12px;border:2px solid transparent;background:#020617;color:#f1f5f9;box-shadow:0 2px 8px rgba(0,0,0,.4)}
 #edo-sampo .sd-av{position:relative;flex:0 0 34px;width:34px;height:34px;border-radius:50%;border:2px solid #34d399;background:rgba(16,185,129,.2);display:flex;align-items:center;justify-content:center;font-size:18px;box-sizing:border-box}
 #edo-sampo .sd-av img,#edo-sampo .sd-av .sp-av-img{width:100%;height:100%;object-fit:cover;border-radius:50%}
 #edo-sampo .sd-pet{position:absolute;right:-9px;bottom:-7px;font-style:normal;font-size:15px;line-height:1;filter:drop-shadow(0 1px 1px rgba(0,0,0,.5))}
@@ -4084,6 +4125,22 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 #edo-sampo .sd-dest{min-width:0;max-width:calc(100% - 120px);display:flex;align-items:center;gap:4px;padding:4px 12px;min-height:29px;border-radius:8px;border:2px solid transparent;background:rgba(2,6,23,.9);color:#f1f5f9;font-size:11px;box-shadow:var(--sp-nm);white-space:nowrap}
 #edo-sampo .sd-dest b{color:#fbbf24;font-weight:900;flex:0 0 auto}
 #edo-sampo .sd-dest span{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:800}
+#edo-sampo .sp-fac.sp-evrow .nm{display:flex;flex-direction:column;gap:2px;white-space:normal}
+#edo-sampo .sp-fac.sp-evrow .nm b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14px;line-height:1.35}
+#edo-sampo .sp-evrow .nm small{font-size:11.5px;font-weight:800;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#edo-sampo .sp-evrow .nm i{font-style:normal;font-weight:900;color:#b45309;margin-right:6px}
+#edo-sampo .sp-evrow .nm i.on{color:#fff;background:#e11d48;border-radius:6px;padding:0 5px}
+.sp-pq{display:flex;flex-direction:column;align-items:center;cursor:default;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif}
+.sp-pq-b{position:relative;background:#fff;border-radius:16px;padding:12px 14px;box-shadow:0 6px 20px rgba(0,0,0,.28);text-align:center;margin-bottom:10px}
+.sp-pq-b::after{content:"";position:absolute;left:50%;bottom:-9px;margin-left:-10px;border:10px solid transparent;border-bottom:0;border-top-color:#fff}
+.sp-pq-t{font-size:15px;font-weight:900;color:#0f172a;white-space:nowrap}
+.sp-pq-a{display:flex;gap:8px;margin-top:10px}
+.sp-pq-a button{min-width:92px;padding:9px 0;border:0;border-radius:12px;font-size:15px;font-weight:900}
+.sp-pq-y{background:#f59e0b;color:#0f172a}
+.sp-pq-n{background:#e2e8f0;color:#0f172a}
+.sp-pq-pin{font-size:26px;line-height:1;filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}
+#edo-ev-modal.sp-from .sp-evclose{display:block;width:100%;margin-top:8px;padding:11px;border:0;border-radius:12px;font-size:15px;font-weight:900;background:#334155;color:#f1f5f9}
+#edo-ev-modal .sp-evclose{display:none}
 #edo-sampo .sp-mode.sp-ev{border-color:#f43f5e;background:linear-gradient(180deg,#fff1f2,#ffe4e6)}
 #edo-sampo .sp-mode.sp-ev .km{color:#be123c}
 #edo-sampo .sp-mode.sp-evback{border-color:#cbd5e1;background:#f8fafc;font-size:14px}
