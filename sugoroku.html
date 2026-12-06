@@ -2815,7 +2815,9 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   ];
   const EV_CP_PER_KM = 3, EV_MG_PER_KM = 15, EV_MIN_M = 300;
   const STRAIGHT = 0.85;          // 直線距離で選ぶので、道なりの距離に合わせて約85%にします
-  const PITCH = 62, ZOOM = 17.2;   // ドローン撮影と同じ傾き
+  const PITCH = 62, ZOOM = 17.2;   // ドローン撮影と同じ傾き（散歩の地図はこの傾きがふつう。双六の地図は真上から）
+  let VIEW_TOP = false;            // 【ver1.7.0】👀 → 👟：真上から見る地図に切りかえ（もう一度押すと傾きに戻る）
+  const pitchNow = () => VIEW_TOP ? 0 : PITCH;
   const NEAR_M = 40;               // スタンプがもらえる距離
   const STEP_M = 0.7;              // 歩幅（歩数の目安の計算用）
   const GIFT = 10;                 // スタンプ1個の宝くじ（連番・バラ 各10枚）
@@ -2877,9 +2879,9 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const svgFs = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0-4l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>';
     el.innerHTML =
       '<div class="sp-map" id="edo-sampo-map"></div>' +
-      '<div class="sp-here" id="edo-sampo-here"><b>現在地:</b><span>-</span></div>' +
+      '<div class="sp-here" id="edo-sampo-here"><b>現在地:</b> <span>-</span></div>' +
       '<div class="sp-top"><button type="button" class="sp-t sp-share" aria-label="シェア">' + svgShare + '</button><button type="button" class="sp-t sp-bgm" aria-label="BGM">♫︎</button>' +
-      '<button type="button" class="sp-t sp-fs" aria-label="全画面">' + svgFs + '</button><button type="button" class="sp-t sp-view" aria-label="視点切替">👀</button></div>' +
+      '<button type="button" class="sp-t sp-fs" aria-label="全画面">' + svgFs + '</button><button type="button" class="sp-t sp-view" aria-label="視点切替" title="視点切替"><span class="sp-view-emo">👀</span></button></div>' +
       '<div class="sp-ttl" id="edo-sampo-ttl" hidden></div>' +
       // 双六の縮小マップと同じ大きさ・同じ位置の枠（チェックポイントの一覧）
       '<div class="sp-info" id="edo-sampo-info"></div>' +
@@ -2888,7 +2890,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       // コースの確認（真上から全体を見る）：◯戻る・◯決定
       '<div class="sp-pv" id="edo-sampo-pv"><button type="button" class="sp-rb sp-pv-back"><span class="e">↩️</span><span>戻る</span></button><button type="button" class="sp-rb sp-pv-go"><span class="e">✅</span><span>決定</span></button></div>' +
       '<div class="sp-dock" id="edo-sampo-dock">' +
-        '<div class="sd-row1"><div class="sd-me"><span class="sd-av">' + avatarHtml() + '<i class="sd-pet">🐶</i></span><span class="sd-tx"><b class="sd-nm"></b><b class="sd-money"></b></span></div>' +
+        '<div class="sd-row1"><div class="sd-me"><span class="sd-av">' + avatarHtml() + '</span><span class="sd-tx"><span class="sd-st">現在散歩中です</span><b class="sd-nm"></b><b class="sd-money"></b></span><span class="edo-pet-mini sd-pet">🐶</span></div>' +
         '<button type="button" class="sp-follow on sd-here" aria-label="現在地に戻って投稿"><span class="e">🖋️</span><span>現在地</span></button>' +
         '<div class="sd-stack"><button type="button" class="sp-bk sd-book">📒 スタンプ帳</button><button type="button" class="sd-mode">👣 さんぽモード</button></div></div>' +
         // 歩きゲージ（双六のプレーヤー枠と同じ高さ）＋今日・このコースの距離
@@ -2917,7 +2919,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     return el;
   }
   // ---- 下の枠・ボタン ----
-  const fmtMan = n => { n = Math.round(Number(n) || 0); return n >= 10000 ? (Math.round(n / 1000) / 10).toLocaleString('ja-JP') + '万' : n.toLocaleString('ja-JP') + '円'; };
+  const fmtMan = n => { n = Math.round(Number(n) || 0); return n >= 10000 ? (n / 10000).toFixed(1) + '万' : n.toLocaleString('ja-JP') + '円'; };   // 双六の枠と同じ「100.0万」
   function paintDock(){
     const root = g('edo-sampo'); if(!root) return;
     let nm = 'あなた';
@@ -2946,21 +2948,15 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if(!COURSE || !MAP) return;
     const c = COURSE.cps[COURSE.cps.length - 1];
     setFollow(false);
-    try{ MAP.easeTo({ center:[c.lng, c.lat], zoom:ZOOM, pitch:PITCH, duration:900 }); }catch(e){}
+    try{ MAP.easeTo({ center:[c.lng, c.lat], zoom:ZOOM, pitch:pitchNow(), duration:900 }); }catch(e){}
   }
-  // 👀：コース全体を真上から ⇔ 自分のまわり
-  let VIEW_ALL = false;
+  // 👀：双六と同じボタン。押すと 👟 になり、地図を真上から見る形に（もう一度押すと 👀・傾きのある地図に戻る）
   function toggleView(){
+    VIEW_TOP = !VIEW_TOP;
+    const b = g('edo-sampo')?.querySelector('.sp-view');
+    if(b){ b.classList.toggle('on', VIEW_TOP); b.querySelector('.sp-view-emo').textContent = VIEW_TOP ? '👟' : '👀'; }
     if(!MAP) return;
-    VIEW_ALL = !VIEW_ALL || FOLLOW;
-    if(VIEW_ALL){
-      setFollow(false);
-      try{
-        if(COURSE){ const xs = COURSE.line.map(p => p[0]).concat(COURSE.cps.map(c => c.lng), POS ? [POS.lng] : []), ys = COURSE.line.map(p => p[1]).concat(COURSE.cps.map(c => c.lat), POS ? [POS.lat] : []);
-          MAP.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding:{ top:120, bottom:300, left:30, right:30 }, pitch:0, bearing:0, duration:900, maxZoom:17 }); }
-        else if(POS) MAP.easeTo({ center:[POS.lng, POS.lat], zoom:15, pitch:0, duration:900 });
-      }catch(e){}
-    }else{ setFollow(true); center(true); }
+    try{ MAP.easeTo({ pitch:pitchNow(), duration:700 }); }catch(e){}
   }
   function shareSampo(){
     const url = 'https://shulavan.github.io/games/sugoroku.html';
@@ -3054,7 +3050,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     layers.push({ id:'route-casing', type:'line', source:'route', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':'#ffffff', 'line-width':9, 'line-opacity':1 } });
     layers.push({ id:'route', type:'line', source:'route', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':routeColor(), 'line-width':6, 'line-dasharray':[1.6, 0.9] } });
     try{
-      MAP = new maplibregl.Map({ container:'edo-sampo-map', center:[c.lng, c.lat], zoom:ZOOM, pitch:PITCH, bearing:0, maxPitch:85,
+      MAP = new maplibregl.Map({ container:'edo-sampo-map', center:[c.lng, c.lat], zoom:ZOOM, pitch:pitchNow(), bearing:0, maxPitch:85,
         attributionControl:false, fadeDuration:0, renderWorldCopies:false, style:{ version:8, sources, layers } });
       MAP.on('dragstart', () => { FOLLOW = false; g('edo-sampo')?.querySelector('.sp-follow')?.classList.remove('on'); syncMeMode(); });
       // 画面をタップしたら枠を表示し、その場所に「この場所でいいですか？」（投稿）
@@ -3088,7 +3084,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     syncMeMode();
     if(MAP && POS){
       try{
-        const o = { center:[POS.lng, POS.lat], pitch:PITCH, duration:anim ? 900 : 0, easing:t => t, essential:true };
+        const o = { center:[POS.lng, POS.lat], pitch:pitchNow(), duration:anim ? 900 : 0, easing:t => t, essential:true };
         if(MAP.getZoom() < ZOOM - 1.5) o.zoom = ZOOM;   // 引いた地図（コースの確認など）からは、元の近さに戻します
         MAP.easeTo(o);
       }catch(e){}
@@ -3349,7 +3345,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     saveCourse(); saveBook();
     paintCourse(); paintTitle();
     // 自分のアイコンへ、傾きのある近い地図でズームして「スタート」
-    try{ const p = POS || COURSE.start; MAP && MAP.easeTo({ center:[p.lng, p.lat], zoom:ZOOM, pitch:PITCH, bearing:0, duration:1400 }); }catch(e){}
+    try{ const p = POS || COURSE.start; MAP && MAP.easeTo({ center:[p.lng, p.lat], zoom:ZOOM, pitch:pitchNow(), bearing:0, duration:1400 }); }catch(e){}
     setTimeout(() => { setFollow(true); syncPet(); }, 1400);
     setTimeout(showStart, 1300);
     LAST_MOVE = Date.now(); STOP_SHOWN = false;
@@ -4075,16 +4071,16 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 #edo-sampo .sp-map{position:absolute;inset:0}
 /* 【ver1.7.0】散歩の画面：双六の画面と同じボタン・枠のデザイン */
 #edo-sampo{--sp-nm:0 5px 12px rgba(0,0,0,.62),-4px -4px 10px rgba(148,163,184,.11),inset 1px 1px 0 rgba(255,255,255,.07)}
-#edo-sampo .sp-here{position:absolute;right:12px;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:3;max-width:calc(100% - 84px);box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:5px 12px;border-radius:8px;background:rgba(2,6,23,.9);color:#f1f5f9;font-size:11px;font-weight:700;box-shadow:var(--sp-nm);white-space:nowrap}
-#edo-sampo .sp-here b{color:#fbbf24;font-weight:900;flex:0 0 auto}
-#edo-sampo .sp-here span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-#edo-sampo .sp-top{position:absolute;right:12px;top:calc(env(safe-area-inset-top,0px) + 48px);z-index:3;display:flex;gap:8px}
+#edo-sampo .sp-here{position:absolute;right:12px;top:17px;z-index:3;max-width:72vw;box-sizing:border-box;display:block;padding:4px 12px;border-radius:8px;border:2px solid transparent;background:rgba(2,6,23,.9);color:#f1f5f9;font-size:11px;line-height:16.5px;box-shadow:0 2px 8px rgba(0,0,0,.4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* 双六の「現在地:」と同じ位置・同じデザイン */
+#edo-sampo .sp-here b{color:#7dd3fc;font-weight:700}
+#edo-sampo .sp-here span{font-weight:500}
+#edo-sampo .sp-top{position:absolute;right:12px;top:71px;z-index:3;display:flex;gap:8px}   /* 双六のヘッダーのボタン（全画面のとき）と同じ位置 */
 #edo-sampo .sp-t{width:44px;height:44px;border-radius:8px;border:2px solid transparent;background:#0f172a;color:#f1f5f9;font-size:16px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0;box-shadow:var(--sp-nm)}
 #edo-sampo .sp-t:active{transform:scale(.95)}
 #edo-sampo .sp-bgm{color:#fbbf24;font-size:18px}
 #edo-sampo .sp-bgm.off{color:#94a3b8;font-size:16px}
-#edo-sampo .sp-view{font-size:22px}
-#edo-sampo .sp-tools{position:absolute;left:12px;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:3;display:flex;flex-direction:column;gap:8px}
+#edo-sampo .sp-view .sp-view-emo{display:block;font-size:26px;line-height:1;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;filter:drop-shadow(.7px 0 0 #fff) drop-shadow(-.7px 0 0 #fff) drop-shadow(0 .7px 0 #fff) drop-shadow(0 -.7px 0 #fff)}
+#edo-sampo .sp-tools{position:absolute;left:12px;top:71px;z-index:3;display:flex;flex-direction:column;gap:8px}
 #edo-sampo .sp-tools button{width:44px;height:44px;border-radius:8px;border:2px solid transparent;background:#0f172a;font-size:20px;padding:0;box-shadow:var(--sp-nm)}
 #edo-sampo .sp-tools button.on{background:#fde68a;box-shadow:0 0 0 3px #f59e0b,var(--sp-nm)}
 #edo-sampo .sp-dock{position:absolute;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);z-index:4;display:flex;flex-direction:column;gap:12px;pointer-events:none}
@@ -4092,13 +4088,14 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
 #edo-sampo.sp-preview .sp-dock{display:none}
 #edo-sampo .sd-row1{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:72px;pointer-events:none}
 #edo-sampo .sd-row1 > *{pointer-events:auto}
-#edo-sampo .sd-me{display:flex;align-items:center;gap:10px;min-height:68px;min-width:0;max-width:calc(50% - 46px);box-sizing:border-box;padding:8px 12px;border-radius:12px;border:2px solid transparent;background:#020617;color:#f1f5f9;box-shadow:0 2px 8px rgba(0,0,0,.4)}
-#edo-sampo .sd-av{position:relative;flex:0 0 34px;width:34px;height:34px;border-radius:50%;border:2px solid #34d399;background:rgba(16,185,129,.2);display:flex;align-items:center;justify-content:center;font-size:18px;box-sizing:border-box}
+#edo-sampo .sd-me{position:relative;display:flex;align-items:center;gap:8px;box-sizing:border-box;padding:8px;border-radius:12px;border:2px solid transparent;background:#020617;color:#f1f5f9;box-shadow:0 2px 8px rgba(0,0,0,.4);max-width:calc(50% - 46px)}   /* 双六の自分の枠と同じ大きさ */
+#edo-sampo .sd-av{position:relative;flex:0 0 34px;width:34px;height:34px;border-radius:50%;border:2px solid #34d399;background:rgba(16,185,129,.2);display:flex;align-items:center;justify-content:center;font-size:18px;box-sizing:border-box;overflow:hidden}
 #edo-sampo .sd-av img,#edo-sampo .sd-av .sp-av-img{width:100%;height:100%;object-fit:cover;border-radius:50%}
-#edo-sampo .sd-pet{position:absolute;right:-9px;bottom:-7px;font-style:normal;font-size:15px;line-height:1;filter:drop-shadow(0 1px 1px rgba(0,0,0,.5))}
+#edo-sampo .sd-pet{left:35px;top:10px}
 #edo-sampo .sd-tx{display:flex;flex-direction:column;min-width:0;line-height:1.25}
-#edo-sampo .sd-nm{font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#edo-sampo .sd-money{font-size:12px;font-weight:800;color:#fbbf24;white-space:nowrap}
+#edo-sampo .sd-st{font-size:9.5px;font-weight:700;line-height:11.875px;color:#34d399;white-space:nowrap}
+#edo-sampo .sd-nm{font-size:14px;font-weight:800;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#edo-sampo .sd-money{font-size:12px;font-weight:800;line-height:16px;color:#fbbf24;white-space:nowrap}
 #edo-sampo .sd-here{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:72px;height:72px;border-radius:9999px;background:rgba(15,23,42,.96);border:2px solid rgba(245,158,11,.6);color:#fbbf24;font-size:12px;font-weight:900;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;box-shadow:var(--sp-nm)}
 #edo-sampo .sd-here .e{font-size:24px;line-height:1}
 #edo-sampo .sd-here.on{border-color:#fbbf24;box-shadow:0 0 0 3px rgba(251,191,36,.35),var(--sp-nm)}
@@ -4160,7 +4157,7 @@ body.edo-sampo-on #visited-pin-modal{z-index:2147482400 !important}
 #edo-sampo .sp-today{font-size:12px;font-weight:800;color:#475569;text-align:center;margin:-2px 0 4px}
 #edo-sampo .sp-today b{color:#e11d48}
 /* 右上の枠（双六の縮小マップと同じ：ヘッダーの右3つのボタンの幅・縦長） */
-#edo-sampo .sp-info{position:absolute;right:12px;top:calc(env(safe-area-inset-top,0px) + 102px);width:142px;aspect-ratio:832/1267;z-index:4;display:none;flex-direction:column;box-sizing:border-box;padding:7px 6px 6px;border-radius:14px;background:rgba(15,23,42,.88);color:#f8fafc;box-shadow:0 14px 36px rgba(0,0,0,.4);border:1px solid rgba(56,189,248,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);opacity:0;transition:opacity .25s}
+#edo-sampo .sp-info{position:absolute;right:12px;top:125px;width:142px;aspect-ratio:832/1267;z-index:4;display:none;flex-direction:column;box-sizing:border-box;padding:7px 6px 6px;border-radius:14px;background:rgba(15,23,42,.88);color:#f8fafc;box-shadow:0 14px 36px rgba(0,0,0,.4);border:1px solid rgba(56,189,248,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);opacity:0;transition:opacity .25s}
 #edo-sampo .sp-info.show{display:flex;opacity:1}
 #edo-sampo .si-list{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-top:2px;scrollbar-width:none}
 #edo-sampo .si-list::-webkit-scrollbar{display:none}
@@ -4213,8 +4210,8 @@ body.edo-sampo-on #visited-pin-modal{z-index:2147482400 !important}
 #edo-sampo .sf-me{position:absolute;bottom:2px;font-size:26px;line-height:1;transform:translateX(-50%) scaleX(-1);transition:left .6s;filter:drop-shadow(0 2px 2px rgba(0,0,0,.3))}
 .sp-me-pet{position:absolute;left:-30px;top:14px;font-size:24px;line-height:1;filter:drop-shadow(0 2px 2px rgba(0,0,0,.3))}
 #edo-sampo .sp-panel{position:absolute;z-index:4;left:12px;right:12px;background:rgba(255,255,255,.97);border-radius:20px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:14px;box-sizing:border-box}
-#edo-sampo .sp-panel.mid{top:calc(env(safe-area-inset-top,0px) + 100px);bottom:calc(env(safe-area-inset-bottom,0px) + var(--sp-dock-h,140px) + 12px);max-width:420px;margin:auto;height:max-content;max-height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - var(--sp-dock-h,140px) - 112px);overflow-y:auto}
-#edo-sampo .sp-panel.list{bottom:calc(env(safe-area-inset-bottom,0px) + var(--sp-dock-h,140px) + 12px);max-height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - var(--sp-dock-h,140px) - 112px);display:flex;flex-direction:column}
+#edo-sampo .sp-panel.mid{top:125px;bottom:calc(env(safe-area-inset-bottom,0px) + var(--sp-dock-h,140px) + 12px);max-width:420px;margin:auto;height:max-content;max-height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - var(--sp-dock-h,140px) - 137px);overflow-y:auto}
+#edo-sampo .sp-panel.list{bottom:calc(env(safe-area-inset-bottom,0px) + var(--sp-dock-h,140px) + 12px);max-height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - var(--sp-dock-h,140px) - 137px);display:flex;flex-direction:column}
 #edo-sampo .sp-panel.course{bottom:calc(env(safe-area-inset-bottom,0px) + 12px)}
 #edo-sampo .sp-h{font-size:16px;font-weight:900;text-align:center;margin-bottom:8px}
 #edo-sampo .sp-mode{display:flex;align-items:center;gap:10px;width:100%;margin-top:8px;padding:12px 14px;border-radius:14px;border:1.5px solid #fbbf24;background:linear-gradient(180deg,#fffbeb,#fef3c7);font-size:16px;font-weight:900;color:#0f172a;text-align:left}
