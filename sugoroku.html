@@ -2886,6 +2886,11 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   }
   function toast(t, ms){ const el = g('edo-sampo-toast'); if(!el) return; el.textContent = t; el.classList.add('show'); clearTimeout(el.__t); el.__t = setTimeout(() => el.classList.remove('show'), ms || 2600); }
 
+  // テーマ（背景色）ごとのルートの色：建物の色とかぶらない色
+  const ROUTE_COLOR = { black:'#e11d48', white:'#e11d48', blue:'#e11d48', red:'#1d4ed8', yellow:'#7c3aed', green:'#c026d3' };
+  function themeKey(){ try{ return localStorage.getItem('edogawa_theme_v1') || 'black'; }catch(e){ return 'black'; } }
+  function routeColor(){ return ROUTE_COLOR[themeKey()] || '#e11d48'; }
+  function paintRoute(){ try{ if(MAP && MAP.getLayer('route')) MAP.setPaintProperty('route', 'line-color', routeColor()); }catch(e){} }
   function buildMap(){
     if(MAP || !window.maplibregl) return;
     const base = app.__edoBasemapUrl ? app.__edoBasemapUrl() : 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png';
@@ -2898,8 +2903,10 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       layers.push({ id:'b', type:'fill-extrusion', source:'plateau', 'source-layer':'bldg', minzoom:13,
         paint:{ 'fill-extrusion-color':app.__edoBldgColor ? app.__edoBldgColor() : '#64748b', 'fill-extrusion-opacity':.8, 'fill-extrusion-height':['coalesce', ['get', 'measuredHeight'], 0] } });
     }
-    layers.push({ id:'route-casing', type:'line', source:'route', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':'#ffffff', 'line-width':9, 'line-opacity':.9 } });
-    layers.push({ id:'route', type:'line', source:'route', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':'#e11d48', 'line-width':5, 'line-dasharray':[1.2, 1.2] } });
+    // 【ver1.7.0】ルート：外側に濃い縁取り・白・テーマの建物の色と見分けやすい色（赤い建物なら青 など）
+    layers.push({ id:'route-halo', type:'line', source:'route', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':'#0f172a', 'line-width':13, 'line-opacity':.8 } });
+    layers.push({ id:'route-casing', type:'line', source:'route', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':'#ffffff', 'line-width':9, 'line-opacity':1 } });
+    layers.push({ id:'route', type:'line', source:'route', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':routeColor(), 'line-width':6, 'line-dasharray':[1.6, 0.9] } });
     try{
       MAP = new maplibregl.Map({ container:'edo-sampo-map', center:[c.lng, c.lat], zoom:ZOOM, pitch:PITCH, bearing:0, maxPitch:85,
         attributionControl:false, fadeDuration:0, renderWorldCopies:false, style:{ version:8, sources, layers } });
@@ -3825,6 +3832,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if(POS){ placeMe(); center(false); }
     startWatch();
     if(COURSE) drawCourse(false);
+    paintRoute();
     paintHead(); paintFoot(); paintTitle(); resetPet(); keepAwake(true);
   }
   function close(){
