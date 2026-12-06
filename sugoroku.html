@@ -3267,6 +3267,32 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   })();
   // ---------- 【ver1.7.0】まわり500mの施設を小さなアイコンで（散歩の地図・双六の地図）→ タップで「この施設をレビューする」 ----------
   const SMALL_R = 500;
+  // 小さいアイコンは、場所マスタ（江戸川双六・iCal 共通。公園・病院・保育園・飲食店・コンビニ・寺社・駅・ホテル・銭湯・パチンコ・釣り・イベント会場 など全部）から
+  const CAT_EMOJI = { kouen:'⛲️', parks:'⛲️', byoin:'🏥', hospitals:'🏥', hoiku:'🧸', inshoku:'🍽', tabekiri:'🍽', '飲食店':'🍽', conveni:'🏪', temples:'⛩️', super:'🛒', 'スーパー（薬屋含む）':'🛒',
+    school:'🏫', schools:'🏫', highschool:'🏫', kyouiku:'🏫', '駅（バス停含む）':'🚉', hotel:'🛏️', bunka:'🎭', fukushi:'🤝', jukunen:'👴', koban:'🚨', police:'🚨', venue:'🎪', sento:'♨️', tokuyou:'🏠',
+    pachinko:'🎰', cafe:'☕', library:'📚', kosodate:'👶', yasai:'🥬', ryokudou:'🌳', hoken:'⚕️', jabujabu:'💦', kanchou:'🏢', sports:'🏟️', fishing:'🎣', kuyakusyo:'🏛', kyuukyuu:'🚑', reku:'🎡',
+    flower:'🌸', postOffices:'🏣', yubin:'🏣', sinsuikouen:'🌊' };
+  let SMALL_SRC = null;
+  function smallSource(){
+    if(SMALL_SRC) return SMALL_SRC;
+    if(PLACES && PLACES.length && PLACES[0].cats !== undefined){
+      const seen = [];
+      SMALL_SRC = PLACES.map(p => {
+        const c = String((p.cats || [])[0] || ''), k = c.replace(/^[^:]+:/, '').replace(/^(facilities|destinations)\./, '');
+        return { name:p.name, lat:+p.lat, lng:+p.lng, emoji:CAT_EMOJI[k] || '📍', id:p.id };
+      });
+      return SMALL_SRC;
+    }
+    placesList();   // 読み込み中は、双六の施設データで
+    return facilities();
+  }
+  setTimeout(() => { placesList().then(() => { SMALL_SRC = null; SM_AT = null; GM_AT = null; }); }, 1500);
+  // 近くに同じ場所（10m以内）がいくつもあるときは1つだけ
+  function nearUnique(list, from, r){
+    const out = [];
+    list.forEach(f => { if(dist(from, f) <= r && !out.some(o => dist(o, f) < 10)) out.push(f); });
+    return out.sort((a, b) => dist(from, a) - dist(from, b));
+  }
   const TAP_KEY = 'edogawa_fac_taps_v1', TAPQ_KEY = 'edogawa_fac_tapq_v1';
   const placeKey = f => String(f.name) + '@' + (+f.lat).toFixed(5) + ',' + (+f.lng).toFixed(5);
   // タップの記録（施設ごとの回数）：端末に記録し、保存先（Supabase の facility_taps）にも送ります（だれがタップしたかは送りません）
@@ -3307,7 +3333,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     SM_AT = { lat:POS.lat, lng:POS.lng };
     SM_MARKS.forEach(m => { try{ m.remove(); }catch(e){} }); SM_MARKS = [];
     const cps = COURSE ? COURSE.cps : [];
-    facilities().filter(f => dist(POS, f) <= SMALL_R && !cps.some(c => dist(c, f) < 15)).slice(0, 120).forEach(f => {
+    nearUnique(smallSource(), POS, SMALL_R).filter(f => !cps.some(c => dist(c, f) < 15)).slice(0, 250).forEach(f => {
       const d = document.createElement('div'); d.className = 'sp-sf'; d.textContent = f.emoji || '📍'; d.title = f.name;
       ['pointerdown', 'mousedown', 'touchstart'].forEach(k => d.addEventListener(k, ev => ev.stopPropagation()));
       d.addEventListener('click', ev => { ev.stopPropagation(); recordTap(f, 'sampo'); askReview(f); });
@@ -3327,7 +3353,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   }
   setInterval(() => { if(g('edo-sampo')?.classList.contains('show')) paintSmallFac(false); }, 3000);
   // 双六の地図：自分のいるマスのまわり500m
-  let GM_LAYER = null, GM_AT = null, GM_Z = null;
+  let GM_LAYER = null, GM_AT = null, GM_Z = null, GM_SIG = '';
   function myPlayerLL(){
     try{ const ps = app.players || []; const me = ps.find(p => p && !p.isCpu && !p.remoteHuman) || ps[app.currentPlayerIdx]; const pm = me && (app.playerMarkers || [])[me.id]; return pm && pm.getLatLng ? pm.getLatLng() : null; }catch(e){ return null; }
   }
@@ -3335,15 +3361,17 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const map = app.map; if(!map || !window.L || document.body.classList.contains('edo-visited-only')) { if(GM_LAYER){ try{ GM_LAYER.remove(); }catch(e){} GM_LAYER = null; GM_AT = null; } return; }
     const ll = myPlayerLL(); if(!ll) return;
     const z = map.getZoom();
-    if(GM_AT && dist(GM_AT, { lat:ll.lat, lng:ll.lng }) < 40 && GM_Z === (z >= 15) && GM_LAYER && map.hasLayer(GM_LAYER)) return;
-    GM_AT = { lat:ll.lat, lng:ll.lng }; GM_Z = z >= 15;
+    // 大きいアイコン（双六の施設アイコンは、見ている場所の近くの30か所だけ）が変わったら、小さいアイコンも出しなおします
+    const big = [];
+    try{ map.eachLayer(l => { if(l instanceof L.Marker && l.options && l.options.icon && /facility-poi-icon|edo-pachi-icon|edo-fish-icon/.test(l.options.icon.options.className || '')) big.push(l.getLatLng()); }); }catch(e){}
+    const sig = big.length + ':' + big.slice(0, 40).map(b => b.lat.toFixed(4) + ',' + b.lng.toFixed(4)).join('|') + ':' + (SMALL_SRC ? SMALL_SRC.length : 0);
+    if(GM_AT && dist(GM_AT, { lat:ll.lat, lng:ll.lng }) < 40 && GM_Z === (z >= 15) && GM_SIG === sig && GM_LAYER && map.hasLayer(GM_LAYER)) return;
+    GM_AT = { lat:ll.lat, lng:ll.lng }; GM_Z = z >= 15; GM_SIG = sig;
     if(!GM_LAYER){ GM_LAYER = L.layerGroup(); }
     GM_LAYER.clearLayers(); if(!map.hasLayer(GM_LAYER)) GM_LAYER.addTo(map);
     if(z < 15) return;   // 引いた地図では出しません
     // すでに大きなアイコンがある施設には出しません
-    const big = [];
-    try{ map.eachLayer(l => { if(l instanceof L.Marker && l.options && l.options.icon && /facility-poi-icon|edo-pachi-icon|edo-fish-icon/.test(l.options.icon.options.className || '')) big.push(l.getLatLng()); }); }catch(e){}
-    facilities().filter(f => dist(GM_AT, f) <= SMALL_R && !big.some(b => dist({ lat:b.lat, lng:b.lng }, f) < 25)).slice(0, 120).forEach(f => {
+    nearUnique(smallSource(), GM_AT, SMALL_R).filter(f => !big.some(b => dist({ lat:b.lat, lng:b.lng }, f) < 25)).slice(0, 250).forEach(f => {
       const mk = L.marker([f.lat, f.lng], { icon:L.divIcon({ className:'edo-sf-icon', html:'<div class="edo-sf">' + esc(f.emoji || '📍') + '</div>', iconSize:[30, 30], iconAnchor:[15, 15] }), zIndexOffset:-100, keyboard:false, title:f.name });
       mk.on('click', () => {
         recordTap(f, 'game');
