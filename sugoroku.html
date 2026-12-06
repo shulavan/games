@@ -3276,17 +3276,20 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   function smallSource(){
     if(SMALL_SRC) return SMALL_SRC;
     if(PLACES && PLACES.length && PLACES[0].cats !== undefined){
-      const seen = [];
-      SMALL_SRC = PLACES.map(p => {
+      // 位置の出どころが確かめられていない場所は出しません（東京都の会場CSVの古い座標〈約460mずれ〉・位置なし・おおよその位置）
+      const BAD = /^(tokyo_open_data|none|legacy)/;
+      SMALL_SRC = PLACES.filter(p => !BAD.test(String(p.coord || ''))).map(p => {
         const c = String((p.cats || [])[0] || ''), k = c.replace(/^[^:]+:/, '').replace(/^(facilities|destinations)\./, '');
         return { name:p.name, lat:+p.lat, lng:+p.lng, emoji:CAT_EMOJI[k] || '📍', id:p.id };
       });
       return SMALL_SRC;
     }
-    placesList();   // 読み込み中は、双六の施設データで
-    return facilities();
+    // 読み込み中や読み込めなかったときは出しません。
+    // （双六の施設データは、マスターが読めないとき古い資料〈publicBus.json：同じ名前の銭湯に別の町の位置〉になるため、代わりには使いません）
+    placesList();
+    return [];
   }
-  setTimeout(() => { placesList().then(() => { SMALL_SRC = null; SM_AT = null; GM_AT = null; }); }, 1500);
+  setTimeout(() => { placesList().then(() => { SMALL_SRC = null; SM_AT = null; GM_AT = null; try{ if(MAP && POS) paintSmallFac(true); }catch(e){} try{ paintGameSmall(); }catch(e){} }); }, 1500);
   // 近くに同じ場所（10m以内）がいくつもあるときは1つだけ
   function nearUnique(list, from, r){
     const out = [];
@@ -3357,6 +3360,8 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   function myPlayerLL(){
     try{ const ps = app.players || []; const me = ps.find(p => p && !p.isCpu && !p.remoteHuman) || ps[app.currentPlayerIdx]; const pm = me && (app.playerMarkers || [])[me.id]; return pm && pm.getLatLng ? pm.getLatLng() : null; }catch(e){ return null; }
   }
+  // 小さいアイコンは、大きい施設アイコン（edoPoiPane）より下の層に置きます（大きいアイコンと重なっても、大きいアイコンが前）
+  function smallPane(map){ try{ if(!map.getPane('edoSmallPane')){ const p = map.createPane('edoSmallPane'); p.style.zIndex = 350; } return 'edoSmallPane'; }catch(e){ return 'markerPane'; } }
   function paintGameSmall(){
     const map = app.map; if(!map || !window.L || document.body.classList.contains('edo-visited-only')) { if(GM_LAYER){ try{ GM_LAYER.remove(); }catch(e){} GM_LAYER = null; GM_AT = null; } return; }
     const ll = myPlayerLL(); if(!ll) return;
@@ -3372,7 +3377,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if(z < 15) return;   // 引いた地図では出しません
     // すでに大きなアイコンがある施設には出しません
     nearUnique(smallSource(), GM_AT, SMALL_R).filter(f => !big.some(b => dist({ lat:b.lat, lng:b.lng }, f) < 25)).slice(0, 250).forEach(f => {
-      const mk = L.marker([f.lat, f.lng], { icon:L.divIcon({ className:'edo-sf-icon', html:'<div class="edo-sf">' + esc(f.emoji || '📍') + '</div>', iconSize:[30, 30], iconAnchor:[15, 15] }), zIndexOffset:-100, keyboard:false, title:f.name });
+      const mk = L.marker([f.lat, f.lng], { pane:smallPane(map), icon:L.divIcon({ className:'edo-sf-icon', html:'<div class="edo-sf">' + esc(f.emoji || '📍') + '</div>', iconSize:[30, 30], iconAnchor:[15, 15] }), keyboard:false, title:f.name });
       mk.on('click', () => {
         recordTap(f, 'game');
         const box = reviewBubble(f, () => map.closePopup());
@@ -4941,6 +4946,7 @@ body.edo-sampo-on #edo-rank-modal{z-index:2147483300 !important}
 #edo-sampo-cal .cl-box,#edo-sampo-my .mp-box,#edo-sampo-petlog .pl-box,#edo-sampo-menu .sm-box,#edo-sampo-book .gs-box{background:var(--t-deep,#0f172a) !important;color:var(--t-text,#f1f5f9) !important}
 #edo-sampo-cal .cl-h b,#edo-sampo-my .mp-h b,#edo-sampo-petlog .pl-h b,#edo-sampo-my .mp-sec,#edo-sampo-menu .sm-h,#edo-sampo-book .gs-title{color:var(--t-accent,#fbbf24) !important}
 #edo-sampo-cal .cl-c,#edo-sampo-cal .cl-h button,#edo-sampo-my .mp-bars,#edo-sampo-my .mp-evr,#edo-sampo-my .mp-btns button,#edo-sampo-petlog .pl-kinen,#edo-sampo-menu .sm-end{background:var(--t-surf,#1e293b) !important;color:var(--t-text,#f1f5f9) !important}
+#edo-sampo-cal .cl-c.sun,#edo-sampo-cal .cl-c.hol{color:#f87171 !important}#edo-sampo-cal .cl-c.sat{color:#60a5fa !important}
 #edo-sampo-cal .cl-c.off{background:transparent !important}
 #edo-sampo-cal .cl-c .st{color:var(--t-accent,#fde68a) !important}
 #edo-sampo-cal .cl-w,#edo-sampo-cal .cl-sum,#edo-sampo-my .mp-bd,#edo-sampo-my .mp-evr small,#edo-sampo-my .mp-none,#edo-sampo-petlog .pl-r .t,#edo-sampo-petlog .pl-h span,#edo-sampo-menu .sm-now small{color:var(--t-muted,#94a3b8) !important}
