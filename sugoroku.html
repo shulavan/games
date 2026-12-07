@@ -5198,6 +5198,44 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   document.addEventListener('pointerdown', ev => { if(!talkIsOpen()) return; const t = ev.target; if(t && t.closest && (t.closest('#edo-sp-talk') || t.closest('#edo-sp-talk-btn'))) return; talkClose(); }, true);
   addEventListener('resize', () => { if(talkIsOpen()) talkPlace(); });
 
+  // ---------- 【ver1.7.0】歩数を主なステータスに：トップページ（所持金の右に今日の距離・歩数、ゴールの右にスタンプ数）・双六の「あなたの番です」の枠（今日の歩数） ----------
+  const fmtKm = m => (Math.floor(m / 100) / 10).toFixed(1) + 'km';
+  const todaySteps = () => Math.round(todayM() / STEP_M);
+  function paintWalkStats(){
+    const panel = g('edogawa-account-panel');
+    if(panel){
+      const goals = panel.querySelector('.edo-account-goals');
+      if(goals){
+        const n = app.__edoSampoBadge ? app.__edoSampoBadge('stamp') : 0;
+        let st = goals.querySelector('.edo-goal-stamp');
+        if(n > 0){
+          if(!st){ st = document.createElement('span'); st.className = 'edo-goal-word edo-goal-stamp'; const w = goals.querySelector('.edo-goal-word'); w ? w.insertAdjacentElement('afterend', st) : goals.appendChild(st); }
+          const t = '（' + n.toLocaleString('ja-JP') + 'スタンプ）'; if(st.textContent !== t) st.textContent = t;
+        }else if(st) st.remove();
+      }
+      const money = panel.querySelector('.edo-account-money');
+      if(money){
+        let w = money.querySelector('.edo-walk');
+        if(!w){ w = document.createElement('span'); w.className = 'edo-walk'; money.appendChild(w); }
+        const h = '<b>今日 ' + fmtKm(todayM()) + '</b><small>約' + todaySteps().toLocaleString('ja-JP') + '歩</small>';
+        if(w.innerHTML !== h) w.innerHTML = h;
+      }
+    }
+    // 双六：「あなたの番です」の枠は、所持金のかわりに今日の歩数（所持金は下の4人の枠に出ています）
+    const am = g('active-player-money'), badge = g('active-player-status-badge');
+    if(am){
+      const mine = !!(badge && /あなたの番です/.test(badge.textContent || ''));
+      const t = mine ? '今日 ' + todaySteps().toLocaleString('ja-JP') + '歩' : '';
+      if(am.textContent !== t) am.textContent = t;
+      am.classList.toggle('edo-walk-steps', mine);
+      if(!am.__edoObs){ am.__edoObs = true; new MutationObserver(() => { const tt = am.classList.contains('edo-walk-steps') || /あなたの番です/.test((g('active-player-status-badge') || {}).textContent || '') ? '今日 ' + todaySteps().toLocaleString('ja-JP') + '歩' : ''; if(am.textContent !== tt) am.textContent = tt; }).observe(am, { childList:true, characterData:true, subtree:true }); }
+    }
+  }
+  setInterval(paintWalkStats, 1000);
+  (function watchPanel(){
+    const t = setInterval(() => { const p = g('edogawa-account-panel'); if(!p || p.__edoWalk) return; p.__edoWalk = true; clearInterval(t); new MutationObserver(() => { if(!p.querySelector('.edo-walk') || (!p.querySelector('.edo-goal-stamp') && (app.__edoSampoBadge ? app.__edoSampoBadge('stamp') : 0) > 0)) paintWalkStats(); }).observe(p, { childList:true, subtree:true }); paintWalkStats(); }, 500);
+  })();
+
   // ---------- 【ver1.7.0】フッターのボタンはいつも見えるように固定 ----------
   //   プログレスバーが無い（自動で閉じない）モーダルで、いちばん下にボタンの列があるときは、
   //   中身だけをスクロールして、ボタンの列は枠の下に固定します（全部のモーダルが対象。画面いっぱいの遊ぶ画面は除く）
@@ -5692,6 +5730,10 @@ body.edo-sampo-on .edo-hand{display:none !important}
 #edo-sampo-ask .sa-ok{background:linear-gradient(180deg,#f43f5e,#e11d48);color:#fff}
 #edo-sampo-stamp .ss-all{margin-top:6px;font-size:14px;font-weight:900;color:#e11d48}
 #edo-sampo-stamp .ss-box{position:relative}
+#edogawa-account-panel .edo-walk{display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;align-self:center;margin-left:8px;line-height:1.15;white-space:nowrap;color:inherit}
+#edogawa-account-panel .edo-walk b{font-size:13px;font-weight:1000}
+#edogawa-account-panel .edo-walk small{font-size:11px;font-weight:800;opacity:.85}
+
 /* 【ver1.7.0】トップページを上に詰めます（あとで「散歩モード」のメニューを足すため） */
 body #lobby-screen>.relative.z-10.pt-2{padding-top:0 !important;margin-top:-12px !important}
 html body #lobby-screen>.relative.z-10.pt-2>h1.font-mincho{margin-top:-14px !important}
