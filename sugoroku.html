@@ -3690,8 +3690,21 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   function setFollow(on){ if(on && !FOLLOW){ EASE_HOLD = true; clearTimeout(HOLD_T); HOLD_T = setTimeout(releaseHold, 300); } FOLLOW = !!on; g('edo-sampo')?.querySelector('.sp-follow')?.classList.toggle('on', FOLLOW); syncMeMode(); }
 
   // ---------- 現在地 ----------
+  // 【ver1.7.0】検証用メニューから開いたときは、江戸川区の外のGPSでも検証できるように、西葛西駅にいることにします
+  //   （区の外で最初に取れた位置を西葛西駅に重ね、そこからの動きはそのまま反映。区の中に入ったら本当の位置に戻します）
+  let DEV_GPS = false, DEV_ANCHOR = null, DEV_TOLD = false;
+  const DEV_BASE = () => { try{ const s = app.RAIL_STATIONS && app.RAIL_STATIONS['西葛西']; if(s && isFinite(s.lat)) return { lat:+s.lat, lng:+s.lng }; }catch(e){} return { lat:35.664567, lng:139.859254 }; };
+  function devPos(p){
+    if(!DEV_GPS || p.test) return p;
+    if(inWard(p)){ DEV_ANCHOR = null; return p; }
+    if(!DEV_ANCHOR) DEV_ANCHOR = { lat:p.lat, lng:p.lng };
+    if(!DEV_TOLD){ DEV_TOLD = true; setTimeout(() => toast('🧪 検証用：江戸川区の外のため、西葛西駅にいることにしています', 4200), 600); }
+    const b = DEV_BASE();
+    return Object.assign({}, p, { lat:b.lat + (p.lat - DEV_ANCHOR.lat), lng:b.lng + (p.lng - DEV_ANCHOR.lng), dev:true });
+  }
   function onPos(p){
     if(!p || !isFinite(p.lat) || !isFinite(p.lng)) return;
+    p = devPos(p);
     const prev = POS; POS = { lat:p.lat, lng:p.lng, acc:p.acc || 0, cached:!!p.cached };
     // 【ver1.7.0】歩き出したら：いつでも自分の位置を画面の中心に戻し（自分のアイコンは動かさず、地図が動く）、枠は閉じます
     const moved = !!(prev && !prev.cached && dist(prev, POS) >= 3 && dist(prev, POS) <= 3000);
@@ -4762,7 +4775,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const ttl = box.querySelector('.edo-dev-ttl'); if(!ttl || !/検証用メニュー/.test(ttl.textContent)) return;
     const b = document.createElement('button'); b.type = 'button'; b.className = 'edo-dev-btn'; b.id = 'edo-dev-sampo';
     b.innerHTML = '👣 江戸川さんぽスタンプラリー<span class="sub">現在地から歩いてスタンプを集めます（検証中・本番前）</span>';
-    b.onclick = () => { m.classList.remove('show'); open(); };
+    b.onclick = () => { m.classList.remove('show'); DEV_GPS = true; DEV_ANCHOR = null; DEV_TOLD = false; open(); };
     ttl.insertAdjacentElement('afterend', b);
     const r = document.createElement('button'); r.type = 'button'; r.className = 'edo-dev-btn'; r.id = 'edo-dev-taprank';
     r.innerHTML = '📊 施設タップランキング<span class="sub">地図の施設アイコンがタップされた回数（多い順）・レビュー数</span>';
@@ -4873,7 +4886,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   }
   setInterval(pinFooters, 350);
   addEventListener('resize', () => setTimeout(pinFooters, 60));
-  window.__EDOGAWA_SAMPO_TEST = { clockText, pinFooters, openDiaryDetail, map:() => MAP, mg:{ spawn:mgSpawn, marks:() => MG_MARKS, play:() => MG_PLAY, every:() => COURSE ? mgEvery() : 0, count:MG_COUNT, finish:mgFinish, games:MG_GAMES }, openKinen, gameRoll, rewards:() => ld(REWARD_KEY, []), tryPick, pet:() => PET, rollFind, inWard, flushItems, pending:() => ld(PEND_KEY, {}), open, close, onPos, pickMode, makeCourse, facilities, setFacilities:l => { FAC_OVERRIDE = l; }, course:() => COURSE, stats:() => STATS, MODES, project, dist, pickEvent, goEvent, askPost, closePost, openTapRanking, pause:pauseSampo, resume:resumeSampo, modeMenu:openModeMenu, postHere };
+  window.__EDOGAWA_SAMPO_TEST = { devGps:v => { DEV_GPS = v !== false; DEV_ANCHOR = null; DEV_TOLD = false; }, pos:() => POS, clockText, pinFooters, openDiaryDetail, map:() => MAP, mg:{ spawn:mgSpawn, marks:() => MG_MARKS, play:() => MG_PLAY, every:() => COURSE ? mgEvery() : 0, count:MG_COUNT, finish:mgFinish, games:MG_GAMES }, openKinen, gameRoll, rewards:() => ld(REWARD_KEY, []), tryPick, pet:() => PET, rollFind, inWard, flushItems, pending:() => ld(PEND_KEY, {}), open, close, onPos, pickMode, makeCourse, facilities, setFacilities:l => { FAC_OVERRIDE = l; }, course:() => COURSE, stats:() => STATS, MODES, project, dist, pickEvent, goEvent, askPost, closePost, openTapRanking, pause:pauseSampo, resume:resumeSampo, modeMenu:openModeMenu, postHere };
 })();
 </script>
 <style id="edogawa-v217-css">
@@ -5292,7 +5305,7 @@ body.edo-sampo-on .edo-hand{display:none !important}
 #edo-sampo .sp-credit{position:absolute;top:20px;left:12px;z-index:3;font-size:7px;line-height:1.2;font-weight:600;letter-spacing:.01em;color:#64748b;white-space:nowrap;text-shadow:0 0 3px rgba(255,255,255,.85);pointer-events:none}
 .edo-clock{position:fixed;top:31px;left:14px;z-index:30;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;font-size:17px;font-weight:900;line-height:1.15;letter-spacing:.02em;color:#fff;white-space:nowrap;pointer-events:none;font-variant-numeric:tabular-nums;text-shadow:-1.5px -1.5px 0 #000,1.5px -1.5px 0 #000,-1.5px 1.5px 0 #000,1.5px 1.5px 0 #000,0 -1.5px 0 #000,0 1.5px 0 #000,-1.5px 0 0 #000,1.5px 0 0 #000,0 0 4px rgba(0,0,0,.6)}
 #edo-sampo .sp-clock{position:absolute;z-index:3}
-.edo-clock small{font-size:15px;font-weight:900}
+.edo-clock small{font-size:13px;font-weight:900}
 .edo-pinfoot{position:sticky !important;bottom:calc(var(--pf-b,0px) * -1) !important;z-index:5 !important;background-color:var(--pf-c) !important;background-image:var(--pf-i) !important;padding-top:10px !important;padding-bottom:max(var(--pf-b,0px),6px) !important;margin-bottom:calc(var(--pf-b,0px) * -1) !important;margin-left:calc(var(--pf-l,0px) * -1) !important;margin-right:calc(var(--pf-r,0px) * -1) !important;padding-left:var(--pf-l,0px) !important;padding-right:var(--pf-r,0px) !important;box-shadow:0 -12px 14px -12px rgba(0,0,0,.35) !important}
 .edo-pincard{max-height:calc(100dvh - 24px) !important;overflow-y:auto !important}
 #edo-sampo-stamp .ss-x{position:absolute;top:10px;right:10px;z-index:2}
