@@ -11,7 +11,7 @@
  * アプリを更新した時は、下の CACHE_VERSION の数字を1つ上げてアップロードしてください。
  * 次回起動時に古いキャッシュを破棄して新しいHTMLを取り込みます。
  */
-const CACHE_VERSION = 'v8';   // ver1.7.0（場所を data/edogawa-places.json、イベントを data/events/ から読む版）
+const CACHE_VERSION = 'v7';   // ver1.7.0（古いデータファイルのキャッシュを捨てる版。場所のデータは edogawa-places.json の1つ）
 const CACHE_NAME = `edogawa-sugoroku-${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -19,7 +19,7 @@ const PRECACHE_URLS = [
   './manifest.json',
   // データは /data/ に、アイコンは /img/ に置いています
   '../data/sugoroku-data.json',
-  '../data/edogawa-places.json',   // 場所のデータ（施設・ホテル・コンビニ・釣り場など）はこの1つにまとめました
+  '../data/edogawa-places.json',
   '../data/quiz_data.json',
   '../img/icon-192.png',
   '../img/icon-512.png',
@@ -66,8 +66,7 @@ self.addEventListener('fetch', (event) => {
   const isHtml = req.mode === 'navigate' ||
     (req.headers.get('accept') || '').includes('text/html') ||
     url.pathname.endsWith('.html') ||
-    url.pathname.endsWith('.json') ||
-    url.pathname.endsWith('.ics');   // イベントの iCal（../data/events/）も、毎日更新されるのでネットワーク優先
+    url.pathname.endsWith('.json');
 
   if (isHtml) {
     event.respondWith((async () => {
