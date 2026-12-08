@@ -5102,7 +5102,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     try{ mpGauge(); }catch(e){}
     try{ mpMarks(); }catch(e){}
     const st = document.querySelector('#edo-sampo .sd-st');
-    if(st){ const t = mpOn() ? 'マルチ散歩中（' + MP.members.size + '人）' : MP.role === 'joining' ? '参加をお願いしています…' : '現在散歩中です'; if(st.textContent !== t) st.textContent = t; }
+    if(st){ const t = mpOn() ? 'マルチ散歩中（' + MP.members.size + '人）' : MP.role === 'joining' ? '参加をお願いしています…' : (SP_TOP ? '👤 マイページ' : '現在散歩中です'); if(st.textContent !== t) st.textContent = t; }
     talkPaint();
   }
   setInterval(() => { if(mpOn()) paintMp(); }, 1500);
@@ -5257,12 +5257,19 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     }
     // 双六：「あなたの番です」の枠は、所持金のかわりに今日の歩数（所持金は下の4人の枠に出ています）
     const am = g('active-player-money'), badge = g('active-player-status-badge');
+    // 【v1.8.0】「江戸川さんぽ」のメニューが出た人は、「あなたの番です」→「👤 マイページ」（枠をタップでマイページ）
+    const myTurn = () => { const b = g('active-player-status-badge'); const t = (b && b.textContent || '').trim(); return /あなたの番です/.test(t) || t === '👤 マイページ'; };
+    if(badge){
+      const fix = () => { if(SP_TOP && /^\s*あなたの番です\s*$/.test(badge.textContent || '')) badge.textContent = '👤 マイページ'; };
+      fix();
+      if(!badge.__edoObs){ badge.__edoObs = true; new MutationObserver(fix).observe(badge, { childList:true, characterData:true, subtree:true }); }
+    }
     if(am){
-      const mine = !!(badge && /あなたの番です/.test(badge.textContent || ''));
+      const mine = myTurn();
       const t = mine ? '今日 ' + todaySteps().toLocaleString('ja-JP') + '歩' : '';
       if(am.textContent !== t) am.textContent = t;
       am.classList.toggle('edo-walk-steps', mine);
-      if(!am.__edoObs){ am.__edoObs = true; new MutationObserver(() => { const tt = am.classList.contains('edo-walk-steps') || /あなたの番です/.test((g('active-player-status-badge') || {}).textContent || '') ? '今日 ' + todaySteps().toLocaleString('ja-JP') + '歩' : ''; if(am.textContent !== tt) am.textContent = tt; }).observe(am, { childList:true, characterData:true, subtree:true }); }
+      if(!am.__edoObs){ am.__edoObs = true; new MutationObserver(() => { const tt = am.classList.contains('edo-walk-steps') || myTurn() ? '今日 ' + todaySteps().toLocaleString('ja-JP') + '歩' : ''; if(am.textContent !== tt) am.textContent = tt; }).observe(am, { childList:true, characterData:true, subtree:true }); }
     }
   }
   setInterval(paintWalkStats, 1000);
@@ -5361,6 +5368,8 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if(!SP_TOP) return;
     const gb = g('edo-game-menu-tool');
     if(gb && !gb.__spSwap){ gb.__spSwap = true; gb.textContent = '🚶 江戸川さんぽ'; gb.onclick = ev => { ev.stopPropagation(); spToSampo(); }; }
+    const st = document.querySelector('#edo-sampo .sd-st');   // 「現在散歩中です」→「👤 マイページ」（枠をタップでマイページ）
+    if(st && !mpOn() && MP.role !== 'joining' && st.textContent !== '👤 マイページ') st.textContent = '👤 マイページ';
     const sb = document.querySelector('#edo-sampo .sd-my');
     if(sb && !sb.__spSwap){ sb.__spSwap = true; sb.textContent = '🎲 江戸川すごろく'; sb.onclick = ev => { ev.stopPropagation(); spToGame(); }; }
   }
