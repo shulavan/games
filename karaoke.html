@@ -162,7 +162,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    width: min(260px, 80%);
+    width: min(280px, 84%);
   }
   .action-btn {
     background: linear-gradient(135deg, #ff7b00, #ff3d00);
@@ -179,11 +179,17 @@
     background: linear-gradient(135deg, #2ecc71, #27ae60);
     box-shadow: 0 4px 16px rgba(46, 204, 113, 0.45);
   }
+  .action-btn.external {
+    background: linear-gradient(135deg, #00b894, #0984e3);
+    box-shadow: 0 4px 16px rgba(9, 132, 227, 0.45);
+    font-size: 16px;
+    padding: 14px 22px;
+  }
 </style>
 </head>
 <body>
 
-<audio id="bgmAudio" src="https://shulavan.github.io/data/edogawa-arukeba.mp3" preload="auto" crossorigin="anonymous"></audio>
+<audio id="bgmAudio" src="https://shulavan.github.io/data/edogawa-arukeba.mp3" preload="auto" playsinline webkit-playsinline crossorigin="anonymous"></audio>
 
 <div id="webgl-container"></div>
 <canvas id="hudCanvas"></canvas>
@@ -287,12 +293,10 @@
   const LANE_COUNT = 4;
   const NOTE_TRAVEL_TIME = 1.65;
 
-  // 判定幅（スマホ操作でも気持ちよく繋がるよう調整）
   const HIT_PERFECT = 0.095;
   const HIT_GREAT = 0.175;
   const HIT_GOOD = 0.26;
 
-  // 3D空間のレーン定数
   const ROAD_WIDTH = 8.4;
   const LANE_WIDTH = ROAD_WIDTH / LANE_COUNT;
   const HIT_Z = 2.5;
@@ -311,6 +315,31 @@
   const lyricBase = document.getElementById('lyric-base');
   const lyricFill = document.getElementById('lyric-fill');
   const lyricNext = document.getElementById('lyric-next');
+
+  const isLineBrowser = /Line\//i.test(navigator.userAgent);
+  const urlParams = new URLSearchParams(window.location.search);
+  const shouldAutoStart = urlParams.get('autostart') === '1';
+
+  if (shouldAutoStart && window.history && window.history.replaceState) {
+    urlParams.delete('autostart');
+    urlParams.delete('openExternalBrowser');
+    const cleanQuery = urlParams.toString();
+    const cleanUrl = window.location.pathname + (cleanQuery ? '?' + cleanQuery : '') + window.location.hash;
+    window.history.replaceState({}, document.title, cleanUrl);
+  }
+
+  function openInStandardBrowserWithAutostart() {
+    const targetUrl = new URL(window.location.href);
+    targetUrl.searchParams.set('autostart', '1');
+    targetUrl.searchParams.set('openExternalBrowser', '1');
+    window.location.href = targetUrl.toString();
+  }
+
+  if (isLineBrowser) {
+    startBtn.textContent = '標準ブラウザでスタート';
+    startBtn.classList.add('external');
+    overlayDesc.innerHTML = 'LINE内ブラウザでは音付き再生が制限されるため、<br>標準ブラウザ（Safari / Chrome）へ移動して開始します。';
+  }
 
   let songTitle = '江戸川歩けば';
   let artistName = 'M.Tsuda';
@@ -436,13 +465,12 @@
 
   // ==========================================
   // 楽曲リズム・フレーズに完全同期させた譜面生成
-  // 1小節(4拍)=1.875s (BPM128), 1拍=0.46875s
   // ==========================================
   function buildCustomChart() {
     const chart = [];
     const bpm = 128;
-    const beat = 60 / bpm; // 0.46875秒
-    const half = beat / 2; // 8分音符
+    const beat = 60 / bpm;
+    const half = beat / 2;
 
     function addVocalPhrase(startSec, pattern) {
       pattern.forEach((item, idx) => {
@@ -463,7 +491,6 @@
       });
     }
 
-    // イントロ（三味線の刻みリズムに合わせる）
     for (let b = 0; b < 26; b++) {
       const t = 2.0 + b * beat;
       if (t >= 14.6) break;
@@ -474,33 +501,28 @@
       }
     }
 
-    // 1番Aメロ（歌詞の7・5・5拍子に完全同期）
     const phraseA = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, [10, 1.5]];
-    addVocalPhrase(15.2, phraseA); // 中川の 風が吹き抜く 西葛西
-    addVocalPhrase(20.6, phraseA); // 暮れかかる 左近の川に カヌー浮く
-    addVocalPhrase(26.8, phraseA); // 印度の 笑顔溢れる 街並みに
-    addVocalPhrase(32.8, [0, 1, 2, 3, 4, 5, 6, 7, 8, [9.5, 2.2]]); // 夕焼けが 今日も優しく 染み渡る
+    addVocalPhrase(15.2, phraseA);
+    addVocalPhrase(20.6, phraseA);
+    addVocalPhrase(26.8, phraseA);
+    addVocalPhrase(32.8, [0, 1, 2, 3, 4, 5, 6, 7, 8, [9.5, 2.2]]);
 
-    // 1番サビ
     const phraseChorus = [0, 0.5, 1, 2, 2.5, 3, 4, 5, [6, 'double'], 7, 8, [9.5, 2.0]];
-    addVocalPhrase(39.2, phraseChorus); // 観覧車
-    addVocalPhrase(45.4, phraseChorus); // 潮の香が
-    addVocalPhrase(51.6, phraseChorus); // 船堀の
-    addVocalPhrase(57.6, [0, 0.5, 1, 2, 2.5, 3, 4, 5, [6, 'double'], 7, 8, [9.5, 3.0]]); // 水飛沫
+    addVocalPhrase(39.2, phraseChorus);
+    addVocalPhrase(45.4, phraseChorus);
+    addVocalPhrase(51.6, phraseChorus);
+    addVocalPhrase(57.6, [0, 0.5, 1, 2, 2.5, 3, 4, 5, [6, 'double'], 7, 8, [9.5, 3.0]]);
 
-    // 2番Aメロ
-    addVocalPhrase(65.0, phraseA); // 金魚の郷
-    addVocalPhrase(70.6, phraseA); // 親水の
-    addVocalPhrase(76.6, phraseA); // 故郷を
-    addVocalPhrase(82.6, [0, 1, 2, 3, 4, 5, 6, 7, 8, [9.5, 2.2]]); // この街で
+    addVocalPhrase(65.0, phraseA);
+    addVocalPhrase(70.6, phraseA);
+    addVocalPhrase(76.6, phraseA);
+    addVocalPhrase(82.6, [0, 1, 2, 3, 4, 5, 6, 7, 8, [9.5, 2.2]]);
 
-    // 2番サビ
     addVocalPhrase(89.2, phraseChorus);
     addVocalPhrase(95.2, phraseChorus);
     addVocalPhrase(101.4, phraseChorus);
     addVocalPhrase(107.4, [0, 0.5, 1, 2, 2.5, 3, 4, 5, [6, 'double'], 7, 8, [9.5, 3.0]]);
 
-    // 間奏ソロ（115.2〜139.2：三味線と篠笛の掛け合いリズム）
     let tSolo = 115.5;
     let soloStep = 0;
     while (tSolo < 138.4) {
@@ -513,13 +535,11 @@
       soloStep++;
     }
 
-    // ラスサビ
     addVocalPhrase(139.2, phraseChorus);
     addVocalPhrase(145.4, phraseChorus);
     addVocalPhrase(151.6, phraseChorus);
     addVocalPhrase(157.6, [0, 0.5, 1, 2, 2.5, 3, 4, 5, [6, 'double'], 7, 8, [9.5, 3.0]]);
 
-    // 終奏フレーズ（あゝ 葛西の夜が更けてゆく）
     addVocalPhrase(168.5, [0, 1.5, 3, 4, 5, 6, 7.5, [9, 6.5]]);
 
     return chart;
@@ -548,7 +568,6 @@
   sunLight.position.set(-22, 24, -40);
   scene.add(sunLight);
 
-  // 夕焼けグラデーション空ドーム
   const skyCanvas = document.createElement('canvas');
   skyCanvas.width = 32;
   skyCanvas.height = 256;
@@ -568,7 +587,6 @@
   skyPlane.position.set(0, 42, -135);
   scene.add(skyPlane);
 
-  // アスファルトテクスチャ生成
   function createAsphaltTexture() {
     const c = document.createElement('canvas');
     c.width = 512;
@@ -610,7 +628,6 @@
   roadMesh.position.set(0, 0, -60);
   scene.add(roadMesh);
 
-  // 判定ライン（3D道路上の光る停止線）
   const hitLineMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(ROAD_WIDTH, 0.35),
     new THREE.MeshBasicMaterial({ color: 0xfff3c4 })
@@ -619,7 +636,6 @@
   hitLineMesh.position.set(0, 0.02, HIT_Z);
   scene.add(hitLineMesh);
 
-  // レーンタップ時の光ビーム
   const laneFlashMeshes = [];
   for (let i = 0; i < LANE_COUNT; i++) {
     const lx = -ROAD_WIDTH / 2 + LANE_WIDTH * (i + 0.5);
@@ -636,7 +652,6 @@
     laneFlashMeshes.push(plane);
   }
 
-  // 左側：中川の川面と護岸・遊歩道
   const riverMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(90, 170),
     new THREE.MeshLambertMaterial({ color: 0x16425b })
@@ -655,7 +670,6 @@
   const riverFenceMat = new THREE.MeshLambertMaterial({ color: 0x56636b });
   const roadGuardMat = new THREE.MeshLambertMaterial({ color: 0xc4cbd0 });
 
-  // 川側の連続した手すり
   for (const y of [0.48, 0.86]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 170), riverFenceMat);
     rail.position.set(-5.72, y, -60);
@@ -667,9 +681,6 @@
     scene.add(post);
   }
 
-  // ==========================================
-  // 道路側のガードレール（セグメント化して横断歩道箇所を自動で空けられるようにする）
-  // ==========================================
   const GUARD_SEG_LEN = 2.0;
   const GUARD_SEG_COUNT = 84;
   const guardSegments = [];
@@ -687,13 +698,9 @@
     guardSegments.push(segGroup);
   }
 
-  // ==========================================
-  // 間奏用：横断歩道と左右の信号ポール
-  // ==========================================
   function createCrosswalkAndSignals() {
     const group = new THREE.Group();
 
-    // 横断歩道の白いゼブラライン
     const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf5f6fa });
     const stripeCount = 7;
     const stripeSpacing = ROAD_WIDTH / stripeCount;
@@ -705,7 +712,6 @@
       group.add(stripe);
     }
 
-    // 停止線（手前と奥）
     const stopLine1 = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH, 0.28), stripeMat);
     stopLine1.rotation.x = -Math.PI / 2;
     stopLine1.position.set(0, 0.018, 2.7);
@@ -714,7 +720,6 @@
     stopLine2.position.set(0, 0.018, -2.7);
     group.add(stopLine1, stopLine2);
 
-    // 左右に建てる信号機ポール生成関数
     const poleMat = new THREE.MeshLambertMaterial({ color: 0xdcdde1 });
     const housingMat = new THREE.MeshLambertMaterial({ color: 0x2f3640 });
     const pedLights = [];
@@ -783,7 +788,6 @@
   }
   const interludeCrosswalk = createCrosswalkAndSignals();
 
-  // 右側：商店街側の歩道
   const sidewalkMesh = new THREE.Mesh(
     new THREE.BoxGeometry(45, 0.25, 170),
     new THREE.MeshLambertMaterial({ color: 0x5c6670 })
@@ -791,9 +795,6 @@
   sidewalkMesh.position.set(ROAD_WIDTH / 2 + 22.5, 0.12, -60);
   scene.add(sidewalkMesh);
 
-  // ==========================================
-  // 遠景ランドマーク（葛西臨海公園の観覧車＆タワーホール船堀）
-  // ==========================================
   function createFerrisWheel() {
     const root = new THREE.Group();
     const wheelCenterY = 17;
@@ -959,9 +960,6 @@
   }
   createFunaboriTower();
 
-  // ==========================================
-  // リアルな下町建築物（2階〜5階まで階層ごとに窓・ベランダ・屋根・看板・袖看板を自動生成）
-  // ==========================================
   const SHOP_SIGNS = [
     { text: '西葛西 カレー', bg: '#e67e22', fg: '#ffffff' },
     { text: '江戸川 そば処', bg: '#2c3e50', fg: '#f1c40f' },
@@ -1234,9 +1232,6 @@
     return g;
   }
 
-  // ==========================================
-  // 街の人物モデル（通行人・子供・ファミリー・高齢者・自転車に乗った女子高生）
-  // ==========================================
   function createPerson(options) {
     const {
       scale = 1.0,
@@ -1436,7 +1431,6 @@
   }
   spawnStreetPeople();
 
-  // 川面に浮かぶカヌー
   function createCanoe(colorHex) {
     const g = new THREE.Group();
     const hull = new THREE.Mesh(
@@ -1468,7 +1462,6 @@
     return g;
   }
 
-  // 川面に浮かぶ漁船
   function createFishingBoat() {
     const g = new THREE.Group();
     const hull = new THREE.Mesh(
@@ -1556,9 +1549,6 @@
     });
   }
 
-  // ==========================================
-  // 3Dノーツメッシュプール
-  // ==========================================
   const noteMeshes = new Map();
   const tapMatOuter = new THREE.MeshBasicMaterial({ color: 0xff4757 });
   const tapMatInner = new THREE.MeshBasicMaterial({ color: 0xffa502 });
@@ -1614,9 +1604,6 @@
     noteMeshes.clear();
   }
 
-  // ==========================================
-  // ゲーム状態・カウントダウン・エンディング無音制御
-  // ==========================================
   let width = 0, height = 0, dpr = 1;
   function resize() {
     width = window.innerWidth;
@@ -1650,11 +1637,12 @@
   let activeHolds = [null, null, null, null];
 
   function requestFullScreenSafe() {
+    if (isLineBrowser) return;
     const el = document.documentElement;
     if (el.requestFullscreen) {
       el.requestFullscreen().catch(() => {});
     } else if (el.webkitRequestFullscreen) {
-      el.webkitRequestFullscreen();
+      try { el.webkitRequestFullscreen(); } catch (e) {}
     }
   }
 
@@ -1664,12 +1652,14 @@
     overlayTitle.textContent = 'FINISH!';
     overlayDesc.innerHTML = `演奏お疲れさまでした！<br><br>SCORE: <b>${String(score).padStart(8, '0')}</b><br>MAX COMBO: <b>${maxCombo}</b>`;
     resumeBtn.style.display = 'none';
-    startBtn.textContent = 'もう一度プレイ';
+    startBtn.classList.remove('external');
+    startBtn.textContent = isLineBrowser ? '標準ブラウザでもう一度プレイ' : 'もう一度プレイ';
+    if (isLineBrowser) startBtn.classList.add('external');
     overlay.style.display = 'flex';
   }
 
-  startBtn.addEventListener('click', () => {
-    requestFullScreenSafe();
+  function beginCountdownSession(skipFullscreen = false) {
+    if (!skipFullscreen) requestFullScreenSafe();
     clearAllNoteVisuals();
     score = 0;
     combo = 0;
@@ -1678,12 +1668,12 @@
     activeHolds = [null, null, null, null];
     notes = buildCustomChart();
 
-    // 横断歩道出現回数と表示状態をリセット
     interludeCrosswalk.group.visible = false;
     interludeCrosswalk.spawnCount = 0;
 
     audio.pause();
     audio.currentTime = 0;
+    audio.load();
 
     isPaused = false;
     gamePhase = 'countdown';
@@ -1697,7 +1687,23 @@
     lyricFill.innerHTML = lyricHTML(LYRICS[0].text, LYRICS[0].noRuby);
     lyricFill.style.width = '0%';
     lyricNext.innerHTML = lyricHTML(LYRICS[1].text, LYRICS[1].noRuby);
-  });
+  }
+
+  function handleStartAction(e) {
+    if (e && e.cancelable) e.preventDefault();
+    if (isLineBrowser) {
+      openInStandardBrowserWithAutostart();
+      return;
+    }
+    beginCountdownSession(false);
+  }
+
+  startBtn.addEventListener('click', handleStartAction);
+  startBtn.addEventListener('touchend', handleStartAction, { passive: false });
+
+  if (shouldAutoStart && !isLineBrowser) {
+    beginCountdownSession(true);
+  }
 
   function togglePause() {
     if (gamePhase !== 'countdown' && gamePhase !== 'playing' && gamePhase !== 'outro_silence') return;
@@ -1708,6 +1714,7 @@
       overlayTitle.textContent = 'PAUSE';
       overlayDesc.textContent = '一時停止中';
       resumeBtn.style.display = 'block';
+      startBtn.classList.remove('external');
       startBtn.textContent = '最初からやり直す';
       overlay.style.display = 'flex';
     } else {
@@ -1820,9 +1827,6 @@
   hudCanvas.addEventListener('mousedown', (e) => triggerHit(getLaneFromX(e.clientX)));
   hudCanvas.addEventListener('mouseup', (e) => releaseLane(getLaneFromX(e.clientX)));
 
-  // ==========================================
-  // カラオケ歌詞同期更新
-  // ==========================================
   let activeLyricIndex = -1;
   function updateKaraokeLyrics(currentTime) {
     let idx = 0;
@@ -1845,9 +1849,6 @@
     lyricFill.style.width = (ratio * 100).toFixed(1) + '%';
   }
 
-  // ==========================================
-  // 2D HUD描画
-  // ==========================================
   function drawHUD() {
     ctx.clearRect(0, 0, width, height);
 
@@ -1938,9 +1939,6 @@
     }
   }
 
-  // ==========================================
-  // メインアニメーションループ
-  // ==========================================
   let lastFrame = performance.now();
   function animate(now) {
     const dt = Math.min(0.05, (now - lastFrame) / 1000);
@@ -1960,11 +1958,14 @@
         countdownText = '';
         gamePhase = 'playing';
         audio.currentTime = 0;
-        audio.play().catch((err) => {
-          gamePhase = 'idle';
-          overlay.style.display = 'flex';
-          overlayDesc.innerHTML = '音声の再生がブロックされました。もう一度STARTを押してください。<br>(' + err.message + ')';
-        });
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch((err) => {
+            gamePhase = 'idle';
+            overlay.style.display = 'flex';
+            overlayDesc.innerHTML = '音声再生がブロックされました。<br>画面をタップしてもう一度STARTしてください。<br><small>(' + err.message + ')</small>';
+          });
+        }
       }
     }
 
@@ -2028,8 +2029,6 @@
         }
       }
 
-      // 間奏（115.2秒〜139.2秒）の横断歩道と左右信号ポール
-      // 従来の4回ループのうち1回目・3回目のみ登場させ、2回目・4回目は出現させない（最大2回表示）
       const inInterlude = (gamePhase === 'playing' && currentTime >= 115.2 && currentTime <= 139.2);
       if (inInterlude) {
         if (!interludeCrosswalk.group.visible && interludeCrosswalk.spawnCount === 0) {
@@ -2041,11 +2040,9 @@
           interludeCrosswalk.group.position.z += dt * 15;
           if (interludeCrosswalk.group.position.z > 20) {
             if (interludeCrosswalk.spawnCount === 1 && currentTime < 130.0) {
-              // 2回目分をスキップした間隔（z = -190）で3回目分を出現させる
               interludeCrosswalk.group.position.z = -190;
               interludeCrosswalk.spawnCount = 2;
             } else {
-              // 4回目以降は出現させず非表示
               interludeCrosswalk.group.visible = false;
             }
           }
@@ -2061,7 +2058,6 @@
         }
       }
 
-      // 横断歩道がある箇所の左側ガードレールを自動的に非表示にする
       const cwZ = interludeCrosswalk.group.position.z;
       const cwVisible = interludeCrosswalk.group.visible;
       for (const seg of guardSegments) {
