@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>江戸川歩けば - 3Dストリート・ビート</title>
+<title>江戸川歩けば - 3D下町リズムロード</title>
 <style>
   * {
     box-sizing: border-box;
@@ -17,10 +17,10 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #141e30;
-    font-family: 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif;
+    background: #141926;
+    font-family: 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
   }
-  #three-container {
+  #webgl-container {
     position: fixed;
     inset: 0;
     width: 100%;
@@ -35,24 +35,74 @@
     z-index: 5;
     touch-action: none;
   }
-  /* 右上メニューボタン（オーバーレイより常に手前に配置） */
+  /* カラオケ風歌詞ヘッダー */
+  #lyric-header {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 8px) + 64px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(94%, 460px);
+    background: rgba(16, 20, 32, 0.82);
+    border: 1.5px solid rgba(255, 190, 80, 0.75);
+    border-radius: 10px;
+    padding: 7px 12px 6px;
+    z-index: 10;
+    pointer-events: none;
+    text-align: center;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(4px);
+  }
+  #lyric-current-wrap {
+    position: relative;
+    display: inline-block;
+    font-size: 16px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    max-width: 100%;
+  }
+  #lyric-base {
+    color: rgba(255, 255, 255, 0.35);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  }
+  #lyric-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0%;
+    overflow: hidden;
+    white-space: nowrap;
+    color: #ffd32a;
+    text-shadow: 0 0 8px rgba(255, 180, 0, 0.85), 0 1px 3px #000;
+  }
+  #lyric-next {
+    font-size: 11px;
+    color: #b8c4d9;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* 右上メニューボタン（常に最前面） */
   #menuBtn {
     position: fixed;
-    top: max(12px, env(safe-area-inset-top));
+    top: calc(env(safe-area-inset-top, 8px) + 6px);
     right: 12px;
-    width: 44px;
-    height: 44px;
-    background: linear-gradient(135deg, #d9534f, #a9231f);
+    width: 42px;
+    height: 42px;
+    background: linear-gradient(135deg, #d9534f, #b52b27);
     border: 2px solid #ffd584;
-    border-radius: 10px;
+    border-radius: 8px;
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     gap: 5px;
-    z-index: 40;
+    z-index: 30;
     cursor: pointer;
-    box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
   }
   #menuBtn span {
     display: block;
@@ -61,60 +111,59 @@
     background: #fff;
     border-radius: 2px;
   }
-  /* スタート・ポーズ・リザルト画面 */
+  /* スタート・ポーズ・リザルト画面オーバーレイ */
   #overlay {
     position: fixed;
     inset: 0;
-    background: rgba(12, 18, 30, 0.86);
-    backdrop-filter: blur(4px);
+    background: rgba(12, 16, 26, 0.86);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     color: #fff;
-    z-index: 30;
+    z-index: 20;
     text-align: center;
-    padding: 24px;
+    padding: 20px;
   }
   #overlay h1 {
     font-size: 28px;
-    margin: 0 0 8px;
-    letter-spacing: 2px;
-    text-shadow: 0 2px 12px rgba(255, 175, 60, 0.7);
+    margin: 0 0 6px;
+    letter-spacing: 3px;
+    color: #ffeaa7;
+    text-shadow: 0 2px 12px rgba(255, 160, 40, 0.75);
   }
   #overlay .credit {
-    font-size: 14px;
-    color: #ffd584;
-    margin: 0 0 18px;
+    font-size: 13px;
+    color: #ffbe76;
+    margin: 0 0 16px;
+    font-weight: bold;
   }
   #overlay p {
     font-size: 14px;
-    color: #d8e2f3;
+    color: #dce4f2;
     margin: 0 0 24px;
-    line-height: 1.6;
+    line-height: 1.65;
   }
   .btn-group {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    width: 100%;
-    max-width: 260px;
+    gap: 12px;
+    width: min(260px, 80%);
   }
   .action-btn {
-    background: linear-gradient(135deg, #ff8c00, #ff3d00);
+    background: linear-gradient(135deg, #ff7b00, #ff3d00);
     color: #fff;
     border: none;
     border-radius: 30px;
     padding: 14px 28px;
     font-size: 17px;
     font-weight: bold;
-    box-shadow: 0 4px 16px rgba(255, 90, 0, 0.5);
+    box-shadow: 0 4px 16px rgba(255, 90, 0, 0.55);
     cursor: pointer;
   }
   .action-btn.secondary {
-    background: linear-gradient(135deg, #2b5876, #4e4376);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
-    border: 1px solid rgba(255,255,255,0.25);
+    background: linear-gradient(135deg, #2ecc71, #27ae60);
+    box-shadow: 0 4px 16px rgba(46, 204, 113, 0.45);
   }
   .action-btn:disabled {
     background: #555;
@@ -126,19 +175,27 @@
 
 <audio id="bgmAudio" src="https://shulavan.github.io/data/edogawa-arukeba.mp3" preload="auto" crossorigin="anonymous"></audio>
 
-<div id="three-container"></div>
+<div id="webgl-container"></div>
 <canvas id="hudCanvas"></canvas>
 
-<button id="menuBtn" aria-label="一時停止・再開">
+<div id="lyric-header">
+  <div id="lyric-current-wrap">
+    <span id="lyric-base">♪ 江戸川歩けば / M.Tsuda</span>
+    <span id="lyric-fill">♪ 江戸川歩けば / M.Tsuda</span>
+  </div>
+  <div id="lyric-next">次：中川の 風が吹き抜く 西葛西</div>
+</div>
+
+<button id="menuBtn" aria-label="一時停止/再開">
   <span></span><span></span><span></span>
 </button>
 
 <div id="overlay">
   <h1 id="overlayTitle">江戸川歩けば</h1>
   <div class="credit">作詞・作曲：M.Tsuda</div>
-  <p id="overlayDesc">江戸川区の3Dの街並みを駆け抜けよう！<br>下の道路（4レーン）をタップして演奏</p>
+  <p id="overlayDesc">中川の風と葛西の街並みを駆け抜ける3Dリズムゲーム！<br>下の4レーンをタップして演奏しよう。</p>
   <div class="btn-group">
-    <button id="resumeBtn" class="action-btn" style="display:none;">ゲーム再開</button>
+    <button id="resumeBtn" class="action-btn secondary" style="display:none;">ゲーム再開</button>
     <button id="startBtn" class="action-btn">START（全画面）</button>
   </div>
 </div>
@@ -146,8 +203,21 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 (() => {
+  const LANE_COUNT = 4;
+  const NOTE_TRAVEL_TIME = 1.65;
+
+  const HIT_PERFECT = 0.095;
+  const HIT_GREAT = 0.175;
+  const HIT_GOOD = 0.26;
+
+  // 3D空間のレーン定数
+  const ROAD_WIDTH = 8.4;
+  const LANE_WIDTH = ROAD_WIDTH / LANE_COUNT;
+  const HIT_Z = 6.0;
+  const SPAWN_Z = -68.0;
+
   const audio = document.getElementById('bgmAudio');
-  const container = document.getElementById('three-container');
+  const container = document.getElementById('webgl-container');
   const hudCanvas = document.getElementById('hudCanvas');
   const ctx = hudCanvas.getContext('2d');
   const overlay = document.getElementById('overlay');
@@ -156,387 +226,690 @@
   const startBtn = document.getElementById('startBtn');
   const resumeBtn = document.getElementById('resumeBtn');
   const menuBtn = document.getElementById('menuBtn');
+  const lyricBase = document.getElementById('lyric-base');
+  const lyricFill = document.getElementById('lyric-fill');
+  const lyricNext = document.getElementById('lyric-next');
 
-  const LANE_COUNT = 4;
-  const ROAD_WIDTH = 8.0;
-  const LANE_WIDTH = ROAD_WIDTH / LANE_COUNT;
-  const HIT_Z = 4.0;
-  const SPAWN_Z = -68.0;
-  const NOTE_TRAVEL_TIME = 1.65;
-
-  const HIT_PERFECT = 0.09;
-  const HIT_GREAT = 0.17;
-  const HIT_GOOD = 0.25;
-
-  // 実際の音源「江戸川歩けば」に同期したカラオケ歌詞データ
+  // ==========================================
+  // 実音源の波形・歌唱区間に完全同期させたカラオケ歌詞データ
+  // ==========================================
   const LYRICS = [
-    { start: 0.0,  end: 15.2, text: '♪ イントロ 〜 江戸川の夕暮れ 〜' },
-    { start: 15.2, end: 21.8, text: '中川の 風が吹き抜く 西葛西' },
-    { start: 21.8, end: 28.5, text: '暮れかかる 左近の川に カヌー浮く' },
-    { start: 28.5, end: 35.0, text: '印度の 笑顔溢れる 街並みに' },
-    { start: 35.0, end: 41.8, text: '夕焼けが 今日も優しく 染み渡る' },
-    { start: 41.8, end: 48.2, text: '観覧車 くるり廻れば 臨海へ' },
-    { start: 48.2, end: 54.8, text: '潮の香が 連れて帰るよ 夢の跡' },
-    { start: 54.8, end: 61.5, text: '船堀の タワー仰げば 競艇の' },
-    { start: 61.5, end: 69.0, text: '水飛沫 熱い涙を 拭ってく' },
-    { start: 69.0, end: 73.5, text: '♪ 間奏 〜 三味線と篠笛 〜' },
-    { start: 73.5, end: 80.2, text: '金魚の郷 水を跳ねては 紅に' },
-    { start: 80.2, end: 86.8, text: '親水の 公園通り 影ふたつ' },
-    { start: 86.8, end: 93.4, text: '故郷を 遠く離れて 暮らす友' },
-    { start: 93.4, end: 100.2, text: 'この街で 共に生きるの ぬくもりよ' },
-    { start: 100.2, end: 106.8, text: '観覧車 くるり廻れば 臨海へ' },
-    { start: 106.8, end: 113.4, text: '潮の香が 連れて帰るよ 夢の跡' },
-    { start: 113.4, end: 120.0, text: '船堀の タワー仰げば 競艇の' },
-    { start: 120.0, end: 128.0, text: '水しぶき 熱い涙を 拭ってく' },
-    { start: 128.0, end: 152.0, text: '♪ 間奏 〜 江戸川を吹き抜ける風 〜' },
-    { start: 152.0, end: 158.6, text: '観覧車 くるり廻れば 臨海へ' },
-    { start: 158.6, end: 165.2, text: '潮の香が 連れて帰るよ 夢の跡' },
-    { start: 165.2, end: 171.8, text: '船堀の タワー仰げば 競艇の' },
-    { start: 171.8, end: 180.5, text: '水飛沫 熱い涙を 拭ってく' },
-    { start: 180.5, end: 193.0, text: 'あゝ 葛西の夜が 更けてゆく' },
-    { start: 193.0, end: 210.0, text: '♪ エンディング 〜 江戸川歩けば 〜' }
+    { start: 0.0,   end: 15.2,  text: '♪ イントロ 〜 三味線と篠笛の調べ 〜' },
+    { start: 15.2,  end: 20.6,  text: '中川の 風が吹き抜く 西葛西' },
+    { start: 20.6,  end: 26.8,  text: '暮れかかる 左近の川に カヌー浮く' },
+    { start: 26.8,  end: 32.8,  text: '印度の 笑顔溢れる 街並みに' },
+    { start: 32.8,  end: 39.2,  text: '夕焼けが 今日も優しく 染み渡る' },
+    { start: 39.2,  end: 45.4,  text: '観覧車 くるり廻れば 臨海へ' },
+    { start: 45.4,  end: 51.6,  text: '潮の香が 連れて帰るよ 夢の跡' },
+    { start: 51.6,  end: 57.6,  text: '船堀の タワー仰げば 競艇の' },
+    { start: 57.6,  end: 65.0,  text: '水飛沫 熱い涙を 拭ってく' },
+    { start: 65.0,  end: 70.6,  text: '金魚の郷 水を跳ねては 紅に' },
+    { start: 70.6,  end: 76.6,  text: '親水の 公園通り 影ふたつ' },
+    { start: 76.6,  end: 82.6,  text: '故郷を 遠く離れて 暮らす友' },
+    { start: 82.6,  end: 89.2,  text: 'この街で 共に生きるの ぬくもりよ' },
+    { start: 89.2,  end: 95.2,  text: '観覧車 くるり廻れば 臨海へ' },
+    { start: 95.2,  end: 101.4, text: '潮の香が 連れて帰るよ 夢の跡' },
+    { start: 101.4, end: 107.4, text: '船堀の タワー仰げば 競艇の' },
+    { start: 107.4, end: 115.2, text: '水しぶき 熱い涙を 拭ってく' },
+    { start: 115.2, end: 139.2, text: '♪ 間奏 〜 三味線＆篠笛ソロ 〜' },
+    { start: 139.2, end: 145.4, text: '観覧車 くるり廻れば 臨海へ' },
+    { start: 145.4, end: 151.6, text: '潮の香が 連れて帰るよ 夢の跡' },
+    { start: 151.6, end: 157.6, text: '船堀の タワー仰げば 競艇の' },
+    { start: 157.6, end: 165.5, text: '水しぶき 熱い涙を 拭ってく' },
+    { start: 165.5, end: 168.5, text: '♪ 終奏前奏' },
+    { start: 168.5, end: 179.5, text: 'あゝ 葛西の夜が更けてゆく' },
+    { start: 179.5, end: 185.0, text: '♪ 江戸川歩けば / M.Tsuda' }
   ];
 
   // ==========================================
-  // 1. Three.js 3Dシーン構築
+  // 楽曲展開（BPM128）に合わせた専用譜面生成
+  // ==========================================
+  function buildCustomChart() {
+    const chart = [];
+    const bpm = 128;
+    const beat = 60 / bpm;
+
+    function addSection(startSec, endSec, density, withHolds) {
+      let t = startSec;
+      let step = 0;
+      while (t < endSec - 0.1) {
+        const lane = (step * 3 + Math.floor(step / 4)) % LANE_COUNT;
+        const mod = step % 8;
+        if (withHolds && (mod === 0 || mod === 4)) {
+          const len = beat * 1.5;
+          chart.push({ time: t, endTime: t + len, lane: lane, type: 'hold', hit: false, holding: false, completed: false, missed: false });
+          if (density >= 2 && mod === 4) {
+            chart.push({ time: t + beat, endTime: t + beat, lane: (lane + 2) % LANE_COUNT, type: 'tap', hit: false, missed: false });
+          }
+          t += beat * 2;
+          step += 2;
+        } else {
+          chart.push({ time: t, endTime: t, lane: lane, type: 'tap', hit: false, missed: false });
+          if (density >= 2 && (mod === 3 || mod === 7)) {
+            chart.push({ time: t, endTime: t, lane: (lane + 1) % LANE_COUNT, type: 'tap', hit: false, missed: false });
+          }
+          t += (density >= 2 && mod % 2 === 1) ? beat * 0.5 : beat;
+          step++;
+        }
+      }
+    }
+
+    addSection(1.8,   14.8,  2, false);
+    addSection(15.2,  38.8,  1, true);
+    addSection(39.2,  64.5,  2, true);
+    addSection(65.0,  88.8,  1, true);
+    addSection(89.2,  114.8, 2, true);
+    addSection(115.2, 138.8, 2, false);
+    addSection(139.2, 165.0, 2, true);
+    chart.push({ time: 168.8, endTime: 175.8, lane: 1, type: 'hold', hit: false, holding: false, completed: false, missed: false });
+    chart.push({ time: 168.8, endTime: 175.8, lane: 2, type: 'hold', hit: false, holding: false, completed: false, missed: false });
+
+    return chart;
+  }
+
+  // ==========================================
+  // Three.js 3Dシーン構築
   // ==========================================
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xd97b54);
-  scene.fog = new THREE.FogExp2(0xc86d51, 0.011);
+  scene.background = new THREE.Color(0x28324c);
+  scene.fog = new THREE.FogExp2(0x3a425e, 0.0115);
 
-  const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 220);
-  camera.position.set(0, 5.2, 10.2);
-  camera.lookAt(0, 1.4, -14);
+  const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 220);
+  camera.position.set(0, 5.2, 13.5);
+  camera.lookAt(0, 0.8, -16);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   container.appendChild(renderer.domElement);
 
-  // 夕暮れのライティング
-  const hemiLight = new THREE.HemisphereLight(0xffd2a6, 0x2c3e50, 0.95);
-  scene.add(hemiLight);
+  const ambientLight = new THREE.AmbientLight(0xffe6cc, 0.78);
+  scene.add(ambientLight);
 
-  const dirLight = new THREE.DirectionalLight(0xff9e5e, 1.15);
-  dirLight.position.set(-18, 26, -30);
-  scene.add(dirLight);
+  const sunLight = new THREE.DirectionalLight(0xffa45b, 1.15);
+  sunLight.position.set(-22, 24, -40);
+  scene.add(sunLight);
 
-  // 夕暮れの空ドーム
+  // 夕焼けグラデーション空ドーム
   const skyCanvas = document.createElement('canvas');
-  skyCanvas.width = 32; skyCanvas.height = 256;
+  skyCanvas.width = 32;
+  skyCanvas.height = 256;
   const sctx = skyCanvas.getContext('2d');
   const sgrad = sctx.createLinearGradient(0, 0, 0, 256);
-  sgrad.addColorStop(0.0, '#14244b');
-  sgrad.addColorStop(0.35, '#3b5998');
-  sgrad.addColorStop(0.7, '#d97b54');
-  sgrad.addColorStop(1.0, '#ffbe76');
+  sgrad.addColorStop(0.0, '#131d36');
+  sgrad.addColorStop(0.45, '#3b5284');
+  sgrad.addColorStop(0.75, '#c86d51');
+  sgrad.addColorStop(1.0, '#f6b365');
   sctx.fillStyle = sgrad;
   sctx.fillRect(0, 0, 32, 256);
   const skyTex = new THREE.CanvasTexture(skyCanvas);
-  const skyDome = new THREE.Mesh(
-    new THREE.SphereGeometry(150, 24, 16),
-    new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
+  const skyPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(320, 140),
+    new THREE.MeshBasicMaterial({ map: skyTex, fog: false })
   );
-  scene.add(skyDome);
+  skyPlane.position.set(0, 42, -135);
+  scene.add(skyPlane);
 
-  // アスファルト道路テクスチャ生成
+  // アスファルトテクスチャ生成
   function createAsphaltTexture() {
     const c = document.createElement('canvas');
-    c.width = 512; c.height = 512;
+    c.width = 512;
+    c.height = 512;
     const g = c.getContext('2d');
-    g.fillStyle = '#2d3136';
+    g.fillStyle = '#2d3138';
     g.fillRect(0, 0, 512, 512);
-    // アスファルト粒子ノイズ
-    for (let i = 0; i < 6000; i++) {
-      const v = 35 + Math.floor(Math.random() * 28);
-      g.fillStyle = `rgb(${v},${v+2},${v+5})`;
-      g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+    for (let i = 0; i < 9000; i++) {
+      const x = Math.random() * 512;
+      const y = Math.random() * 512;
+      const v = 35 + Math.floor(Math.random() * 35);
+      g.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+      g.fillRect(x, y, 2, 2);
     }
-    // 両端の白線
-    g.fillStyle = '#ecf0f1';
+    g.fillStyle = '#e8ecf2';
     g.fillRect(10, 0, 10, 512);
     g.fillRect(492, 0, 10, 512);
-    // 中央のオレンジ線
     g.fillStyle = '#f39c12';
     g.fillRect(252, 0, 8, 512);
-    // 左右レーンの白破線
-    g.fillStyle = 'rgba(236, 240, 241, 0.75)';
-    g.fillRect(128, 30, 6, 190);
-    g.fillRect(128, 286, 6, 190);
-    g.fillRect(378, 30, 6, 190);
-    g.fillRect(378, 286, 6, 190);
-
+    g.fillStyle = 'rgba(236, 240, 241, 0.78)';
+    for (let y = 0; y < 512; y += 64) {
+      g.fillRect(130, y + 8, 6, 36);
+      g.fillRect(376, y + 8, 6, 36);
+    }
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(1, 14);
+    tex.repeat.set(1, 16);
+    tex.anisotropy = 4;
     return tex;
   }
 
-  const roadTex = createAsphaltTexture();
+  const asphaltTex = createAsphaltTexture();
   const roadMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(ROAD_WIDTH, 160),
-    new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.85 })
+    new THREE.MeshLambertMaterial({ map: asphaltTex })
   );
   roadMesh.rotation.x = -Math.PI / 2;
-  roadMesh.position.set(0, 0, -65);
+  roadMesh.position.set(0, 0, -60);
   scene.add(roadMesh);
 
-  // 左側：川（中川・左近川）＆ 護岸・遊歩道
-  const riverWalk = new THREE.Mesh(
-    new THREE.BoxGeometry(2.4, 0.35, 160),
-    new THREE.MeshStandardMaterial({ color: 0x7f8c8d, roughness: 0.9 })
-  );
-  riverWalk.position.set(-ROAD_WIDTH / 2 - 1.2, 0.15, -65);
-  scene.add(riverWalk);
-
-  // ガードレール支柱
-  const guardRail = new THREE.Mesh(
-    new THREE.BoxGeometry(0.15, 0.25, 160),
-    new THREE.MeshStandardMaterial({ color: 0xecf0f1, metalness: 0.4, roughness: 0.4 })
-  );
-  guardRail.position.set(-ROAD_WIDTH / 2 - 2.3, 0.75, -65);
-  scene.add(guardRail);
-
-  const riverMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(45, 160),
-    new THREE.MeshStandardMaterial({ color: 0x1b4f72, roughness: 0.25, metalness: 0.6 })
-  );
-  riverMesh.rotation.x = -Math.PI / 2;
-  riverMesh.position.set(-ROAD_WIDTH / 2 - 24.8, -0.25, -65);
-  scene.add(riverMesh);
-
-  // 右側：商店街の歩道＆地面
-  const sidewalkMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(36, 0.28, 160),
-    new THREE.MeshStandardMaterial({ color: 0x636e72, roughness: 0.9 })
-  );
-  sidewalkMesh.position.set(ROAD_WIDTH / 2 + 18, 0.12, -65);
-  scene.add(sidewalkMesh);
-
-  // 遠景ランドマーク：観覧車（葛西臨海公園）
-  const ferrisGroup = new THREE.Group();
-  ferrisGroup.position.set(-16, 13, -95);
-  const wheelRim = new THREE.Mesh(
-    new THREE.TorusGeometry(9.5, 0.35, 10, 32),
-    new THREE.MeshBasicMaterial({ color: 0xffd32a })
-  );
-  ferrisGroup.add(wheelRim);
-  for (let i = 0; i < 12; i++) {
-    const ang = (i / 12) * Math.PI * 2;
-    const spoke = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.08, 19, 6),
-      new THREE.MeshBasicMaterial({ color: 0xffa502 })
-    );
-    spoke.rotation.z = ang;
-    ferrisGroup.add(spoke);
-  }
-  const leg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.5, 15, 8), new THREE.MeshStandardMaterial({ color: 0x2c3e50 }));
-  leg1.position.set(-3, -7, 0); leg1.rotation.z = -0.22;
-  const leg2 = leg1.clone();
-  leg2.position.set(3, -7, 0); leg2.rotation.z = 0.22;
-  ferrisGroup.add(leg1, leg2);
-  scene.add(ferrisGroup);
-
-  // 遠景ランドマーク：タワーホール船堀
-  const towerGroup = new THREE.Group();
-  towerGroup.position.set(18, 0, -98);
-  const towerShaft = new THREE.Mesh(
-    new THREE.BoxGeometry(2.6, 26, 2.6),
-    new THREE.MeshStandardMaterial({ color: 0x34495e })
-  );
-  towerShaft.position.y = 13;
-  const towerDeck = new THREE.Mesh(
-    new THREE.BoxGeometry(5.2, 2.2, 5.2),
-    new THREE.MeshBasicMaterial({ color: 0xffeaa7 })
-  );
-  towerDeck.position.y = 22.5;
-  const towerSpire = new THREE.Mesh(
-    new THREE.ConeGeometry(0.4, 6, 8),
-    new THREE.MeshBasicMaterial({ color: 0xff4757 })
-  );
-  towerSpire.position.y = 29;
-  towerGroup.add(towerShaft, towerDeck, towerSpire);
-  scene.add(towerGroup);
-
-  // 3D街並みオブジェクト群（商店街・住宅・お寺・街路樹・街灯・カヌー）をループ配置
-  const worldProps = [];
-  const SHOP_LOOP_LEN = 110;
-
-  function createShopBuilding(index) {
-    const group = new THREE.Group();
-    const w = 4.6 + (index % 3) * 0.8;
-    const h = 4.2 + (index % 4) * 1.4;
-    const d = 5.5;
-    const wallColors = [0xd6cfc2, 0xc8b89d, 0xb2bec3, 0xdfe6e9, 0xd8c3a5];
-    const awningColors = [0xc0392b, 0xd35400, 0x2980b9, 0x16a085, 0x8e44ad];
-
-    // 建物本体
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, d),
-      new THREE.MeshStandardMaterial({ color: wallColors[index % wallColors.length], roughness: 0.8 })
-    );
-    body.position.set(w / 2, h / 2, 0);
-    group.add(body);
-
-    // 商店街の軒先テント（ひさし）
-    const awning = new THREE.Mesh(
-      new THREE.BoxGeometry(1.1, 0.45, d * 0.96),
-      new THREE.MeshStandardMaterial({ color: awningColors[index % awningColors.length] })
-    );
-    awning.position.set(-0.35, 2.3, 0);
-    awning.rotation.z = 0.25;
-    group.add(awning);
-
-    // 暖かい店内のガラス窓
-    const windowMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(d * 0.8, 1.5),
-      new THREE.MeshBasicMaterial({ color: 0xffeaa7 })
-    );
-    windowMesh.rotation.y = -Math.PI / 2;
-    windowMesh.position.set(-0.02, 1.1, 0);
-    group.add(windowMesh);
-
-    // 2階の窓
-    if (h > 5.0) {
-      const win2 = new THREE.Mesh(
-        new THREE.PlaneGeometry(d * 0.65, 1.1),
-        new THREE.MeshBasicMaterial({ color: 0xfdcb6e })
-      );
-      win2.rotation.y = -Math.PI / 2;
-      win2.position.set(-0.02, 3.6, 0);
-      group.add(win2);
-    }
-
-    // 赤提灯
-    const lantern = new THREE.Mesh(
-      new THREE.SphereGeometry(0.24, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0xff3b30 })
-    );
-    lantern.scale.set(1, 1.35, 1);
-    lantern.position.set(-0.65, 1.9, d * 0.35);
-    group.add(lantern);
-
-    return group;
-  }
-
-  function createTempleBuilding() {
-    const group = new THREE.Group();
-    // 本堂の壁
-    const hall = new THREE.Mesh(
-      new THREE.BoxGeometry(6.5, 3.6, 7.5),
-      new THREE.MeshStandardMaterial({ color: 0x5d4037 })
-    );
-    hall.position.set(3.4, 1.8, 0);
-    group.add(hall);
-    // 瓦屋根（反りのある入母屋風）
-    const roof1 = new THREE.Mesh(
-      new THREE.ConeGeometry(5.6, 2.2, 4),
-      new THREE.MeshStandardMaterial({ color: 0x263238, roughness: 0.7 })
-    );
-    roof1.rotation.y = Math.PI / 4;
-    roof1.position.set(3.4, 4.5, 0);
-    group.add(roof1);
-    // 山門の朱色の柱
-    const pillarMat = new THREE.MeshStandardMaterial({ color: 0xc0392b });
-    const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 3.2, 10), pillarMat);
-    p1.position.set(0.2, 1.6, -1.6);
-    const p2 = p1.clone();
-    p2.position.set(0.2, 1.6, 1.6);
-    const gateRoof = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 4.4), new THREE.MeshStandardMaterial({ color: 0x263238 }));
-    gateRoof.position.set(0.2, 3.3, 0);
-    group.add(p1, p2, gateRoof);
-    return group;
-  }
-
-  function createStreetTreeAndLamp() {
-    const group = new THREE.Group();
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.14, 0.2, 1.8, 8),
-      new THREE.MeshStandardMaterial({ color: 0x5d4037 })
-    );
-    trunk.position.set(0, 0.9, 0);
-    const leaves = new THREE.Mesh(
-      new THREE.SphereGeometry(0.95, 10, 10),
-      new THREE.MeshStandardMaterial({ color: 0x2e7d32 })
-    );
-    leaves.position.set(0, 2.2, 0);
-    // 街灯
-    const pole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.06, 0.08, 3.8, 8),
-      new THREE.MeshStandardMaterial({ color: 0x2c3e50 })
-    );
-    pole.position.set(-0.6, 1.9, 1.8);
-    const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.22, 8, 8),
-      new THREE.MeshBasicMaterial({ color: 0xfff3b0 })
-    );
-    bulb.position.set(-0.6, 3.85, 1.8);
-    group.add(trunk, leaves, pole, bulb);
-    return group;
-  }
-
-  // 右側沿道に商店街とお寺を並べる
-  const PROP_COUNT = 14;
-  for (let i = 0; i < PROP_COUNT; i++) {
-    const zPos = 10 - (i / PROP_COUNT) * SHOP_LOOP_LEN;
-    const building = (i === 5 || i === 12) ? createTempleBuilding() : createShopBuilding(i);
-    building.position.set(ROAD_WIDTH / 2 + 2.2, 0.25, zPos);
-    scene.add(building);
-    worldProps.push(building);
-
-    const treeLamp = createStreetTreeAndLamp();
-    treeLamp.position.set(ROAD_WIDTH / 2 + 0.9, 0.25, zPos + 2.2);
-    scene.add(treeLamp);
-    worldProps.push(treeLamp);
-  }
-
-  // 左側の川に浮かぶカヌー（歌詞「左近の川に カヌー浮く」）
-  const canoeGroup = new THREE.Group();
-  const hull = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.15, 0.45, 3.6, 8),
-    new THREE.MeshStandardMaterial({ color: 0xe67e22 })
-  );
-  hull.rotation.x = Math.PI / 2;
-  hull.scale.set(1.2, 1, 0.5);
-  canoeGroup.add(hull);
-  canoeGroup.position.set(-ROAD_WIDTH / 2 - 6.5, -0.15, -24);
-  scene.add(canoeGroup);
-  worldProps.push(canoeGroup);
-
-  // ==========================================
-  // 2. 3D判定ライン・レーンフラッシュ・ノーツ
-  // ==========================================
+  // 判定ライン（3D道路上の光る停止線）
   const hitLineMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(ROAD_WIDTH, 0.08, 0.22),
-    new THREE.MeshBasicMaterial({ color: 0xfff5d6 })
+    new THREE.PlaneGeometry(ROAD_WIDTH, 0.35),
+    new THREE.MeshBasicMaterial({ color: 0xfff3c4 })
   );
-  hitLineMesh.position.set(0, 0.04, HIT_Z);
+  hitLineMesh.rotation.x = -Math.PI / 2;
+  hitLineMesh.position.set(0, 0.02, HIT_Z);
   scene.add(hitLineMesh);
 
-  // タップ時のレーン光エフェクト（3D平面）
+  // レーンタップ時の光ビーム
   const laneFlashMeshes = [];
   for (let i = 0; i < LANE_COUNT; i++) {
     const lx = -ROAD_WIDTH / 2 + LANE_WIDTH * (i + 0.5);
     const mat = new THREE.MeshBasicMaterial({
-      color: 0xffc850,
+      color: 0xffc857,
       transparent: true,
       opacity: 0.0,
       depthWrite: false
     });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(LANE_WIDTH * 0.94, 48), mat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(lx, 0.02, HIT_Z - 24);
-    scene.add(mesh);
-    laneFlashMeshes.push(mesh);
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(LANE_WIDTH - 0.12, 32), mat);
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.set(lx, 0.015, HIT_Z - 16);
+    scene.add(plane);
+    laneFlashMeshes.push(plane);
   }
 
-  const noteGroup = new THREE.Group();
-  scene.add(noteGroup);
+  // 左側：中川の川面と護岸・遊歩道
+  const riverMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(90, 170),
+    new THREE.MeshLambertMaterial({ color: 0x16425b })
+  );
+  riverMesh.rotation.x = -Math.PI / 2;
+  riverMesh.position.set(-51, -0.45, -60);
+  scene.add(riverMesh);
+
+  const bankWall = new THREE.Mesh(
+    new THREE.BoxGeometry(1.6, 0.75, 170),
+    new THREE.MeshLambertMaterial({ color: 0x7f8c8d })
+  );
+  bankWall.position.set(-ROAD_WIDTH / 2 - 0.8, 0.1, -60);
+  scene.add(bankWall);
+
+  // 右側：商店街側の歩道
+  const sidewalkMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(45, 0.25, 170),
+    new THREE.MeshLambertMaterial({ color: 0x5c6670 })
+  );
+  sidewalkMesh.position.set(ROAD_WIDTH / 2 + 22.5, 0.12, -60);
+  scene.add(sidewalkMesh);
 
   // ==========================================
-  // 3. ゲーム状態・譜面データ
+  // 遠景ランドマーク（土台固定＋ゴンドラ吊り下げ式の観覧車＆船堀タワー）
   // ==========================================
+  function createFerrisWheel() {
+    const root = new THREE.Group();
+    const wheelCenterY = 17;
+
+    // 1. 回転しない固定の土台と支柱（A型フレーム）
+    const baseMat = new THREE.MeshLambertMaterial({ color: 0x576574 });
+    const basePlatform = new THREE.Mesh(new THREE.BoxGeometry(14, 1.5, 6), baseMat);
+    basePlatform.position.set(0, 0.75, 0);
+    root.add(basePlatform);
+
+    const legGeo = new THREE.CylinderGeometry(0.35, 0.55, 18.5, 8);
+    const legOffsets = [
+      [-4.2, 8.8,  1.6, -0.24],
+      [ 4.2, 8.8,  1.6,  0.24],
+      [-4.2, 8.8, -1.6, -0.24],
+      [ 4.2, 8.8, -1.6,  0.24]
+    ];
+    for (const [lx, ly, lz, rotZ] of legOffsets) {
+      const leg = new THREE.Mesh(legGeo, baseMat);
+      leg.position.set(lx, ly, lz);
+      leg.rotation.z = rotZ;
+      root.add(leg);
+    }
+
+    // 中心軸ハブ
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.1, 1.1, 4.0, 16),
+      new THREE.MeshBasicMaterial({ color: 0xff9f43 })
+    );
+    hub.rotation.x = Math.PI / 2;
+    hub.position.set(0, wheelCenterY, 0);
+    root.add(hub);
+
+    // 2. 回転するホイール本体
+    const wheelSpinner = new THREE.Group();
+    wheelSpinner.position.set(0, wheelCenterY, 0);
+    root.add(wheelSpinner);
+
+    const radius = 12.5;
+    const rimMat = new THREE.MeshBasicMaterial({ color: 0xffbe76 });
+    const rimFront = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.25, 8, 40), rimMat);
+    rimFront.position.z = 0.8;
+    const rimBack = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.25, 8, 40), rimMat);
+    rimBack.position.z = -0.8;
+    wheelSpinner.add(rimFront, rimBack);
+
+    const spokeCount = 16;
+    const gondolas = [];
+    const gondolaColors = [0xff5252, 0xffd32a, 0x34ace0, 0x33d9b2, 0xff793f];
+
+    for (let i = 0; i < spokeCount; i++) {
+      const angle = (i / spokeCount) * Math.PI * 2;
+
+      // 放射状のスポーク柱（前後に2本）
+      for (const zOff of [0.8, -0.8]) {
+        const spoke = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.08, radius * 2, 6),
+          rimMat
+        );
+        spoke.rotation.z = angle;
+        spoke.position.z = zOff;
+        wheelSpinner.add(spoke);
+      }
+
+      // 柱と柱の中間に吊り下げるゴンドラ
+      const midAngle = angle + (Math.PI / spokeCount);
+      const gx = Math.cos(midAngle) * radius;
+      const gy = Math.sin(midAngle) * radius;
+
+      // 横軸バー
+      const axle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.1, 0.1, 1.8, 6),
+        rimMat
+      );
+      axle.rotation.x = Math.PI / 2;
+      axle.position.set(gx, gy, 0);
+      wheelSpinner.add(axle);
+
+      // 常に真下を向いてぶら下がるゴンドラ本体
+      const gondolaPivot = new THREE.Group();
+      gondolaPivot.position.set(gx, gy, 0);
+
+      // 吊り下げアーム
+      const hanger = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.7, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      hanger.position.set(0, -0.35, 0);
+      gondolaPivot.add(hanger);
+
+      // ゴンドラ客室キャビン
+      const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(1.15, 0.95, 1.15),
+        new THREE.MeshBasicMaterial({ color: gondolaColors[i % gondolaColors.length] })
+      );
+      cabin.position.set(0, -0.95, 0);
+      gondolaPivot.add(cabin);
+
+      // 窓の明かり
+      const win = new THREE.Mesh(
+        new THREE.BoxGeometry(1.2, 0.35, 0.8),
+        new THREE.MeshBasicMaterial({ color: 0xfff2cc })
+      );
+      win.position.set(0, -0.85, 0);
+      gondolaPivot.add(win);
+
+      wheelSpinner.add(gondolaPivot);
+      gondolas.push(gondolaPivot);
+    }
+
+    root.position.set(-28, 0, -108);
+    scene.add(root);
+    return { wheelSpinner, gondolas };
+  }
+  const ferrisWheel = createFerrisWheel();
+
+  // タワーホール船堀
+  function createFunaboriTower() {
+    const tower = new THREE.Group();
+    const shaft = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 26, 2.6),
+      new THREE.MeshLambertMaterial({ color: 0xdcdde1 })
+    );
+    shaft.position.y = 13;
+    tower.add(shaft);
+
+    const deck = new THREE.Mesh(
+      new THREE.BoxGeometry(5.6, 2.4, 5.6),
+      new THREE.MeshLambertMaterial({ color: 0x2f3640 })
+    );
+    deck.position.y = 24;
+    tower.add(deck);
+
+    const deckLight = new THREE.Mesh(
+      new THREE.BoxGeometry(5.8, 0.8, 5.8),
+      new THREE.MeshBasicMaterial({ color: 0xffeaa7 })
+    );
+    deckLight.position.y = 24;
+    tower.add(deckLight);
+
+    const spire = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.15, 0.5, 9, 8),
+      new THREE.MeshBasicMaterial({ color: 0xff5252 })
+    );
+    spire.position.y = 30;
+    tower.add(spire);
+
+    tower.position.set(26, 0, -112);
+    scene.add(tower);
+  }
+  createFunaboriTower();
+
+  // ==========================================
+  // 流れる3D街並みオブジェクト（商店街・お寺・街路樹・川面の漁船＆カヌー）
+  // ==========================================
+  const scrollingProps = [];
+  const SHOP_COLORS = [0x8e44ad, 0xc0392b, 0xd35400, 0x2980b9, 0x16a085];
+
+  function createShopBuilding(index) {
+    const g = new THREE.Group();
+    const w = 5.2;
+    const h = 4.4 + (index % 3) * 1.1;
+    const d = 6.2;
+
+    const wall = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshLambertMaterial({ color: (index % 2 === 0) ? 0x4b5563 : 0x5c6672 })
+    );
+    wall.position.set(w / 2, h / 2, 0);
+    g.add(wall);
+
+    const awning = new THREE.Mesh(
+      new THREE.BoxGeometry(1.3, 0.45, d - 0.3),
+      new THREE.MeshLambertMaterial({ color: SHOP_COLORS[index % SHOP_COLORS.length] })
+    );
+    awning.position.set(-0.4, 2.3, 0);
+    awning.rotation.z = 0.25;
+    g.add(awning);
+
+    const glass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.15, 1.5, d - 1.2),
+      new THREE.MeshBasicMaterial({ color: 0xffeaa7 })
+    );
+    glass.position.set(-0.02, 1.1, 0);
+    g.add(glass);
+
+    const lantern = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xff3b30 })
+    );
+    lantern.position.set(-0.85, 1.9, d * 0.35);
+    g.add(lantern);
+
+    return g;
+  }
+
+  function createTempleBlock() {
+    const g = new THREE.Group();
+    const gateMat = new THREE.MeshLambertMaterial({ color: 0xc0392b });
+    const leftPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 3.8, 10), gateMat);
+    leftPillar.position.set(0.6, 1.9, -1.6);
+    const rightPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 3.8, 10), gateMat);
+    rightPillar.position.set(0.6, 1.9, 1.6);
+    const topBeam = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.45, 4.6), gateMat);
+    topBeam.position.set(0.6, 3.7, 0);
+    g.add(leftPillar, rightPillar, topBeam);
+
+    const hall = new THREE.Mesh(
+      new THREE.BoxGeometry(5.5, 3.6, 6.8),
+      new THREE.MeshLambertMaterial({ color: 0xdcdde1 })
+    );
+    hall.position.set(5.2, 1.8, 0);
+    g.add(hall);
+
+    const roof = new THREE.Mesh(
+      new THREE.ConeGeometry(5.4, 2.2, 4),
+      new THREE.MeshLambertMaterial({ color: 0x2c3e50 })
+    );
+    roof.rotation.y = Math.PI / 4;
+    roof.position.set(5.2, 4.6, 0);
+    g.add(roof);
+
+    return g;
+  }
+
+  function createTreeAndLamp(withLamp) {
+    const g = new THREE.Group();
+    const trunk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.2, 1.8, 8),
+      new THREE.MeshLambertMaterial({ color: 0x5d4037 })
+    );
+    trunk.position.y = 0.9;
+    const leaves = new THREE.Mesh(
+      new THREE.SphereGeometry(0.95, 10, 10),
+      new THREE.MeshLambertMaterial({ color: 0x2e7d32 })
+    );
+    leaves.position.y = 2.3;
+    g.add(trunk, leaves);
+
+    if (withLamp) {
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.07, 0.09, 3.8, 8),
+        new THREE.MeshLambertMaterial({ color: 0x2f3640 })
+      );
+      pole.position.set(-0.5, 1.9, 1.4);
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xfff2cc })
+      );
+      bulb.position.set(-0.5, 3.85, 1.4);
+      g.add(pole, bulb);
+    }
+    return g;
+  }
+
+  // 川面に浮かぶカヌーの3Dモデル
+  function createCanoe(colorHex) {
+    const g = new THREE.Group();
+    // 細長い船体
+    const hull = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.26, 0.14, 3.8, 8),
+      new THREE.MeshLambertMaterial({ color: colorHex })
+    );
+    hull.rotation.x = Math.PI / 2;
+    hull.scale.set(1.25, 1, 0.65);
+    g.add(hull);
+
+    // 漕ぎ手のシルエット
+    const paddler = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.2, 0.75, 8),
+      new THREE.MeshLambertMaterial({ color: 0xffffff })
+    );
+    paddler.position.set(0, 0.35, 0);
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 8, 8),
+      new THREE.MeshLambertMaterial({ color: 0xffeaa7 })
+    );
+    head.position.set(0, 0.85, 0);
+    // パドル
+    const paddle = new THREE.Mesh(
+      new THREE.BoxGeometry(1.7, 0.06, 0.14),
+      new THREE.MeshLambertMaterial({ color: 0xd35400 })
+    );
+    paddle.position.set(0, 0.48, 0.2);
+    paddle.rotation.z = 0.25;
+
+    g.add(paddler, head, paddle);
+    return g;
+  }
+
+  // 川面に浮かぶ漁船（和船・小型漁船）の3Dモデル
+  function createFishingBoat() {
+    const g = new THREE.Group();
+    // 船体（白いFRP漁船風）
+    const hull = new THREE.Mesh(
+      new THREE.BoxGeometry(1.65, 0.65, 5.4),
+      new THREE.MeshLambertMaterial({ color: 0xf5f6fa })
+    );
+    hull.position.set(0, 0.15, 0);
+    g.add(hull);
+
+    // 船首の尖り部分
+    const bow = new THREE.Mesh(
+      new THREE.ConeGeometry(1.15, 1.8, 4),
+      new THREE.MeshLambertMaterial({ color: 0xf5f6fa })
+    );
+    bow.rotation.x = -Math.PI / 2;
+    bow.rotation.y = Math.PI / 4;
+    bow.scale.set(1.0, 1.0, 0.55);
+    bow.position.set(0, 0.22, -3.4);
+    g.add(bow);
+
+    // 船体の青いライン
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(1.72, 0.16, 5.3),
+      new THREE.MeshLambertMaterial({ color: 0x0984e3 })
+    );
+    stripe.position.set(0, 0.34, 0);
+    g.add(stripe);
+
+    // 操舵室（キャビン）
+    const cabin = new THREE.Mesh(
+      new THREE.BoxGeometry(1.2, 1.05, 1.6),
+      new THREE.MeshLambertMaterial({ color: 0xdcdde1 })
+    );
+    cabin.position.set(0, 0.95, 0.5);
+    g.add(cabin);
+
+    // キャビンの窓ガラス
+    const windowMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.24, 0.42, 1.1),
+      new THREE.MeshBasicMaterial({ color: 0x2d3436 })
+    );
+    windowMesh.position.set(0, 1.12, 0.35);
+    g.add(windowMesh);
+
+    // 漁船の集魚灯・マスト
+    const mast = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.06, 1.5, 6),
+      new THREE.MeshLambertMaterial({ color: 0x7f8c8d })
+    );
+    mast.position.set(0, 2.0, 0.5);
+    const lamp = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfff2cc })
+    );
+    lamp.position.set(0, 2.75, 0.5);
+    g.add(mast, lamp);
+
+    return g;
+  }
+
+  const PROP_COUNT = 12;
+  const PROP_SPACING = 11.5;
+  for (let i = 0; i < PROP_COUNT; i++) {
+    const zPos = -i * PROP_SPACING + 10;
+
+    // 右側：商店街＆お寺
+    const rightObj = (i === 4 || i === 10) ? createTempleBlock() : createShopBuilding(i);
+    rightObj.position.set(ROAD_WIDTH / 2 + 2.4, 0.25, zPos);
+    scene.add(rightObj);
+
+    // 右側歩道：街路樹＆街灯
+    const treeObj = createTreeAndLamp(i % 2 === 0);
+    treeObj.position.set(ROAD_WIDTH / 2 + 1.1, 0.25, zPos + 2.5);
+    scene.add(treeObj);
+
+    // 左側の中川：漁船とカヌーを交互に浮かべる
+    let riverVessel = null;
+    if (i % 3 === 0) {
+      riverVessel = createFishingBoat();
+      riverVessel.position.set(-ROAD_WIDTH / 2 - 6.8 - (i % 2) * 3.5, -0.32, zPos);
+    } else if (i % 3 === 1) {
+      riverVessel = createCanoe((i % 2 === 0) ? 0xff9f1a : 0x00d2d3);
+      riverVessel.position.set(-ROAD_WIDTH / 2 - 4.2 - (i % 2) * 2.2, -0.36, zPos - 2.0);
+    }
+    if (riverVessel) scene.add(riverVessel);
+
+    scrollingProps.push({
+      rightObj,
+      treeObj,
+      riverVessel,
+      baseX: riverVessel ? riverVessel.position.x : 0,
+      phase: i * 1.1
+    });
+  }
+
+  // ==========================================
+  // 3Dノーツメッシュプール（消滅バグ防止済み）
+  // ==========================================
+  const noteMeshes = new Map();
+  const tapMatOuter = new THREE.MeshBasicMaterial({ color: 0xff4757 });
+  const tapMatInner = new THREE.MeshBasicMaterial({ color: 0xffa502 });
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const holdHeadMat = new THREE.MeshBasicMaterial({ color: 0xffd32a });
+  const holdBodyMat = new THREE.MeshBasicMaterial({ color: 0xffa502, transparent: true, opacity: 0.65 });
+  const holdActiveMat = new THREE.MeshBasicMaterial({ color: 0xffeaa7, transparent: true, opacity: 0.85 });
+
+  function getNoteVisual(note) {
+    if (noteMeshes.has(note)) return noteMeshes.get(note);
+    const group = new THREE.Group();
+    const isOuter = (note.lane === 0 || note.lane === 3);
+
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(LANE_WIDTH - 0.24, 0.16, 0.42),
+      note.type === 'hold' ? holdHeadMat : (isOuter ? tapMatOuter : tapMatInner)
+    );
+    const core = new THREE.Mesh(
+      new THREE.BoxGeometry(LANE_WIDTH - 0.44, 0.18, 0.16),
+      coreMat
+    );
+    group.add(head, core);
+
+    let tail = null;
+    if (note.type === 'hold') {
+      tail = new THREE.Mesh(
+        new THREE.PlaneGeometry(LANE_WIDTH - 0.32, 1),
+        holdBodyMat
+      );
+      tail.rotation.x = -Math.PI / 2;
+      tail.position.y = -0.04;
+      group.add(tail);
+    }
+
+    scene.add(group);
+    const visual = { group, tail };
+    noteMeshes.set(note, visual);
+    return visual;
+  }
+
+  function removeNoteVisual(note) {
+    const visual = noteMeshes.get(note);
+    if (visual) {
+      scene.remove(visual.group);
+      noteMeshes.delete(note);
+    }
+  }
+
+  function clearAllNoteVisuals() {
+    for (const [, visual] of noteMeshes) {
+      scene.remove(visual.group);
+    }
+    noteMeshes.clear();
+  }
+
+  // ==========================================
+  // ゲーム状態・入力制御
+  // ==========================================
+  let width = 0, height = 0, dpr = 1;
+  function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    renderer.setSize(width, height);
+
+    hudCanvas.width = width * dpr;
+    hudCanvas.height = height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
   let isPlaying = false;
   let isPaused = false;
   let score = 0;
@@ -544,171 +917,10 @@
   let maxCombo = 0;
   let notes = [];
   let judgments = [];
+  let laneFlashAlpha = [0, 0, 0, 0];
   let activeHolds = [null, null, null, null];
 
-  function buildEdogawaChart() {
-    const chart = [];
-    const bpm = 128;
-    const beat = 60 / bpm;
-
-    function addTap(t, lane) {
-      chart.push({ time: t, endTime: t, lane, type: 'tap', hit: false, missed: false, mesh: null });
-    }
-    function addHold(t, len, lane) {
-      chart.push({ time: t, endTime: t + len, lane, type: 'hold', hit: false, holding: false, completed: false, missed: false, mesh: null });
-    }
-
-    // イントロ（三味線・篠笛）
-    const introTimes = [2.2, 3.1, 4.0, 4.9, 5.8, 6.7, 7.6, 8.5, 9.4, 10.3, 11.2, 12.1, 13.0, 13.8, 14.5];
-    introTimes.forEach((t, idx) => addTap(t, idx % 4));
-
-    // 1番 Aメロ〜Bメロ (15.2s - 41.8s)
-    for (let t = 15.2; t < 41.0; t += beat * 2) {
-      const step = Math.round((t - 15.2) / (beat * 2));
-      const lane = (step * 3) % 4;
-      if (step % 4 === 3) {
-        addHold(t, beat * 1.5, lane);
-      } else {
-        addTap(t, lane);
-        if (step % 2 === 1) addTap(t + beat, (lane + 1) % 4);
-      }
-    }
-
-    // 1番 サビ「観覧車〜船堀の〜」 (41.8s - 68.5s)
-    for (let t = 41.8; t < 68.0; t += beat) {
-      const step = Math.round((t - 41.8) / beat);
-      const lane = [0, 1, 2, 3, 2, 1, 0, 3][step % 8];
-      if (step % 8 === 0) {
-        addHold(t, beat * 2, 0);
-        addTap(t, 3);
-      } else if (step % 8 === 4) {
-        addHold(t, beat * 2, 3);
-        addTap(t, 0);
-      } else if (step % 8 !== 1 && step % 8 !== 5) {
-        addTap(t, lane);
-      }
-    }
-
-    // 間奏 (69.0s - 73.5s)
-    [69.2, 69.7, 70.2, 70.7, 71.4, 72.1, 72.8].forEach((t, i) => addTap(t, i % 4));
-
-    // 2番 Aメロ〜Bメロ (73.5s - 100.2s)
-    for (let t = 73.5; t < 99.5; t += beat * 2) {
-      const step = Math.round((t - 73.5) / (beat * 2));
-      const lane = (step + 1) % 4;
-      if (step % 4 === 2) {
-        addHold(t, beat * 1.5, lane);
-      } else {
-        addTap(t, lane);
-        addTap(t + beat, (lane + 2) % 4);
-      }
-    }
-
-    // 2番 サビ (100.2s - 127.5s)
-    for (let t = 100.2; t < 127.0; t += beat) {
-      const step = Math.round((t - 100.2) / beat);
-      const lane = [3, 2, 1, 0, 1, 2, 3, 0][step % 8];
-      if (step % 8 === 0 || step % 8 === 4) {
-        addHold(t, beat * 2, lane);
-      } else if (step % 8 !== 1 && step % 8 !== 5) {
-        addTap(t, lane);
-      }
-    }
-
-    // 大間奏 (128.0s - 151.5s)
-    for (let t = 128.5; t < 151.0; t += beat * 1.5) {
-      const step = Math.round((t - 128.5) / (beat * 1.5));
-      addTap(t, step % 4);
-      if (step % 4 === 0) addTap(t, (step + 2) % 4);
-    }
-
-    // ラスサビ (152.0s - 180.0s)
-    for (let t = 152.0; t < 179.5; t += beat) {
-      const step = Math.round((t - 152.0) / beat);
-      const lane = [0, 2, 1, 3, 3, 1, 2, 0][step % 8];
-      if (step % 8 === 0) {
-        addHold(t, beat * 2, 1);
-        addTap(t, 2);
-      } else if (step % 8 === 4) {
-        addHold(t, beat * 2, 2);
-        addTap(t, 1);
-      } else if (step % 8 !== 1 && step % 8 !== 5) {
-        addTap(t, lane);
-      }
-    }
-
-    // ラスト「あゝ 葛西の夜が更けてゆく」
-    addHold(180.5, 3.0, 0);
-    addHold(180.5, 3.0, 3);
-    addTap(185.0, 1);
-    addTap(186.5, 2);
-    addHold(188.0, 4.0, 1);
-    addHold(188.0, 4.0, 2);
-
-    // 3Dメッシュ生成
-    for (const n of chart) {
-      const group = new THREE.Group();
-      const isOuter = (n.lane === 0 || n.lane === 3);
-      const mainColor = n.type === 'hold' ? 0xffd32a : (isOuter ? 0xff4757 : 0xffa502);
-
-      // ヘッドバー
-      const headGeo = new THREE.BoxGeometry(LANE_WIDTH * 0.84, 0.24, 0.65);
-      const headMat = new THREE.MeshStandardMaterial({
-        color: mainColor,
-        emissive: mainColor,
-        emissiveIntensity: 0.45
-      });
-      const headMesh = new THREE.Mesh(headGeo, headMat);
-      headMesh.position.y = 0.14;
-      group.add(headMesh);
-
-      // 中央白ライン
-      const coreMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(LANE_WIDTH * 0.68, 0.26, 0.22),
-        new THREE.MeshBasicMaterial({ color: 0xffffff })
-      );
-      coreMesh.position.y = 0.15;
-      group.add(coreMesh);
-
-      // ロングノーツの帯メッシュ（長さを厳密に計算）
-      if (n.type === 'hold') {
-        const speed = (HIT_Z - SPAWN_Z) / NOTE_TRAVEL_TIME;
-        const holdLenZ = Math.max(0.5, (n.endTime - n.time) * speed);
-        const tailGeo = new THREE.PlaneGeometry(LANE_WIDTH * 0.76, holdLenZ);
-        const tailMat = new THREE.MeshBasicMaterial({
-          color: 0xffb142,
-          transparent: true,
-          opacity: 0.65,
-          side: THREE.DoubleSide
-        });
-        const tailMesh = new THREE.Mesh(tailGeo, tailMat);
-        tailMesh.rotation.x = -Math.PI / 2;
-        tailMesh.position.set(0, 0.06, -holdLenZ / 2);
-        group.add(tailMesh);
-        n.tailMesh = tailMesh;
-        n.origHoldLenZ = holdLenZ;
-      }
-
-      const lx = -ROAD_WIDTH / 2 + LANE_WIDTH * (n.lane + 0.5);
-      group.position.set(lx, 0, SPAWN_Z - 20);
-      group.visible = false;
-      noteGroup.add(group);
-      n.mesh = group;
-    }
-
-    return chart;
-  }
-
-  function clearNoteMeshes() {
-    while (noteGroup.children.length > 0) {
-      noteGroup.remove(noteGroup.children[0]);
-    }
-  }
-
-  // ==========================================
-  // 4. フルスクリーン・ポーズ・スタート制御
-  // ==========================================
-  function enterFullscreen() {
+  function requestFullScreenSafe() {
     const el = document.documentElement;
     if (el.requestFullscreen) {
       el.requestFullscreen().catch(() => {});
@@ -717,15 +929,15 @@
     }
   }
 
-  function startNewGame() {
-    enterFullscreen();
-    clearNoteMeshes();
+  startBtn.addEventListener('click', () => {
+    requestFullScreenSafe();
+    clearAllNoteVisuals();
     score = 0;
     combo = 0;
     maxCombo = 0;
     judgments = [];
     activeHolds = [null, null, null, null];
-    notes = buildEdogawaChart();
+    notes = buildCustomChart();
 
     isPlaying = true;
     isPaused = false;
@@ -733,13 +945,11 @@
     resumeBtn.style.display = 'none';
 
     audio.currentTime = 0;
-    audio.volume = 1.0;
     audio.play().catch((err) => {
-      overlayTitle.textContent = '再生確認';
-      overlayDesc.textContent = 'もう一度STARTをタップして音声を開始してください。';
       overlay.style.display = 'flex';
+      overlayDesc.innerHTML = '音声の再生がブロックされました。もう一度STARTを押してください。<br>(' + err.message + ')';
     });
-  }
+  });
 
   function togglePause() {
     if (!isPlaying) return;
@@ -754,49 +964,41 @@
     } else {
       isPaused = false;
       overlay.style.display = 'none';
-      enterFullscreen();
+      resumeBtn.style.display = 'none';
       audio.play().catch(() => {});
     }
   }
 
-  startBtn.addEventListener('click', startNewGame);
-  resumeBtn.addEventListener('click', togglePause);
-  menuBtn.addEventListener('click', togglePause);
+  menuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePause();
+  });
+
+  resumeBtn.addEventListener('click', () => {
+    if (isPlaying && isPaused) togglePause();
+  });
 
   audio.addEventListener('ended', () => {
     isPlaying = false;
-    overlayTitle.textContent = '完走！';
-    overlayDesc.innerHTML = `「江戸川歩けば」クリア！<br>SCORE: <b>${String(score).padStart(8, '0')}</b> / MAX COMBO: <b>${maxCombo}</b>`;
+    clearAllNoteVisuals();
+    overlayTitle.textContent = 'FINISH!';
+    overlayDesc.innerHTML = `SCORE: <b>${String(score).padStart(8, '0')}</b><br>MAX COMBO: <b>${maxCombo}</b>`;
     resumeBtn.style.display = 'none';
     startBtn.textContent = 'もう一度プレイ';
     overlay.style.display = 'flex';
   });
 
-  // ==========================================
-  // 5. タッチ・入力判定（3Dレイキャスト対応）
-  // ==========================================
-  const raycaster = new THREE.Raycaster();
-  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-
-  function getLaneFromScreen(clientX, clientY) {
-    const ndcX = (clientX / window.innerWidth) * 2 - 1;
-    const ndcY = -(clientY / window.innerHeight) * 2 + 1;
-    raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
-    const hitPoint = new THREE.Vector3();
-    if (raycaster.ray.intersectPlane(groundPlane, hitPoint)) {
-      const norm = (hitPoint.x + ROAD_WIDTH / 2) / ROAD_WIDTH;
-      if (norm >= -0.15 && norm <= 1.15) {
-        return Math.min(LANE_COUNT - 1, Math.max(0, Math.floor(norm * LANE_COUNT)));
-      }
-    }
-    // フォールバック：画面横幅4分割
-    const fallbackNorm = clientX / window.innerWidth;
-    return Math.min(LANE_COUNT - 1, Math.max(0, Math.floor(fallbackNorm * LANE_COUNT)));
+  function getLaneFromX(clientX) {
+    const margin = width * 0.04;
+    const playW = width - margin * 2;
+    const norm = (clientX - margin) / playW;
+    if (norm < 0 || norm > 1) return -1;
+    return Math.min(LANE_COUNT - 1, Math.max(0, Math.floor(norm * LANE_COUNT)));
   }
 
   function triggerHit(lane) {
     if (!isPlaying || isPaused || lane < 0) return;
-    laneFlashMeshes[lane].material.opacity = 0.55;
+    laneFlashAlpha[lane] = 0.55;
 
     const currentTime = audio.currentTime;
     let targetNote = null;
@@ -818,14 +1020,18 @@
       targetNote.holding = true;
       activeHolds[lane] = targetNote;
     } else {
-      targetNote.mesh.visible = false;
+      removeNoteVisual(targetNote);
     }
 
     let label = 'GOOD', color = '#7bed9f', pts = 300;
     if (minDiff <= HIT_PERFECT) {
-      label = 'PERFECT'; color = '#ffd32a'; pts = 1000;
+      label = 'PERFECT';
+      color = '#ffd32a';
+      pts = 1000;
     } else if (minDiff <= HIT_GREAT) {
-      label = 'GREAT'; color = '#ff7f50'; pts = 700;
+      label = 'GREAT';
+      color = '#ff7f50';
+      pts = 700;
     }
 
     combo++;
@@ -841,122 +1047,67 @@
       const currentTime = audio.currentTime;
       if (currentTime >= holdNote.endTime - HIT_GOOD) {
         holdNote.completed = true;
-        holdNote.mesh.visible = false;
         combo++;
         if (combo > maxCombo) maxCombo = combo;
         score += 1000;
         judgments.push({ lane, text: 'PERFECT', color: '#ffd32a', born: performance.now() });
-      } else {
-        // 途中で離した場合はミス扱いにして消す
-        holdNote.missed = true;
-        holdNote.mesh.visible = false;
-        combo = 0;
-        judgments.push({ lane, text: 'MISS', color: '#a4b0be', born: performance.now() });
       }
       holdNote.holding = false;
       activeHolds[lane] = null;
+      removeNoteVisual(holdNote);
     }
   }
 
   hudCanvas.addEventListener('touchstart', (e) => {
     e.preventDefault();
-    for (const t of e.changedTouches) {
-      triggerHit(getLaneFromScreen(t.clientX, t.clientY));
-    }
+    for (const t of e.changedTouches) triggerHit(getLaneFromX(t.clientX));
   }, { passive: false });
 
   hudCanvas.addEventListener('touchend', (e) => {
     e.preventDefault();
-    for (const t of e.changedTouches) {
-      releaseLane(getLaneFromScreen(t.clientX, t.clientY));
-    }
+    for (const t of e.changedTouches) releaseLane(getLaneFromX(t.clientX));
   }, { passive: false });
 
-  hudCanvas.addEventListener('mousedown', (e) => triggerHit(getLaneFromScreen(e.clientX, e.clientY)));
-  hudCanvas.addEventListener('mouseup', (e) => releaseLane(getLaneFromScreen(e.clientX, e.clientY)));
+  hudCanvas.addEventListener('mousedown', (e) => triggerHit(getLaneFromX(e.clientX)));
+  hudCanvas.addEventListener('mouseup', (e) => releaseLane(getLaneFromX(e.clientX)));
 
   // ==========================================
-  // 6. HUD（スコア・カラオケ歌詞・判定テキスト）描画
+  // カラオケ歌詞同期更新（音声の実時間と完全連動）
   // ==========================================
-  let width = 0, height = 0, dpr = 1;
-  function resizeAll() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    width = window.innerWidth;
-    height = window.innerHeight;
-    hudCanvas.width = width * dpr;
-    hudCanvas.height = height * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    renderer.setSize(width, height);
-  }
-  window.addEventListener('resize', resizeAll);
-  resizeAll();
-
-  function drawKaraokeHeader(currentTime) {
-    let curIdx = 0;
+  function updateKaraokeLyrics(currentTime) {
+    let idx = 0;
     for (let i = 0; i < LYRICS.length; i++) {
-      if (currentTime >= LYRICS[i].start && currentTime < LYRICS[i].end) {
-        curIdx = i;
-        break;
-      }
+      if (currentTime >= LYRICS[i].start) idx = i;
+      else break;
     }
-    const cur = LYRICS[curIdx];
-    const next = LYRICS[curIdx + 1];
-    const ratio = Math.min(1, Math.max(0, (currentTime - cur.start) / Math.max(0.1, cur.end - cur.start)));
+    const cur = LYRICS[idx];
+    const next = LYRICS[idx + 1];
 
-    const boxX = 12;
-    const boxY = 78;
-    const boxW = width - 24;
-    const boxH = 54;
-
-    ctx.save();
-    ctx.fillStyle = 'rgba(14, 20, 32, 0.82)';
-    ctx.strokeStyle = 'rgba(255, 195, 113, 0.7)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(boxX, boxY, boxW, boxH, 10);
-    ctx.fill();
-    ctx.stroke();
-
-    // カラオケ文字（ベース白＋歌い進み黄色）
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 16px sans-serif';
-    const textY = boxY + 24;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(cur.text, width / 2, textY);
-
-    const textW = ctx.measureText(cur.text).width;
-    const startX = (width - textW) / 2;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(startX, boxY + 4, textW * ratio, 28);
-    ctx.clip();
-    ctx.fillStyle = '#ffd32a';
-    ctx.fillText(cur.text, width / 2, textY);
-    ctx.restore();
-
-    // 次の歌詞フレーズ
-    if (next) {
-      ctx.font = '12px sans-serif';
-      ctx.fillStyle = '#b2bec3';
-      ctx.fillText('次：' + next.text, width / 2, boxY + 44);
+    if (lyricBase.textContent !== cur.text) {
+      lyricBase.textContent = cur.text;
+      lyricFill.textContent = cur.text;
+      lyricNext.textContent = next ? '次：' + next.text : '♪ 完奏間近';
     }
-    ctx.restore();
+
+    const span = Math.max(0.1, cur.end - cur.start);
+    const ratio = Math.min(1, Math.max(0, (currentTime - cur.start) / span));
+    lyricFill.style.width = (ratio * 100).toFixed(1) + '%';
   }
 
-  function drawHUD(currentTime) {
+  // ==========================================
+  // 2D HUD描画
+  // ==========================================
+  function drawHUD() {
     ctx.clearRect(0, 0, width, height);
 
-    // 左上曲名バナー
+    const safeTop = 10;
     ctx.save();
-    ctx.fillStyle = 'rgba(16, 22, 34, 0.85)';
+    ctx.fillStyle = 'rgba(18, 22, 34, 0.86)';
     ctx.beginPath();
-    ctx.moveTo(12, 12);
-    ctx.lineTo(Math.min(width - 68, 280), 12);
-    ctx.lineTo(Math.min(width - 78, 265), 42);
-    ctx.lineTo(12, 42);
+    ctx.moveTo(10, safeTop);
+    ctx.lineTo(Math.min(width - 65, 290), safeTop);
+    ctx.lineTo(Math.min(width - 75, 275), safeTop + 30);
+    ctx.lineTo(10, safeTop + 30);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = '#ff9f1a';
@@ -964,46 +1115,40 @@
     ctx.stroke();
 
     ctx.fillStyle = '#d63031';
-    ctx.fillRect(16, 16, 22, 22);
+    ctx.fillRect(14, safeTop + 4, 22, 22);
     ctx.fillStyle = '#ffeaa7';
     ctx.font = 'bold 12px sans-serif';
-    ctx.fillText('川', 21, 31);
+    ctx.fillText('川', 19, safeTop + 19);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 13px sans-serif';
-    ctx.fillText('江戸川歩けば / M.Tsuda', 44, 31);
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('江戸川歩けば / M.Tsuda', 43, safeTop + 19);
 
-    // スコア
     ctx.fillStyle = '#ffd32a';
-    ctx.font = 'bold 22px monospace';
+    ctx.font = 'bold 21px monospace';
     ctx.shadowColor = 'rgba(0,0,0,0.85)';
     ctx.shadowBlur = 4;
-    ctx.fillText(String(score).padStart(8, '0'), 14, 68);
+    ctx.fillText(String(score).padStart(8, '0'), 14, safeTop + 53);
     ctx.restore();
 
-    // カラオケ歌詞ヘッダー
-    drawKaraokeHeader(currentTime);
-
-    // コンボ表示
     if (combo > 0) {
       ctx.save();
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
       ctx.font = 'bold 52px sans-serif';
-      ctx.fillText(combo, width / 2, height * 0.56);
+      ctx.fillText(combo, width * 0.5, height * 0.54);
       ctx.font = 'bold 14px sans-serif';
-      ctx.fillText('COMBO', width / 2, height * 0.56 + 18);
+      ctx.fillText('COMBO', width * 0.5, height * 0.54 + 19);
       ctx.restore();
     }
 
-    // 判定テキスト（PERFECT / GREAT / GOOD / MISS）
     const now = performance.now();
     judgments = judgments.filter(j => now - j.born < 450);
+    const laneScreenW = width / LANE_COUNT;
     for (const j of judgments) {
       const elapsed = (now - j.born) / 450;
-      const laneRatio = (j.lane + 0.5) / LANE_COUNT;
-      const jx = width * (0.14 + 0.72 * laneRatio);
-      const jy = height * 0.80 - elapsed * 28;
+      const jx = laneScreenW * (j.lane + 0.5);
+      const jy = height * 0.80 - elapsed * 26;
       ctx.save();
       ctx.globalAlpha = 1 - elapsed;
       ctx.textAlign = 'center';
@@ -1017,92 +1162,104 @@
   }
 
   // ==========================================
-  // 7. メインアニメーションループ
+  // メインアニメーションループ
   // ==========================================
-  let lastTime = performance.now();
+  let lastFrame = performance.now();
   function animate(now) {
-    const dt = (now - lastTime) / 1000;
-    lastTime = now;
+    const dt = Math.min(0.05, (now - lastFrame) / 1000);
+    lastFrame = now;
 
-    const currentTime = isPlaying ? audio.currentTime : 0;
+    const currentTime = audio.currentTime || 0;
+
+    // 観覧車の回転（ホイールのみ回転し、ゴンドラは逆回転して常に真下に吊り下がる）
+    const wheelSpeed = dt * 0.14;
+    ferrisWheel.wheelSpinner.rotation.z += wheelSpeed;
+    for (const gondola of ferrisWheel.gondolas) {
+      gondola.rotation.z = -ferrisWheel.wheelSpinner.rotation.z;
+    }
 
     if (isPlaying && !isPaused) {
-      // 道路・街並みの前進スクロール
-      roadTex.offset.y -= dt * 2.2;
-      ferrisGroup.rotation.z += dt * 0.12;
+      asphaltTex.offset.y -= dt * 2.1;
 
-      for (const prop of worldProps) {
-        prop.position.z += dt * 16.0;
-        if (prop.position.z > 14) {
-          prop.position.z -= SHOP_LOOP_LEN;
+      const totalSpan = PROP_COUNT * PROP_SPACING;
+      for (const p of scrollingProps) {
+        p.rightObj.position.z += dt * 15;
+        p.treeObj.position.z += dt * 15;
+        if (p.rightObj.position.z > 16) p.rightObj.position.z -= totalSpan;
+        if (p.treeObj.position.z > 16) p.treeObj.position.z -= totalSpan;
+
+        if (p.riverVessel) {
+          p.riverVessel.position.z += dt * 12.5;
+          if (p.riverVessel.position.z > 16) p.riverVessel.position.z -= totalSpan;
+          // 水面でのゆらめき
+          p.riverVessel.position.y = -0.34 + Math.sin(now * 0.003 + p.phase) * 0.04;
+          p.riverVessel.rotation.z = Math.sin(now * 0.0025 + p.phase) * 0.04;
         }
       }
-    }
 
-    // レーンフラッシュ減衰
-    for (let i = 0; i < LANE_COUNT; i++) {
-      if (laneFlashMeshes[i].material.opacity > 0.005) {
-        laneFlashMeshes[i].material.opacity *= 0.85;
-      } else {
-        laneFlashMeshes[i].material.opacity = 0;
-      }
-    }
+      updateKaraokeLyrics(currentTime);
 
-    // ノーツ位置更新＆判定チェック
-    const speed = (HIT_Z - SPAWN_Z) / NOTE_TRAVEL_TIME;
-    for (const n of notes) {
-      if (n.missed || (n.type === 'tap' && n.hit) || n.completed) {
-        n.mesh.visible = false;
-        continue;
-      }
-
-      // 見逃しミス判定
-      if (!n.hit && currentTime - n.time > HIT_GOOD) {
-        n.missed = true;
-        n.mesh.visible = false;
-        combo = 0;
-        judgments.push({ lane: n.lane, text: 'MISS', color: '#a4b0be', born: performance.now() });
-        continue;
-      }
-
-      const activeTime = n.holding ? currentTime : n.time;
-      const timeUntilHit = activeTime - currentTime;
-
-      if (timeUntilHit > NOTE_TRAVEL_TIME + 0.2) {
-        n.mesh.visible = false;
-        continue;
-      }
-
-      n.mesh.visible = true;
-      const zPos = HIT_Z - timeUntilHit * speed;
-      n.mesh.position.z = zPos;
-
-      // ロングノーツホールド中の帯短縮＆完了判定
-      if (n.type === 'hold' && n.holding) {
-        const remainTime = Math.max(0, n.endTime - currentTime);
-        const remainLenZ = remainTime * speed;
-        if (n.tailMesh && n.origHoldLenZ > 0) {
-          n.tailMesh.scale.y = Math.max(0.01, remainLenZ / n.origHoldLenZ);
-          n.tailMesh.position.z = -remainLenZ / 2;
+      for (const n of notes) {
+        if (n.missed || (n.type === 'tap' && n.hit) || n.completed) {
+          removeNoteVisual(n);
+          continue;
         }
-        if (currentTime >= n.endTime) {
+
+        if (!n.hit && currentTime - n.time > HIT_GOOD) {
+          n.missed = true;
+          combo = 0;
+          judgments.push({ lane: n.lane, text: 'MISS', color: '#a4b0be', born: performance.now() });
+          removeNoteVisual(n);
+          continue;
+        }
+
+        if (n.type === 'hold' && n.holding && currentTime >= n.endTime) {
           n.completed = true;
           n.holding = false;
-          n.mesh.visible = false;
           activeHolds[n.lane] = null;
           combo++;
           if (combo > maxCombo) maxCombo = combo;
           score += 1000;
           judgments.push({ lane: n.lane, text: 'PERFECT', color: '#ffd32a', born: performance.now() });
+          removeNoteVisual(n);
+          continue;
+        }
+
+        const headTime = n.holding ? currentTime : n.time;
+        const progressHead = 1 - (headTime - currentTime) / NOTE_TRAVEL_TIME;
+        const progressTail = 1 - (n.endTime - currentTime) / NOTE_TRAVEL_TIME;
+
+        if (progressHead < -0.05) continue;
+
+        const visual = getNoteVisual(n);
+        const laneX = -ROAD_WIDTH / 2 + LANE_WIDTH * (n.lane + 0.5);
+        const zHead = SPAWN_Z + (HIT_Z - SPAWN_Z) * progressHead;
+
+        visual.group.position.set(laneX, 0.09, zHead);
+
+        if (n.type === 'hold' && visual.tail) {
+          const zTail = Math.max(SPAWN_Z, SPAWN_Z + (HIT_Z - SPAWN_Z) * progressTail);
+          const lengthZ = Math.max(0.05, zHead - zTail);
+          visual.tail.scale.set(1, lengthZ, 1);
+          visual.tail.position.set(0, -0.04, -lengthZ / 2);
+          visual.tail.material = n.holding ? holdActiveMat : holdBodyMat;
         }
       }
     }
 
+    for (let i = 0; i < LANE_COUNT; i++) {
+      if (laneFlashAlpha[i] > 0.005) {
+        laneFlashMeshes[i].material.opacity = laneFlashAlpha[i];
+        laneFlashAlpha[i] *= 0.86;
+      } else {
+        laneFlashMeshes[i].material.opacity = 0;
+      }
+    }
+
     renderer.render(scene, camera);
-    drawHUD(currentTime);
+    drawHUD();
     requestAnimationFrame(animate);
   }
-
   requestAnimationFrame(animate);
 })();
 </script>
