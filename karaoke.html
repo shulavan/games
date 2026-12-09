@@ -552,14 +552,32 @@
   scene.background = new THREE.Color(0x28324c);
   scene.fog = new THREE.FogExp2(0x3a425e, 0.0115);
 
-  const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 220);
+  const camera = new THREE.PerspectiveCamera(56, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.1, 220);
   camera.position.set(0, 5.2, 13.5);
   camera.lookAt(0, 0.8, -16);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    powerPreference: 'high-performance',
+    preserveDrawingBuffer: true
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight));
   container.appendChild(renderer.domElement);
+
+  let contextLost = false;
+  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+  }, false);
+
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    resize();
+    if (!isPaused) {
+      renderer.render(scene, camera);
+    }
+  }, false);
 
   const ambientLight = new THREE.AmbientLight(0xffe6cc, 0.82);
   scene.add(ambientLight);
@@ -1606,8 +1624,8 @@
 
   let width = 0, height = 0, dpr = 1;
   function resize() {
-    width = window.innerWidth;
-    height = window.innerHeight;
+    width = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 360);
+    height = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 640);
     dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     camera.aspect = width / height;
@@ -1619,6 +1637,14 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   window.addEventListener('resize', resize);
+  window.addEventListener('pageshow', () => {
+    setTimeout(resize, 120);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      setTimeout(resize, 120);
+    }
+  });
   resize();
 
   let gamePhase = 'idle';
@@ -1701,8 +1727,15 @@
   startBtn.addEventListener('click', handleStartAction);
   startBtn.addEventListener('touchend', handleStartAction, { passive: false });
 
+  function startAfterExternalLaunch() {
+    resize();
+    if (shouldAutoStart && !isLineBrowser) {
+      beginCountdownSession(true);
+    }
+  }
+
   if (shouldAutoStart && !isLineBrowser) {
-    beginCountdownSession(true);
+    setTimeout(startAfterExternalLaunch, 260);
   }
 
   function togglePause() {
@@ -1944,6 +1977,10 @@
     const dt = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
 
+    if (width <= 1 || height <= 1) {
+      resize();
+    }
+
     if (gamePhase === 'countdown' && !isPaused) {
       const elapsed = (now - countdownStartTime) / 1000;
       if (elapsed < 1.0) {
@@ -1957,15 +1994,11 @@
       } else {
         countdownText = '';
         gamePhase = 'playing';
-        audio.currentTime = 0;
-        const playPromise = audio.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch((err) => {
-            gamePhase = 'idle';
-            overlay.style.display = 'flex';
-            overlayDesc.innerHTML = '音声再生がブロックされました。<br>画面をタップしてもう一度STARTしてください。<br><small>(' + err.message + ')</small>';
-          });
-        }
+        audio.play().catch((err) => {
+          gamePhase = 'idle';
+          overlay.style.display = 'flex';
+          overlayDesc.innerHTML = '音声の再生がブロックされました。もう一度STARTを押してください。<br>(' + err.message + ')';
+        });
       }
     }
 
@@ -2129,7 +2162,9 @@
       }
     }
 
-    renderer.render(scene, camera);
+    if (!contextLost) {
+      renderer.render(scene, camera);
+    }
     drawHUD();
     requestAnimationFrame(animate);
   }
