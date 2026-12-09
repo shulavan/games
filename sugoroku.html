@@ -5181,6 +5181,56 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   }
   window.__EDO_SAMPO_BGM = { engine:SBGM, pop:POP, edoPopBgm, on:() => SBGM_ON, prev:() => SBGM_PREV, playing:() => SBGM.playing() };
 
+
+  // 【v1.8.0】画面が自動で消えないように（Screen Wake Lock。使えない端末は、音なしの小さな動画をくり返し流す方法で）
+  function edoWake(wantFn){
+    let lock = null, vid = null, busy = false;
+    const supported = 'wakeLock' in navigator;
+    const vidOn = () => !!(vid && !vid.paused);
+    function startVideo(){
+      try{
+        if(!vid){
+          vid = document.createElement('video');
+          vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', ''); vid.setAttribute('aria-hidden', 'true');
+          vid.muted = true; vid.loop = true; vid.src = 'data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAANJbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAnN0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAAAAABAAAAAAHrbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAUABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABlm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAVZzdGJsAAAAtnN0c2QAAAAAAAAAAQAAAKZhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFUxhdmM2MC4zMS4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALGF2Y0MBQsAK/+EAFWdCwAraewEQAAADABAAAAMAoPEiagEABGjOPIAAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAALhAAAC4QAAAAYc3R0cwAAAAAAAAABAAAACgAACAAAAAAUc3RzcwAAAAAAAAABAAAAAQAAABxzdHNjAAAAAAAAAAEAAAABAAAACgAAAAEAAAA8c3RzegAAAAAAAAAAAAAACgAAApAAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAUc3RjbwAAAAAAAAABAAADeQAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjAuMTYuMTAwAAAACGZyZWUAAALpbWRhdAAAAnoGBf//dtxF6b3m2Ui3lizYINkj7u94MjY0IC0gY29yZSAxNjQgcjMxMDggMzFlMTlmOSAtIEguMjY0L01QRUctNCBBVkMgY29kZWMgLSBDb3B5bGVmdCAyMDAzLTIwMjMgLSBodHRwOi8vd3d3LnZpZGVvbGFuLm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0wIHJlZj0xIGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDE6MHgxIG1lPWhleCBzdWJtZT0yIHBzeT0xIHBzeV9yZD0xLjAwOjAuMDAgbWl4ZWRfcmVmPTAgbWVfcmFuZ2U9MTYgY2hyb21hX21lPTEgdHJlbGxpcz0wIDh4OGRjdD0wIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNraXA9MSBjaHJvbWFfcXBfb2Zmc2V0PTAgdGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBzdGl0Y2hhYmxlPTEgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTAgd2VpZ2h0cD0wIGtleWludD0yNTAga2V5aW50X21pbj01IHNjZW5lY3V0PTQwIGludHJhX3JlZnJlc2g9MCByY19sb29rYWhlYWQ9MTAgcmM9Y3JmIG1idHJlZT0xIGNyZj0yMy4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4wMACAAAAADmWIhAU///8PRQABKr+AAAAABUGaIBT1AAAABUGaQBT1AAAABUGaYBT1AAAABUGagBT1AAAABUGaoBT1AAAABUGawBT1AAAABUGa4BT1AAAABUGbABP1AAAABUGbIBL1';
+          vid.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0.01;pointer-events:none;z-index:-1';
+          document.body.appendChild(vid);
+        }
+        const p = vid.play(); if(p && p.catch) p.catch(() => {});
+      }catch(e){}
+    }
+    function stopVideo(){ try{ vid && vid.pause(); }catch(e){} }
+    async function acquire(){
+      if(busy) return; busy = true;
+      try{
+        if(supported){
+          if(!lock){ lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); }
+        } else startVideo();
+      }catch(e){ lock = null; startVideo(); }
+      busy = false;
+    }
+    async function release(){
+      try{ if(lock){ const l = lock; lock = null; await l.release(); } }catch(e){}
+      stopVideo();
+    }
+    function tick(){
+      let want = false; try{ want = document.visibilityState === 'visible' && !!wantFn(); }catch(e){}
+      if(want && !lock && !vidOn()) acquire();
+      else if(!want && (lock || vidOn())) release();
+    }
+    setInterval(tick, 2000);
+    document.addEventListener('visibilitychange', tick);
+    // iPhone の古い Safari などは、タップの中でないと動画を流せないので、タップのたびに確かめます
+    ['pointerdown', 'touchend', 'click'].forEach(k => document.addEventListener(k, () => { try{ if(!lock && !vidOn() && wantFn()) tick(); }catch(e){} }, { passive:true, capture:true }));
+    return { tick, state:() => ({ lock:!!lock, video:vidOn(), supported }) };
+  }
+  //   双六：ゲーム中（トップページ以外）・ミニゲーム中・競艇・新曲「江戸川歩けば」を開いているあいだ
+  const EDO_WAKE = edoWake(() => {
+    const lob = g('lobby-screen');
+    const inGame = !!(lob && lob.classList.contains('hidden') && (app.players || []).length);
+    return inGame || app.miniGameActive || app.boatRaceActive || !!g('edo-karaoke') || !!g('edo-sampo-mg')?.classList.contains('show') || (g('edo-sampo')?.classList.contains('show') && !!COURSE);
+  });
+  window.__EDO_WAKE = EDO_WAKE;
   // ---------- 開く・閉じる ----------
   let FS_BEFORE = false;
   function goFull(){
