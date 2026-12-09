@@ -56,12 +56,12 @@
   #lyric-current-wrap {
     position: relative;
     display: inline-block;
-    font-size: clamp(22px, 6.0vw, 30px);
+    font-size: 30px;
     font-weight: 900;
     letter-spacing: 1px;
     line-height: 1.55;
     white-space: nowrap;
-    overflow: hidden;
+    overflow: visible;
     max-width: 100%;
     -webkit-text-stroke: 2.2px #fff;
     paint-order: stroke fill;
@@ -86,7 +86,7 @@
     font-size: clamp(13px, 3.4vw, 16px);
     font-weight: 800;
     color: #fff;
-    margin-top: 1px;
+    margin-top: 2.6em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -303,7 +303,7 @@
   // 3D空間のレーン定数
   const ROAD_WIDTH = 8.4;
   const LANE_WIDTH = ROAD_WIDTH / LANE_COUNT;
-  const HIT_Z = 6.0;
+  const HIT_Z = -2.5;
   const SPAWN_Z = -68.0;
 
   const audio = document.getElementById('bgmAudio');
@@ -371,6 +371,31 @@
     { start: 168.5, end: 179.5, text: 'あゝ 葛西の夜が更けてゆく' },
     { start: 179.5, end: 185.0, text: '♪ 江戸川歩けば / M.Tsuda' }
   ];
+
+  // 全歌詞を測定し、最も長い行が画面幅に収まる共通文字サイズを決定する。
+  // すべての歌詞に同じサイズを適用し、途中で文字サイズが変わらないようにする。
+  const lyricWrap = document.getElementById('lyric-current-wrap');
+  function fitAllLyricsToOneLine() {
+    const probe = document.createElement('div');
+    probe.style.cssText = [
+      'position:fixed','left:-10000px','top:0','visibility:hidden',
+      'white-space:nowrap','display:inline-block','font-size:30px',
+      'font-weight:900','letter-spacing:1px','line-height:1.55',
+      "font-family:'Hiragino Kaku Gothic ProN','Meiryo',sans-serif"
+    ].join(';');
+    document.body.appendChild(probe);
+    let widest = 1;
+    for (const lyric of LYRICS) {
+      probe.innerHTML = lyricHTML(lyric.text);
+      widest = Math.max(widest, probe.scrollWidth, probe.getBoundingClientRect().width);
+    }
+    probe.remove();
+    const available = Math.max(120, Math.min(window.innerWidth * 0.92, 600) - 16);
+    const commonSize = Math.min(30, 30 * available / widest);
+    lyricWrap.style.fontSize = Math.max(12, commonSize).toFixed(2) + 'px';
+  }
+  fitAllLyricsToOneLine();
+  window.addEventListener('resize', fitAllLyricsToOneLine);
 
   // ==========================================
   // 楽曲展開（BPM128）に合わせた専用譜面生成
@@ -1285,11 +1310,17 @@
 
     const safeTop = 10;
     ctx.save();
+    songTitle = window.__songTitle || songTitle; artistName = window.__artistName || artistName;
+    ctx.font = 'bold 24px sans-serif';
+    const titleWidth = ctx.measureText(songTitle).width;
+    ctx.font = 'bold 11px sans-serif';
+    const artistWidth = ctx.measureText(artistName).width;
+    const bannerRight = Math.min(width - 12, Math.max(112, 78 + Math.max(titleWidth, artistWidth) + 20));
     ctx.fillStyle = 'rgba(18, 22, 34, 0.88)';
     ctx.beginPath();
     ctx.moveTo(10, safeTop);
-    ctx.lineTo(Math.min(width - 70, 390), safeTop);
-    ctx.lineTo(Math.min(width - 82, 374), safeTop + 58);
+    ctx.lineTo(bannerRight, safeTop);
+    ctx.lineTo(Math.max(92, bannerRight - 16), safeTop + 58);
     ctx.lineTo(10, safeTop + 58);
     ctx.closePath();
     ctx.fill();
@@ -1303,13 +1334,12 @@
     ctx.font = 'bold 24px sans-serif';
     ctx.fillText('川', 24, safeTop + 37);
 
-    songTitle = window.__songTitle || songTitle; artistName = window.__artistName || artistName;
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 24px sans-serif';
-    ctx.fillText(songTitle, 68, safeTop + 31, Math.max(80, width - 100));
+    ctx.fillText(songTitle, 68, safeTop + 31, Math.max(30, bannerRight - 82));
     ctx.fillStyle = '#ffcf8a';
     ctx.font = 'bold 11px sans-serif';
-    ctx.fillText(artistName, 70, safeTop + 47);
+    ctx.fillText(artistName, 70, safeTop + 47, Math.max(24, bannerRight - 82));
 
     ctx.fillStyle = '#ffd32a';
     ctx.font = 'bold 21px monospace';
@@ -1335,7 +1365,7 @@
     for (const j of judgments) {
       const elapsed = (now - j.born) / 450;
       const jx = laneScreenW * (j.lane + 0.5);
-      const jy = height * 0.76 - elapsed * 26;
+      const jy = height * 0.65 - elapsed * 26;
       ctx.save();
       ctx.globalAlpha = 1 - elapsed;
       ctx.textAlign = 'center';
