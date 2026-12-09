@@ -74,11 +74,11 @@
     bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
     left: 50%;
     transform: translateX(-50%);
-    width: min(96%, 620px);
+    width: min(calc(100% - 16px), 620px);
     background: transparent;
     border: 0;
     border-radius: 0;
-    padding: 0 6px;
+    padding: 0;
     z-index: 10;
     pointer-events: none;
     text-align: center;
@@ -90,7 +90,7 @@
     display: inline-block;
     font-size: 30px;
     font-weight: 900;
-    letter-spacing: 1px;
+    letter-spacing: 0.5px;
     line-height: 1.55;
     white-space: nowrap;
     overflow: visible;
@@ -118,7 +118,8 @@
     font-size: clamp(13px, 3.4vw, 16px);
     font-weight: 800;
     color: #fff;
-    margin-top: 2.6em;
+    margin-top: calc(var(--lyric-size, 30px) * 0.42);
+    line-height: 1.6;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -128,7 +129,7 @@
   }
   #lyric-current-wrap ruby, #lyric-next ruby { ruby-position: over; }
   #lyric-current-wrap rt, #lyric-next rt {
-    font-size: 0.48em;
+    font-size: 0.44em;
     line-height: 1;
     letter-spacing: 0;
     color: #fff2a8;
@@ -136,6 +137,7 @@
     text-shadow: 0 0 4px #000;
   }
   #lyric-fill rt { color: #fff2a8; }
+  #lyric-next rt { font-size: 0.55em; -webkit-text-stroke: 0.4px #fff; }
   #album-art {
     position: fixed; left: 14px; top: 14px; width: 44px; height: 44px;
     object-fit: cover; z-index: 7; display: none; pointer-events: none;
@@ -641,24 +643,40 @@
   ];
 
   const lyricWrap = document.getElementById('lyric-current-wrap');
+  // 歌詞の文字の大きさ：歌う歌詞のうち いちばん長い行（「暮れかかる 左近の川に カヌー浮く」など）が
+  // 画面の横幅いっぱいになる大きさを求め、その大きさを すべての歌詞に使います（ルビ・次の歌詞もそれに合わせます）
+  //   ・「♪ イントロ」「♪ 間奏」などの行は、はみ出すときだけ その行を小さくします
+  let LYRIC_SIZES = [], LYRIC_COMMON = 30, LYRIC_TITLE_SIZE = 30, activeLyricIndex = -1;
   function fitAllLyricsToOneLine() {
+    const BASE = 40;
     const probe = document.createElement('div');
     probe.style.cssText = [
       'position:fixed','left:-10000px','top:0','visibility:hidden',
-      'white-space:nowrap','display:inline-block','font-size:30px',
-      'font-weight:900','letter-spacing:1px','line-height:1.55',
+      'white-space:nowrap','display:inline-block','font-size:' + BASE + 'px',
+      'font-weight:900','letter-spacing:0.5px','line-height:1.55','-webkit-text-stroke:2.2px #fff',
       "font-family:'Hiragino Kaku Gothic ProN','Meiryo',sans-serif"
     ].join(';');
+    const st = document.createElement('style');
+    st.textContent = '.edo-lyric-probe rt{font-size:0.44em;letter-spacing:0}';
+    probe.className = 'edo-lyric-probe';
+    document.head.appendChild(st);
     document.body.appendChild(probe);
+    const widthOf = html => { probe.innerHTML = html; return Math.max(probe.scrollWidth, probe.getBoundingClientRect().width); };
+    const widths = LYRICS.map(l => widthOf(lyricHTML(l.text)));
+    const titleW = widthOf('♪ 江戸川歩けば / M.Tsuda');
+    probe.remove(); st.remove();
+    const header = document.getElementById('lyric-header');
+    const hw = header ? header.clientWidth : Math.min(window.innerWidth * 0.96, 620);
+    const available = Math.max(120, hw - 6);      // 白いふちどりの分を引きます
     let widest = 1;
-    for (const lyric of LYRICS) {
-      probe.innerHTML = lyricHTML(lyric.text);
-      widest = Math.max(widest, probe.scrollWidth, probe.getBoundingClientRect().width);
-    }
-    probe.remove();
-    const available = Math.max(120, Math.min(window.innerWidth * 0.92, 600) - 16);
-    const commonSize = Math.min(30, 30 * available / widest);
-    lyricWrap.style.fontSize = Math.max(12, commonSize).toFixed(2) + 'px';
+    LYRICS.forEach((l, i) => { if (!/^♪/.test(l.text)) widest = Math.max(widest, widths[i]); });
+    LYRIC_COMMON = Math.max(12, Math.min(64, BASE * available / widest));
+    LYRIC_SIZES = widths.map(w => Math.min(LYRIC_COMMON, BASE * available / w));
+    LYRIC_TITLE_SIZE = Math.min(LYRIC_COMMON, BASE * available / titleW);
+    lyricWrap.style.fontSize = ((activeLyricIndex >= 0 ? LYRIC_SIZES[activeLyricIndex] : LYRIC_TITLE_SIZE) || LYRIC_COMMON).toFixed(2) + 'px';
+    // 次の歌詞：歌詞の0.55倍（ルビも同じ割合）
+    lyricNext.style.fontSize = Math.max(11, LYRIC_COMMON * 0.55).toFixed(2) + 'px';
+    document.documentElement.style.setProperty('--lyric-size', LYRIC_COMMON.toFixed(2) + 'px');
   }
   fitAllLyricsToOneLine();
   window.addEventListener('resize', fitAllLyricsToOneLine);
@@ -1370,6 +1388,8 @@
     return { root, train, len: 6 * (CAR + GAP), span: L };
   }
   const railBridge = createRailBridge();
+  const BRIDGE_MIN = 1 / 3;
+  railBridge.root.scale.setScalar(BRIDGE_MIN);
   window.__EDO_TRAIN = railBridge;
   function updateTrain(nowMs) {
     const T = nowMs / 1000, PERIOD = 10;
@@ -2491,7 +2511,6 @@
   // ==========================================
   // カラオケ歌詞同期更新
   // ==========================================
-  let activeLyricIndex = -1;
   function updateKaraokeLyrics(currentTime) {
     let idx = 0;
     for (let i = 0; i < LYRICS.length; i++) {
@@ -2503,6 +2522,7 @@
 
     if (activeLyricIndex !== idx) {
       activeLyricIndex = idx;
+      lyricWrap.style.fontSize = (LYRIC_SIZES[idx] || LYRIC_COMMON).toFixed(2) + 'px';
       lyricBase.innerHTML = lyricHTML(cur.text);
       lyricFill.innerHTML = lyricHTML(cur.text);
       lyricNext.innerHTML = next ? lyricHTML(next.text) : '♪ 完奏間近';
@@ -2651,6 +2671,13 @@
     }
 
     updateTrain(now);
+    // 線路橋と電車：曲のはじめは今の3分の1ほどの大きさ → 曲の最後で今の大きさに（だんだん近づいてくるように）
+    {
+      const dur = (audio.duration && isFinite(audio.duration)) ? audio.duration : 180;
+      const prog = Math.min(1, Math.max(0, currentTime / dur));
+      const ease = prog;
+      railBridge.root.scale.setScalar(BRIDGE_MIN + (1 - BRIDGE_MIN) * ease);
+    }
 
     if (isPlaying && !isPaused && !isCountingDown) {
       // 間奏の交差点（赤信号で止まっているあいだは、道路・沿道も止まります）
