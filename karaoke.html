@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>下町ストリート・ビート</title>
+<style>
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #1a2436;
+    font-family: 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+  }
+  #gameCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+  /* スマホブラウザで音声ブロックされないよう画面内に最小限の可視状態で配置 */
+  #player-wrapper {
+    position: fixed;
+    top: 76px;
+    left: 10px;
+    width: 120px;
+    height: 68px;
+    z-index: 12;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 180, 60, 0.5);
+    background: #000;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  }
+  #player-wrapper iframe {
+    width: 100%;
+    height: 100%;
+  }
+  /* カラオケ風歌詞ヘッダー */
+  #karaokeHeader {
+    position: fixed;
+    top: 150px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(94%, 480px);
+    background: rgba(15, 22, 34, 0.78);
+    border: 1px solid rgba(255, 180, 60, 0.45);
+    border-radius: 10px;
+    padding: 8px 14px;
+    text-align: center;
+    z-index: 12;
+    pointer-events: none;
+    backdrop-filter: blur(4px);
+  }
+  #lyricCurrentWrap {
+    position: relative;
+    display: inline-block;
+    font-size: 16px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    max-width: 100%;
+  }
+  #lyricBase {
+    color: rgba(255, 255, 255, 0.35);
+    text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+  }
+  #lyricFill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0%;
+    overflow: hidden;
+    white-space: nowrap;
+    color: #ffd32a;
+    text-shadow: 0 0 8px rgba(255, 165, 2, 0.85), 0 1px 2px #000;
+  }
+  #lyricNext {
+    font-size: 11px;
+    color: #b8c6db;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 22, 34, 0.88);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    z-index: 30;
+    text-align: center;
+    padding: 20px;
+  }
+  #overlay h1 {
+    font-size: 26px;
+    margin: 0 0 10px;
+    letter-spacing: 2px;
+    text-shadow: 0 2px 10px rgba(255, 180, 60, 0.6);
+  }
+  #overlay p {
+    font-size: 14px;
+    color: #d0d8e8;
+    margin: 0 0 20px;
+    line-height: 1.6;
+  }
+  #errorMsg {
+    font-size: 12px;
+    color: #ff7675;
+    margin: 0 0 16px;
+    line-height: 1.5;
+    max-width: 340px;
+  }
+  #startBtn {
+    background: linear-gradient(135deg, #ff7b00, #ff3d00);
+    color: #fff;
+    border: none;
+    border-radius: 30px;
+    padding: 14px 42px;
+    font-size: 18px;
+    font-weight: bold;
+    box-shadow: 0 4px 15px rgba(255, 90, 0, 0.5);
+    cursor: pointer;
+  }
+  #startBtn:disabled {
+    background: #555;
+    box-shadow: none;
+  }
+  #menuBtn {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    width: 42px;
+    height: 42px;
+    background: linear-gradient(135deg, #d9534f, #b52b27);
+    border: 2px solid #ffd584;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+    z-index: 25;
+    cursor: pointer;
+  }
+  #menuBtn span {
+    display: block;
+    width: 22px;
+    height: 3px;
+    background: #fff;
+    border-radius: 2px;
+  }
+</style>
+</head>
+<body>
+
+<div id="player-wrapper">
+  <div id="yt-player"></div>
+</div>
+
+<div id="karaokeHeader">
+  <div id="lyricCurrentWrap">
+    <div id="lyricBase">♪ イントロ再生中...</div>
+    <div id="lyricFill">♪ イントロ再生中...</div>
+  </div>
+  <div id="lyricNext">次は：ここに歌詞が表示されます</div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<button id="menuBtn" aria-label="一時停止/再開">
+  <span></span><span></span><span></span>
+</button>
+
+<div id="overlay">
+  <h1 id="overlayTitle">下町ストリート・ビート</h1>
+  <p id="overlayDesc">YouTube音源を読み込み中...<br>※音が出ない場合はマナーモード解除＆音量をご確認ください</p>
+  <div id="errorMsg"></div>
+  <button id="startBtn" disabled>読み込み中...</button>
+</div>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+(() => {
+  const VIDEO_ID = '4YQjtu3vBq4';
+  const LANE_COUNT = 4;
+  const NOTE_TRAVEL_TIME = 1.65;
+
+  const HIT_PERFECT = 0.085;
+  const HIT_GREAT = 0.16;
+  const HIT_GOOD = 0.24;
+
+  // ==========================================
+  // カラオケ歌詞タイムライン（秒単位）
+  // ご自身の楽曲の実際の歌詞・タイミングに合わせて編集してください
+  // ==========================================
+  const LYRICS = [
+    { start: 0.0,  end: 8.0,  text: '♪ イントロ 〜 夕暮れの下町ロード 〜' },
+    { start: 8.0,  end: 14.0, text: '川面（かわも）に映る 茜（あかね）の空' },
+    { start: 14.0, end: 20.0, text: '商店街の提灯（ちょうちん） 灯りだす頃' },
+    { start: 20.0, end: 26.0, text: 'お寺の鐘が 遠くで響いて' },
+    { start: 26.0, end: 32.0, text: 'アスファルト蹴って リズム刻もう' },
+    { start: 32.0, end: 40.0, text: '♪ ここに実際の歌詞と秒数を入力できます' }
+  ];
+
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlayTitle');
+  const overlayDesc = document.getElementById('overlayDesc');
+  const errorMsg = document.getElementById('errorMsg');
+  const startBtn = document.getElementById('startBtn');
+  const menuBtn = document.getElementById('menuBtn');
+  const lyricBase = document.getElementById('lyricBase');
+  const lyricFill = document.getElementById('lyricFill');
+  const lyricNext = document.getElementById('lyricNext');
+
+  let width = 0, height = 0, dpr = 1;
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  let player = null;
+  let isPlayerReady = false;
+  let isPlaying = false;
+  let isPaused = false;
+  let songTitle = 'オリジナル楽曲 (4YQjtu3vBq4)';
+  let songDuration = 120;
+
+  let score = 0;
+  let combo = 0;
+  let maxCombo = 0;
+  let notes = [];
+  let judgments = [];
+  let laneFlashes = [0, 0, 0, 0];
+  let activeHolds = [null, null, null, null];
+  let roadScroll = 0;
+
+  // ローカルファイル直開き警告
+  if (location.protocol === 'file:') {
+    errorMsg.textContent = '※注意: file:// で直接開くとYouTubeの仕様で再生がブロックされます。GitHub Pagesやローカルサーバー(http://)経由で開いてください。';
+  }
+
+  function updateLyrics(currentTime) {
+    if (!LYRICS || LYRICS.length === 0) return;
+    let idx = -1;
+    for (let i = 0; i < LYRICS.length; i++) {
+      if (currentTime >= LYRICS[i].start && currentTime < LYRICS[i].end) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx === -1) {
+      if (currentTime < LYRICS[0].start) {
+        lyricBase.textContent = '♪ 待機中...';
+        lyricFill.textContent = '♪ 待機中...';
+        lyricFill.style.width = '0%';
+        lyricNext.textContent = '次: ' + LYRICS[0].text;
+      } else {
+        const last = LYRICS[LYRICS.length - 1];
+        lyricBase.textContent = last.text;
+        lyricFill.textContent = last.text;
+        lyricFill.style.width = '100%';
+        lyricNext.textContent = '♪ アウトロ';
+      }
+      return;
+    }
+
+    const cur = LYRICS[idx];
+    const next = LYRICS[idx + 1];
+    const progress = Math.min(100, Math.max(0, ((currentTime - cur.start) / (cur.end - cur.start)) * 100));
+
+    lyricBase.textContent = cur.text;
+    lyricFill.textContent = cur.text;
+    lyricFill.style.width = progress.toFixed(1) + '%';
+    lyricNext.textContent = next ? ('次: ' + next.text) : '♪ ラストフレーズ';
+  }
+
+  function generateChart(duration) {
+    const chart = [];
+    const bpm = 124;
+    const beat = 60 / bpm;
+    let t = 2.5;
+    let step = 0;
+
+    while (t < duration - 2.0) {
+      const pattern = step % 16;
+      const lane = (step * 3 + Math.floor(step / 4)) % LANE_COUNT;
+
+      if (pattern === 0 || pattern === 8) {
+        const holdLen = beat * 2;
+        chart.push({
+          time: t,
+          endTime: t + holdLen,
+          lane: lane,
+          type: 'hold',
+          hit: false,
+          holding: false,
+          completed: false,
+          missed: false
+        });
+        if (pattern === 8) {
+          chart.push({
+            time: t + beat,
+            endTime: t + beat,
+            lane: (lane + 2) % LANE_COUNT,
+            type: 'tap',
+            hit: false,
+            missed: false
+          });
+        }
+        t += beat * 2;
+        step += 2;
+      } else {
+        chart.push({
+          time: t,
+          endTime: t,
+          lane: lane,
+          type: 'tap',
+          hit: false,
+          missed: false
+        });
+        if (pattern === 6 || pattern === 14) {
+          chart.push({
+            time: t,
+            endTime: t,
+            lane: (lane + 1) % LANE_COUNT,
+            type: 'tap',
+            hit: false,
+            missed: false
+          });
+        }
+        t += (pattern % 4 === 2) ? beat * 0.5 : beat;
+        step++;
+      }
+    }
+    return chart;
+  }
+
+  window.onYouTubeIframeAPIReady = () => {
+    player = new YT.Player('yt-player', {
+      videoId: VIDEO_ID,
+      playerVars: {
+        playsinline: 1,
+        controls: 1,
+        disablekb: 1,
+        rel: 0,
+        origin: window.location.origin
+      },
+      events: {
+        onReady: (e) => {
+          isPlayerReady = true;
+          const data = e.target.getVideoData();
+          if (data && data.title) songTitle = data.title;
+          startBtn.disabled = false;
+          startBtn.textContent = 'START';
+          overlayDesc.innerHTML = '♪ ' + songTitle + '<br>画面下の道路をタップして演奏しよう！';
+        },
+        onStateChange: (e) => {
+          if (e.data === YT.PlayerState.PLAYING) {
+            const d = player.getDuration();
+            if (d > 0 && notes.length === 0) {
+              songDuration = d;
+              notes = generateChart(songDuration);
+            }
+          } else if (e.data === YT.PlayerState.ENDED) {
+            finishGame();
+          }
+        },
+        onError: (e) => {
+          errorMsg.textContent = 'YouTube再生エラー (コード: ' + e.data + ')。YouTube側で外部埋め込み再生が許可されているかご確認ください。';
+        }
+      }
+    });
+  };
+
+  startBtn.addEventListener('click', () => {
+    if (!isPlayerReady) return;
+    score = 0;
+    combo = 0;
+    maxCombo = 0;
+    judgments = [];
+    activeHolds = [null, null, null, null];
+    notes = [];
+    isPlaying = true;
+    isPaused = false;
+    overlay.style.display = 'none';
+    player.unMute();
+    player.setVolume(100);
+    player.seekTo(0, true);
+    player.playVideo();
+  });
+
+  menuBtn.addEventListener('click', () => {
+    if (!isPlaying) return;
+    if (!isPaused) {
+      isPaused = true;
+      player.pauseVideo();
+      overlayTitle.textContent = 'PAUSE';
+      overlayDesc.textContent = '一時停止中（再開する場合は右上の≡ボタン）';
+      startBtn.textContent = '最初からやり直す';
+      overlay.style.display = 'flex';
+    } else {
+      isPaused = false;
+      overlay.style.display = 'none';
+      player.playVideo();
+    }
+  });
+
+  function finishGame() {
+    isPlaying = false;
+    overlayTitle.textContent = 'FINISH!';
+    overlayDesc.innerHTML = 'SCORE: <b>' + String(score).padStart(8, '0') + '</b><br>MAX COMBO: <b>' + maxCombo + '</b>';
+    startBtn.textContent = 'もう一度プレイ';
+    overlay.style.display = 'flex';
+  }
+
+  function getRoadMetrics() {
+    const horizonY = height * 0.30;
+    const hitY = height * 0.85;
+    const vanishX = width * 0.5;
+    const topHalfW = Math.min(width * 0.14, 70);
+    const hitHalfW = Math.min(width * 0.45, 250);
+    return { horizonY, hitY, vanishX, topHalfW, hitHalfW };
+  }
+
+  function projectY(progress, m) {
+    const curved = Math.pow(Math.max(0, progress), 1.85);
+    return m.horizonY + (m.hitY - m.horizonY) * curved;
+  }
+
+  function getRoadHalfWidthAtY(y, m) {
+    const ratio = (y - m.horizonY) / (m.hitY - m.horizonY);
+    return m.topHalfW + (m.hitHalfW - m.topHalfW) * ratio;
+  }
+
+  function getLaneFromX(clientX) {
+    const m = getRoadMetrics();
+    const leftEdge = m.vanishX - m.hitHalfW * 1.15;
+    const rightEdge = m.vanishX + m.hitHalfW * 1.15;
+    if (clientX < leftEdge || clientX > rightEdge) return -1;
+    const norm = (clientX - leftEdge) / (rightEdge - leftEdge);
+    return Math.min(LANE_COUNT - 1, Math.max(0, Math.floor(norm * LANE_COUNT)));
+  }
+
+  function triggerHit(lane) {
+    if (!isPlaying || isPaused || lane < 0) return;
+    laneFlashes[lane] = 1.0;
+
+    const currentTime = player ? player.getCurrentTime() : 0;
+    let targetNote = null;
+    let minDiff = Infinity;
+
+    for (const n of notes) {
+      if (n.lane !== lane || n.hit || n.missed) continue;
+      const diff = Math.abs(n.time - currentTime);
+      if (diff <= HIT_GOOD && diff < minDiff) {
+        minDiff = diff;
+        targetNote = n;
+      }
+    }
+
+    if (!targetNote) return;
+
+    targetNote.hit = true;
+    if (targetNote.type === 'hold') {
+      targetNote.holding = true;
+      activeHolds[lane] = targetNote;
+    }
+
+    let label = 'GOOD', color = '#7bed9f', pts = 300;
+    if (minDiff <= HIT_PERFECT) {
+      label = 'PERFECT';
+      color = '#ffd32a';
+      pts = 1000;
+    } else if (minDiff <= HIT_GREAT) {
+      label = 'GREAT';
+      color = '#ff7f50';
+      pts = 700;
+    }
+
+    combo++;
+    if (combo > maxCombo) maxCombo = combo;
+    score += pts + Math.min(combo, 100) * 5;
+    judgments.push({ lane, text: label, color, born: performance.now() });
+  }
+
+  function releaseLane(lane) {
+    if (lane < 0) return;
+    const holdNote = activeHolds[lane];
+    if (holdNote && holdNote.holding && !holdNote.completed) {
+      const currentTime = player ? player.getCurrentTime() : 0;
+      if (currentTime >= holdNote.endTime - HIT_GOOD) {
+        holdNote.completed = true;
+        combo++;
+        if (combo > maxCombo) maxCombo = combo;
+        score += 1000;
+        judgments.push({ lane, text: 'PERFECT', color: '#ffd32a', born: performance.now() });
+      }
+      holdNote.holding = false;
+      activeHolds[lane] = null;
+    }
+  }
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) triggerHit(getLaneFromX(t.clientX));
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) releaseLane(getLaneFromX(t.clientX));
+  }, { passive: false });
+
+  canvas.addEventListener('mousedown', (e) => triggerHit(getLaneFromX(e.clientX)));
+  canvas.addEventListener('mouseup', (e) => releaseLane(getLaneFromX(e.clientX)));
+
+  function drawBackground(m) {
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, m.horizonY);
+    skyGrad.addColorStop(0, '#182848');
+    skyGrad.addColorStop(0.6, '#4b6cb7');
+    skyGrad.addColorStop(1, '#f39c6b');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, width, m.horizonY);
+
+    ctx.fillStyle = '#24344d';
+    ctx.beginPath();
+    ctx.moveTo(0, m.horizonY);
+    ctx.lineTo(0, m.horizonY - 22);
+    ctx.quadraticCurveTo(width * 0.25, m.horizonY - 45, width * 0.5, m.horizonY - 18);
+    ctx.quadraticCurveTo(width * 0.78, m.horizonY - 38, width, m.horizonY - 15);
+    ctx.lineTo(width, m.horizonY);
+    ctx.fill();
+
+    ctx.fillStyle = '#233329';
+    ctx.fillRect(0, m.horizonY, width, height - m.horizonY);
+
+    ctx.fillStyle = '#1b4f72';
+    ctx.beginPath();
+    ctx.moveTo(0, m.horizonY + 8);
+    ctx.lineTo(m.vanishX - m.topHalfW * 1.4, m.horizonY);
+    ctx.lineTo(m.vanishX - m.hitHalfW * 1.25, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(133, 193, 233, 0.35)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 8; i++) {
+      const p = ((i / 8) + roadScroll * 0.35) % 1;
+      const wy = projectY(p, m);
+      const halfW = getRoadHalfWidthAtY(wy, m);
+      const rx = m.vanishX - halfW * 1.6 - p * 40;
+      ctx.beginPath();
+      ctx.moveTo(rx - 25 * p, wy);
+      ctx.lineTo(rx + 15 * p, wy);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#6c7a89';
+    ctx.beginPath();
+    ctx.moveTo(m.vanishX - m.topHalfW * 1.4, m.horizonY);
+    ctx.lineTo(m.vanishX - m.topHalfW, m.horizonY);
+    ctx.lineTo(m.vanishX - m.hitHalfW, height);
+    ctx.lineTo(m.vanishX - m.hitHalfW * 1.25, height);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#5c6670';
+    ctx.beginPath();
+    ctx.moveTo(m.vanishX + m.topHalfW, m.horizonY);
+    ctx.lineTo(width, m.horizonY + 12);
+    ctx.lineTo(width, height);
+    ctx.lineTo(m.vanishX + m.hitHalfW, height);
+    ctx.closePath();
+    ctx.fill();
+
+    drawTemple(m.vanishX - m.topHalfW * 2.3, m.horizonY);
+    drawShotengai(m);
+
+    const topL = m.vanishX - m.topHalfW;
+    const topR = m.vanishX + m.topHalfW;
+    const botHalfW = getRoadHalfWidthAtY(height, m);
+    const botL = m.vanishX - botHalfW;
+    const botR = m.vanishX + botHalfW;
+
+    const roadGrad = ctx.createLinearGradient(0, m.horizonY, 0, height);
+    roadGrad.addColorStop(0, '#2c3035');
+    roadGrad.addColorStop(0.5, '#363b42');
+    roadGrad.addColorStop(1, '#25292e');
+    ctx.fillStyle = roadGrad;
+    ctx.beginPath();
+    ctx.moveTo(topL, m.horizonY);
+    ctx.lineTo(topR, m.horizonY);
+    ctx.lineTo(botR, height);
+    ctx.lineTo(botL, height);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#e6e9ef';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(topL + 2, m.horizonY);
+    ctx.lineTo(botL + 6, height);
+    ctx.moveTo(topR - 2, m.horizonY);
+    ctx.lineTo(botR - 6, height);
+    ctx.stroke();
+
+    for (let i = 1; i < LANE_COUNT; i++) {
+      const ratio = i / LANE_COUNT;
+      const tx = topL + (topR - topL) * ratio;
+      const bx = botL + (botR - botL) * ratio;
+      ctx.save();
+      if (i === 2) {
+        ctx.strokeStyle = 'rgba(243, 156, 18, 0.85)';
+        ctx.lineWidth = 2.5;
+      } else {
+        ctx.strokeStyle = 'rgba(236, 240, 241, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([18, 22]);
+        ctx.lineDashOffset = -roadScroll * 180;
+      }
+      ctx.beginPath();
+      ctx.moveTo(tx, m.horizonY);
+      ctx.lineTo(bx, height);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawTemple(tx, hy) {
+    ctx.save();
+    ctx.fillStyle = '#1f2633';
+    ctx.beginPath();
+    ctx.moveTo(tx - 48, hy - 14);
+    ctx.quadraticCurveTo(tx, hy - 22, tx + 48, hy - 14);
+    ctx.lineTo(tx + 36, hy - 26);
+    ctx.quadraticCurveTo(tx, hy - 32, tx - 36, hy - 26);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#2d3646';
+    ctx.fillRect(tx - 30, hy - 14, 60, 14);
+
+    ctx.fillStyle = '#1a202c';
+    ctx.fillRect(tx - 58, hy - 36, 12, 36);
+    for (let r = 0; r < 3; r++) {
+      const ry = hy - 14 - r * 10;
+      ctx.beginPath();
+      ctx.moveTo(tx - 66, ry);
+      ctx.lineTo(tx - 38, ry);
+      ctx.lineTo(tx - 43, ry - 4);
+      ctx.lineTo(tx - 61, ry - 4);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawShotengai(m) {
+    const shopColors = ['#8e44ad', '#c0392b', '#d35400', '#2980b9', '#16a085'];
+    const shopCount = 6;
+    for (let i = 0; i < shopCount; i++) {
+      const p = ((i / shopCount) + roadScroll * 0.5) % 1;
+      const y = projectY(p, m);
+      const halfW = getRoadHalfWidthAtY(y, m);
+      const scale = 0.22 + p * 1.05;
+      const shopX = m.vanishX + halfW + 10 * scale;
+      const shopW = 75 * scale;
+      const shopH = 68 * scale;
+
+      ctx.fillStyle = '#343d46';
+      ctx.fillRect(shopX, y - shopH, shopW, shopH);
+
+      ctx.fillStyle = shopColors[i % shopColors.length];
+      ctx.beginPath();
+      ctx.moveTo(shopX - 4 * scale, y - shopH * 0.48);
+      ctx.lineTo(shopX + shopW, y - shopH * 0.58);
+      ctx.lineTo(shopX + shopW, y - shopH * 0.42);
+      ctx.lineTo(shopX - 4 * scale, y - shopH * 0.35);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 223, 128, 0.75)';
+      ctx.fillRect(shopX + 4 * scale, y - shopH * 0.32, shopW * 0.65, shopH * 0.3);
+
+      ctx.fillStyle = '#ff3b30';
+      ctx.beginPath();
+      ctx.arc(shopX + 2 * scale, y - shopH * 0.32, 3.5 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawGameElements(m, currentTime) {
+    const hitHalfW = m.hitHalfW;
+    const hitL = m.vanishX - hitHalfW;
+    const hitR = m.vanishX + hitHalfW;
+    const laneW = (hitR - hitL) / LANE_COUNT;
+
+    for (let i = 0; i < LANE_COUNT; i++) {
+      if (laneFlashes[i] > 0.01) {
+        const topHalf = m.topHalfW;
+        const tL = m.vanishX - topHalf + (topHalf * 2 / LANE_COUNT) * i;
+        const tR = tL + (topHalf * 2 / LANE_COUNT);
+        const bL = hitL + laneW * i;
+        const bR = bL + laneW;
+
+        const grad = ctx.createLinearGradient(0, m.horizonY, 0, m.hitY);
+        grad.addColorStop(0, 'rgba(255, 200, 80, 0)');
+        grad.addColorStop(1, 'rgba(255, 200, 80, ' + (laneFlashes[i] * 0.38) + ')');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(tL, m.horizonY);
+        ctx.lineTo(tR, m.horizonY);
+        ctx.lineTo(bR, m.hitY);
+        ctx.lineTo(bL, m.hitY);
+        ctx.closePath();
+        ctx.fill();
+
+        laneFlashes[i] *= 0.86;
+      }
+    }
+
+    if (combo > 0) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.font = 'bold 54px sans-serif';
+      ctx.fillText(combo, m.vanishX, m.horizonY + (m.hitY - m.horizonY) * 0.56);
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText('COMBO', m.vanishX, m.horizonY + (m.hitY - m.horizonY) * 0.56 + 20);
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.shadowColor = '#ff9f1a';
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = '#fff5d6';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(hitL, m.hitY);
+    ctx.lineTo(hitR, m.hitY);
+    ctx.stroke();
+    ctx.restore();
+
+    for (const n of notes) {
+      if (n.missed || (n.type === 'tap' && n.hit) || n.completed) continue;
+
+      if (!n.hit && currentTime - n.time > HIT_GOOD) {
+        n.missed = true;
+        combo = 0;
+        judgments.push({ lane: n.lane, text: 'MISS', color: '#a4b0be', born: performance.now() });
+        continue;
+      }
+
+      const startTime = n.holding ? currentTime : n.time;
+      const progressHead = 1 - (startTime - currentTime) / NOTE_TRAVEL_TIME;
+      const progressTail = 1 - (n.endTime - currentTime) / NOTE_TRAVEL_TIME;
+
+      if (progressHead < 0 && progressTail < 0) continue;
+
+      const yHead = projectY(Math.min(1.12, Math.max(0, progressHead)), m);
+      const yTail = projectY(Math.min(1.12, Math.max(0, progressTail)), m);
+
+      const halfHead = getRoadHalfWidthAtY(yHead, m);
+      const halfTail = getRoadHalfWidthAtY(yTail, m);
+
+      const headLaneW = (halfHead * 2) / LANE_COUNT;
+      const tailLaneW = (halfTail * 2) / LANE_COUNT;
+
+      const xHeadL = m.vanishX - halfHead + headLaneW * n.lane + 3;
+      const xHeadR = xHeadL + headLaneW - 6;
+
+      if (n.type === 'hold') {
+        const xTailL = m.vanishX - halfTail + tailLaneW * n.lane + 3;
+        const xTailR = xTailL + tailLaneW - 6;
+
+        ctx.fillStyle = n.holding ? 'rgba(255, 211, 42, 0.7)' : 'rgba(255, 165, 2, 0.52)';
+        ctx.beginPath();
+        ctx.moveTo(xTailL, yTail);
+        ctx.lineTo(xTailR, yTail);
+        ctx.lineTo(xHeadR, yHead);
+        ctx.lineTo(xHeadL, yHead);
+        ctx.closePath();
+        ctx.fill();
+
+        if (n.holding && currentTime >= n.endTime) {
+          n.completed = true;
+          n.holding = false;
+          activeHolds[n.lane] = null;
+          combo++;
+          if (combo > maxCombo) maxCombo = combo;
+          score += 1000;
+          judgments.push({ lane: n.lane, text: 'PERFECT', color: '#ffd32a', born: performance.now() });
+        }
+      }
+
+      const noteH = Math.max(5, 12 * Math.pow(Math.max(0.1, progressHead), 1.3));
+      const isOuter = (n.lane === 0 || n.lane === 3);
+      ctx.save();
+      ctx.fillStyle = n.type === 'hold' ? '#ffd32a' : (isOuter ? '#ff4757' : '#ffa502');
+      ctx.shadowColor = ctx.fillStyle;
+      ctx.shadowBlur = 10;
+      ctx.fillRect(xHeadL, yHead - noteH / 2, xHeadR - xHeadL, noteH);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(xHeadL + 4, yHead - noteH * 0.2, (xHeadR - xHeadL) - 8, noteH * 0.4);
+      ctx.restore();
+    }
+
+    const now = performance.now();
+    judgments = judgments.filter(j => now - j.born < 450);
+    for (const j of judgments) {
+      const elapsed = (now - j.born) / 450;
+      const jx = hitL + laneW * (j.lane + 0.5);
+      const jy = m.hitY - 26 - elapsed * 24;
+      ctx.save();
+      ctx.globalAlpha = 1 - elapsed;
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillStyle = j.color;
+      ctx.shadowColor = '#000';
+      ctx.shadowBlur = 4;
+      ctx.fillText(j.text, jx, jy);
+      ctx.restore();
+    }
+
+    drawTopLeftHUD();
+  }
+
+  function drawTopLeftHUD() {
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 26, 38, 0.85)';
+    ctx.beginPath();
+    ctx.moveTo(10, 10);
+    ctx.lineTo(Math.min(width - 65, 290), 10);
+    ctx.lineTo(Math.min(width - 75, 275), 42);
+    ctx.lineTo(10, 42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#ff9f1a';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#d63031';
+    ctx.fillRect(14, 14, 24, 24);
+    ctx.fillStyle = '#ffeaa7';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('祭', 19, 31);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 12px sans-serif';
+    const displayTitle = songTitle.length > 18 ? songTitle.slice(0, 18) + '…' : songTitle;
+    ctx.fillText(displayTitle, 45, 30);
+
+    ctx.fillStyle = '#ffd32a';
+    ctx.font = 'bold 22px monospace';
+    ctx.shadowColor = 'rgba(0,0,0,0.8)';
+    ctx.shadowBlur = 4;
+    ctx.fillText(String(score).padStart(8, '0'), 14, 68);
+    ctx.restore();
+  }
+
+  let lastFrame = performance.now();
+  function loop(now) {
+    const dt = (now - lastFrame) / 1000;
+    lastFrame = now;
+
+    if (isPlaying && !isPaused) {
+      roadScroll = (roadScroll + dt * 0.9) % 1;
+    }
+
+    const m = getRoadMetrics();
+    const currentTime = (isPlaying && player && player.getCurrentTime) ? player.getCurrentTime() : 0;
+
+    updateLyrics(currentTime);
+
+    ctx.clearRect(0, 0, width, height);
+    drawBackground(m);
+    drawGameElements(m, currentTime);
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
