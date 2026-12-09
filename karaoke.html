@@ -14,6 +14,16 @@
 <link rel="apple-touch-icon" sizes="192x192" href="https://shulavan.github.io/img/karaoke-192.png">
 <link rel="apple-touch-icon" sizes="512x512" href="https://shulavan.github.io/img/karaoke-512.png">
 <meta name="apple-mobile-web-app-title" content="江戸川歩けば">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="karaoke.webmanifest">
+<script>
+  // アプリとしてインストールできるように（江戸川双六と同じ Service Worker：games/sw.js）
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
+</script>
 <meta name="application-name" content="江戸川歩けば">
 <link rel="canonical" href="https://shulavan.github.io/games/karaoke.html">
 <!-- OGP（LINE・X・Facebook などの共有用） -->
@@ -287,6 +297,104 @@
     font-size: 15px;
     padding: 11px 24px;
   }
+  .action-btn.karaoke {
+    background: linear-gradient(135deg, #e84393, #b0217a);
+    box-shadow: 0 4px 16px rgba(232, 67, 147, 0.45);
+  }
+  .btn-group .action-btn { padding: 12px 20px; font-size: 16px; }
+  .install-row {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    color: #e6edf7; font-size: 14px; font-weight: 700; cursor: pointer; padding: 2px 0;
+  }
+  .install-row input { width: 20px; height: 20px; accent-color: #ff7b00; margin: 0; }
+  /* じっくり聴く・カラオケ：2行の歌詞 */
+  #lyric2 {
+    position: fixed; left: 50%; top: 60%; transform: translate(-50%, -50%);
+    width: min(calc(100% - 16px), 620px); z-index: 10; pointer-events: none; text-align: center; display: none;
+    font-family: 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+  }
+  #lyric2-cur .l2row {
+    position: relative; display: block; width: max-content; margin: 0 auto; white-space: nowrap;
+    font-weight: 900; letter-spacing: 0.5px; line-height: 1.6;
+    -webkit-text-stroke: 2.2px #fff; paint-order: stroke fill;
+    text-shadow: 0 2px 5px rgba(0,0,0,.95), 0 0 10px rgba(0,0,0,.9);
+  }
+  #lyric2-cur .l2row .b { color: rgba(255, 255, 255, 0.42); }
+  #lyric2-cur .l2row .f {
+    position: absolute; top: 0; left: 0; width: 0%; overflow: hidden; white-space: nowrap; color: #ffd32a;
+    text-shadow: 0 0 8px rgba(255, 180, 0, 0.95), 0 2px 5px #000;
+  }
+  #lyric2-next {
+    margin-top: 0.5em; font-weight: 800; color: #fff; line-height: 1.6;
+    -webkit-text-stroke: 1.2px #fff; paint-order: stroke fill; text-shadow: 0 2px 5px #000, 0 0 8px #000;
+  }
+  #lyric2-next .l2row { display: block; white-space: nowrap; }
+  #lyric2 ruby { ruby-position: over; }
+  #lyric2 rt { font-size: 0.44em; line-height: 1; letter-spacing: 0; color: #fff2a8; -webkit-text-stroke: 0.7px #fff; text-shadow: 0 0 4px #000; }
+  #lyric2-next rt { font-size: 0.55em; -webkit-text-stroke: 0.4px #fff; }
+  /* 再生バー（判定ラインの位置）・⏮️ ⏸️ ⏭️・時間 */
+  #playerbar {
+    position: fixed; left: 12px; right: 12px; top: 70%; z-index: 12; display: none; pointer-events: none;
+    font-family: 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+  }
+  #playerbar .pb-track { height: 36px; margin-top: -18px; display: flex; align-items: center; touch-action: none; cursor: pointer; }
+  #playerbar .pb-rail { position: relative; width: 100%; height: 6px; border-radius: 99px; background: rgba(255,243,196,.45); box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  #playerbar .pb-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; border-radius: 99px; background: #fff3c4; }
+  #playerbar .pb-knob { position: absolute; top: 50%; left: 0%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: #fff; border: 3px solid #ff9f1a; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+  #playerbar .pb-row { position: relative; display: flex; justify-content: center; align-items: center; min-height: 40px; }
+  #playerbar .pb-ctrl { display: flex; gap: 18px; }
+  #playerbar .pb-ctrl button {
+    width: 46px; height: 40px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,.55);
+    background: rgba(18, 22, 34, .72); color: #fff; font-size: 22px; line-height: 1; cursor: pointer; padding: 0;
+  }
+  #playerbar .pb-ctrl button:active { transform: scale(.94); }
+  #playerbar .pb-time {
+    position: absolute; right: 0; top: 4px; font-weight: 900; font-size: 15px; color: #ffd32a;
+    -webkit-text-stroke: 0.6px #000; text-shadow: 0 1px 3px #000, 0 0 6px #000; font-variant-numeric: tabular-nums;
+  }
+  /* 音ゲーのときは時間だけ（判定ラインの右下） */
+  #playerbar.time-only .pb-track, #playerbar.time-only .pb-ctrl { visibility: hidden; }
+  #playerbar.time-only .pb-row { pointer-events: none; }
+  #playerbar.listen .pb-track, #playerbar.listen .pb-ctrl { pointer-events: auto; }
+  #playerbar.time-only .pb-time { top: 2px; }
+  /* カラオケ採点の結果 */
+  #kScore { position: fixed; inset: 0; z-index: 38; display: none; align-items: center; justify-content: center; justify-content: safe center; flex-direction: column; overflow-y: auto; padding: 14px 10px; background: radial-gradient(ellipse at 50% 20%, #1b3d9c 0%, #0b1440 55%, #050816 100%); }
+  #kScore.show { display: flex; }
+  #kScore .ks-box { width: min(440px, 100%); color: #eaf2ff; font-family: 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif; text-align: center;
+    border: 2px solid #38c6ff; border-radius: 18px; padding: 12px 12px 14px; background: linear-gradient(180deg, rgba(10,30,90,.85), rgba(6,14,48,.92));
+    box-shadow: 0 0 18px rgba(56,198,255,.55), inset 0 0 22px rgba(56,198,255,.18); }
+  #kScore .ks-song { border: 2px solid #38c6ff; border-radius: 999px; padding: 6px 14px; background: rgba(0,0,0,.35); text-align: left; }
+  #kScore .ks-song b { display: block; font-size: 20px; font-weight: 900; }
+  #kScore .ks-song small { font-size: 12px; opacity: .85; font-weight: 700; }
+  #kScore .ks-score { margin: 6px 0 2px; line-height: 1; white-space: nowrap; }
+  #kScore .ks-score span { font-size: 74px; font-weight: 900; letter-spacing: -1px; font-style: italic;
+    background: linear-gradient(180deg, #fff7c2 0%, #ffd23a 38%, #e59a00 60%, #ffe580 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+    -webkit-text-stroke: 1.5px #7a4a00; filter: drop-shadow(0 4px 0 #6b3c00) drop-shadow(0 6px 10px rgba(0,0,0,.5)); }
+  #kScore .ks-score i { font-style: normal; font-size: 24px; font-weight: 900; color: #fff; margin-left: 4px; }
+  #kScore .ks-who { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 18px; font-weight: 900; margin: 6px 0 2px; }
+  #kScore .ks-ava { width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,.15); display: inline-flex; align-items: center; justify-content: center; font-size: 20px; }
+  #kScore .ks-date { font-size: 12px; font-weight: 800; border: 1.5px solid #38c6ff; border-radius: 999px; padding: 2px 10px; }
+  #kScore .ks-hist { display: flex; justify-content: center; gap: 22px; font-size: 13px; font-weight: 800; color: #cfe2ff; }
+  #kScore .ks-hist b { font-size: 16px; color: #fff; }
+  #kScore canvas { width: min(300px, 80vw); height: auto; display: block; margin: 4px auto 0; }
+  #kScore .ks-sense { display: flex; align-items: center; gap: 8px; margin: 2px 8px 8px; font-weight: 900; font-size: 14px; font-style: italic; color: #ffe27a; }
+  #kScore .ks-sbar { flex: 1; height: 14px; border: 2px solid #38c6ff; border-radius: 4px; background: linear-gradient(90deg, #1a2a8a, #2464ff 45%, #6a3cff 70%, #ff3cc8); position: relative; overflow: hidden; }
+  #kScore .ks-sbar i { position: absolute; right: 0; top: 0; bottom: 0; background: #0a0f2a; width: 100%; transition: width 1s ease; }
+  #kScore .ks-report { text-align: left; border-radius: 12px; padding: 8px 12px; background: linear-gradient(180deg, rgba(255,90,140,.32), rgba(160,40,90,.35)); border: 1px solid rgba(255,160,190,.5); }
+  #kScore .ks-report small { font-weight: 900; font-size: 12px; opacity: .9; }
+  #kScore .ks-report p { margin: 2px 0 0; font-size: 15px; font-weight: 800; line-height: 1.6; }
+  #kScore .ks-prize { margin: 10px 0 0; font-size: 16px; font-weight: 900; color: #ffe27a; line-height: 1.5; }
+  #kScore .ks-prize:empty { display: none; }
+  #kScore .action-btn { width: 100%; margin-top: 10px; }
+  /* iPhone のインストール方法 */
+  #iosInstall { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(6, 9, 16, .6); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  #iosInstall.show { display: flex; }
+  #iosInstall .ii-box { width: min(360px, 94vw); background: #141b2b; color: #eef3fb; border: 2px solid rgba(255, 200, 100, .55); border-radius: 18px; padding: 18px 16px 16px; text-align: left; box-shadow: 0 16px 40px rgba(0,0,0,.6); }
+  #iosInstall .ii-t { font-size: 18px; font-weight: 900; color: #ffd32a; text-align: center; margin-bottom: 10px; }
+  #iosInstall .ii-steps { margin: 0 0 10px; padding-left: 22px; font-size: 14.5px; line-height: 1.7; }
+  #iosInstall .ii-share { display: inline-block; padding: 0 4px; border: 1px solid #8fb3ff; border-radius: 4px; color: #8fb3ff; font-weight: 800; }
+  #iosInstall .ii-note { font-size: 12px; color: #b9c4d6; line-height: 1.6; margin-bottom: 14px; }
+  #iosInstall .action-btn { width: 100%; }
   .action-btn:disabled {
     background: #555;
     box-shadow: none;
@@ -356,9 +464,58 @@
   </div>
   <div class="btn-group">
     <button id="resumeBtn" class="action-btn secondary" style="display:none;">ゲーム再開</button>
-    <button id="startBtn" class="action-btn">START（全画面）</button>
-    <button id="listenBtn" class="action-btn listen" style="display:none;">🎧 曲だけ聴く・歌う</button>
+    <button id="listenBtn" class="action-btn listen" style="display:none;">🎧 じっくり聴く（歌あり）</button>
+    <button id="startBtn" class="action-btn">🎮 音ゲーで遊ぶ（歌あり）</button>
+    <button id="karaokeBtn" class="action-btn karaoke" style="display:none;">🎤 カラオケする（曲だけ）</button>
+    <label id="installRow" class="install-row" style="display:none;"><input type="checkbox" id="installChk" checked> アプリをインストールする</label>
+    <button id="menuBackBtn" class="action-btn back" style="display:none;">← 選びなおす</button>
     <button id="backBtn" class="action-btn back" style="display:none;">江戸川双六にもどる</button>
+  </div>
+</div>
+
+<!-- 「じっくり聴く」「カラオケする」の歌詞（2行）と再生バー -->
+<div id="lyric2" aria-hidden="true">
+  <div id="lyric2-cur"></div>
+  <div id="lyric2-next"></div>
+</div>
+<div id="playerbar">
+  <div class="pb-track" id="pbTrack"><div class="pb-rail"><div class="pb-fill" id="pbFill"></div><div class="pb-knob" id="pbKnob"></div></div></div>
+  <div class="pb-row">
+    <div class="pb-ctrl" id="pbCtrl">
+      <button type="button" data-a="prev" aria-label="前の歌詞へ">⏮️</button>
+      <button type="button" data-a="play" aria-label="一時停止／再生" id="pbPlay">⏸️</button>
+      <button type="button" data-a="next" aria-label="次の歌詞へ">⏭️</button>
+    </div>
+    <div class="pb-time" id="pbTime">♪3:00</div>
+  </div>
+</div>
+
+<!-- カラオケ採点の結果 -->
+<div id="kScore" role="dialog" aria-modal="true">
+  <div class="ks-box">
+    <div class="ks-song"><b id="ksTitle">江戸川歩けば</b><small id="ksArtist">M.Tsuda</small></div>
+    <div class="ks-score"><span id="ksScore">0.000</span><i>点</i></div>
+    <div class="ks-who"><span class="ks-ava">🎤</span><span id="ksName">あなた</span><span class="ks-date" id="ksDate"></span></div>
+    <div class="ks-hist"><span>前回 <b id="ksPrev">--</b></span><span>最高 <b id="ksBest">--</b></span></div>
+    <canvas id="ksRadar" width="560" height="460"></canvas>
+    <div class="ks-sense"><span>感性</span><div class="ks-sbar"><i id="ksSense"></i></div></div>
+    <div class="ks-report"><small>分析レポート</small><p id="ksReport"></p></div>
+    <div class="ks-prize" id="ksPrize"></div>
+    <button type="button" class="action-btn" id="ksOk">OK</button>
+  </div>
+</div>
+
+<!-- iPhone・iPad：アプリのインストール方法 -->
+<div id="iosInstall" role="dialog" aria-modal="true">
+  <div class="ii-box">
+    <div class="ii-t">📲 アプリとしてインストール</div>
+    <ol class="ii-steps">
+      <li>Safari の下（または上）にある <b>共有ボタン</b>（<span class="ii-share">□↑</span>）をタップ</li>
+      <li>メニューを下へ動かして <b>「ホーム画面に追加」</b> をタップ</li>
+      <li>右上の <b>「追加」</b> をタップ</li>
+    </ol>
+    <div class="ii-note">ホーム画面の「江戸川歩けば」のアイコンから、いつでも聴けます。<br>※ Safari 以外のブラウザでは、Safari で開いてから行ってください。</div>
+    <button type="button" class="action-btn" id="iosInstallOk">わかりました（曲を再生する）</button>
   </div>
 </div>
 
@@ -481,9 +638,30 @@
   const lyricNext = document.getElementById('lyric-next');
   const listenBtn = document.getElementById('listenBtn');
   const backBtn = document.getElementById('backBtn');
-  // 聴く・歌うモード（リズムは流れず、歌詞だけ）／双六へ返す得点
+  const karaokeBtn = document.getElementById('karaokeBtn');
+  const menuBackBtn = document.getElementById('menuBackBtn');
+  const LEAD_TOP = '江戸川の街並みを歩きながら、新曲を楽しもう！<br>じっくり聴く・音ゲー・カラオケから選べます';
+  const LEAD_GAME = '歴史ある江戸川の街並みを駆け抜けるリズムゲームです！<br>道路4車線に流れてくるリズムをタップして演奏しよう！';
+  const installRow = document.getElementById('installRow');
+  const installChk = document.getElementById('installChk');
+  const lyric2 = document.getElementById('lyric2');
+  const lyric2Cur = document.getElementById('lyric2-cur');
+  const lyric2Next = document.getElementById('lyric2-next');
+  const playerbar = document.getElementById('playerbar');
+  const pbTrack = document.getElementById('pbTrack');
+  const pbFill = document.getElementById('pbFill');
+  const pbKnob = document.getElementById('pbKnob');
+  const pbPlay = document.getElementById('pbPlay');
+  const pbTime = document.getElementById('pbTime');
+  // 曲：歌あり（じっくり聴く・音ゲー）／曲だけ（カラオケ）
+  const VOCAL_URL = 'https://shulavan.github.io/data/edogawa-arukeba.mp3';
+  const INST_URL = 'https://shulavan.github.io/data/edogawa-arukeba_Instrumental.mp3';
+  // songMode：'play'（音ゲーで遊ぶ）・'listen'（じっくり聴く）・'karaoke'（カラオケする）
+  //   listenMode は「音ゲーなし」（じっくり聴く・カラオケ）のとき true
+  let songMode = 'play';
   let listenMode = false, overlayMode = 'start';
   let bestScore = 0, bestCombo = 0, played = false, listened = false, runPlayed = false;
+  let heard = false, singBest = -1;     // じっくり聴いた／カラオケ採点（最後まで歌ったときの いちばん良い点）
 
   let songTitle = '江戸川歩けば';
   let artistName = 'M.Tsuda';
@@ -516,6 +694,45 @@
     }, 120);
   }
 
+  // ボタンの出し方：start（はじめ）・finish（おわり）・pause（一時停止）・line（LINEブラウザ）
+  function setButtons(state) {
+    const show = (el, on) => { el.style.display = on ? (el === installRow ? 'flex' : 'inline-block') : 'none'; };
+    show(menuBackBtn, false);
+    if (state === 'line') {
+      show(resumeBtn, false); show(listenBtn, false); show(karaokeBtn, false); show(installRow, false); show(backBtn, false);
+      show(startBtn, true); startBtn.textContent = '標準ブラウザで起動'; startBtn.className = 'action-btn external';
+      return;
+    }
+    if (state === 'pause') {
+      overlayMode = 'pause';
+      show(listenBtn, false); show(karaokeBtn, false); show(installRow, false);
+      show(startBtn, true); startBtn.textContent = '最初からやり直す'; startBtn.className = 'action-btn';
+      show(backBtn, EMBED); backBtn.textContent = 'やめて江戸川双六にもどる';
+      return;
+    }
+    // 「音ゲーで遊ぶ」をタップしたあと：ルールと START
+    if (state === 'rules') {
+      overlayMode = 'rules';
+      overlayTitle.textContent = songTitle; overlayCredit.textContent = `作詞・作曲：${artistName}`; overlayRelease.textContent = releaseLabel;
+      overlayDesc.className = 'lead-desc'; overlayDesc.innerHTML = LEAD_GAME;
+      ruleBox.style.display = 'block';
+      show(resumeBtn, false); show(listenBtn, false); show(karaokeBtn, false);
+      show(startBtn, true); startBtn.textContent = 'START（全画面）'; startBtn.className = 'action-btn';
+      show(installRow, installOffered());
+      show(menuBackBtn, true);
+      show(backBtn, false);
+      return;
+    }
+    overlayMode = state;
+    if (state === 'start') { overlayDesc.className = 'lead-desc'; overlayDesc.innerHTML = LEAD_TOP; ruleBox.style.display = 'none'; }
+    show(resumeBtn, false);
+    show(listenBtn, true); listenBtn.textContent = '🎧 じっくり聴く（歌あり）';
+    show(startBtn, true); startBtn.textContent = '🎮 音ゲーで遊ぶ（歌あり）'; startBtn.className = 'action-btn';
+    show(karaokeBtn, true); karaokeBtn.textContent = '🎤 カラオケする（曲だけ）';
+    show(installRow, installOffered());
+    show(backBtn, EMBED); backBtn.textContent = '江戸川双六にもどる';
+  }
+
   function applyStartScreenMode() {
     overlayTitle.style.display = '';
     overlayCredit.style.display = '';
@@ -528,25 +745,81 @@
       overlayDesc.className = 'line-notice';
       overlayDesc.innerHTML = 'LINEブラウザでは音付き再生や全画面表示などが<br>制限されるため、標準ブラウザ(Safari / Chrome)の<br>スタート画面へ移動します。';
       ruleBox.style.display = 'none';
-      resumeBtn.style.display = 'none';
-      startBtn.style.display = 'inline-block';
-      startBtn.textContent = '標準ブラウザで起動';
-      startBtn.className = 'action-btn external';
-      listenBtn.style.display = 'none';
-      backBtn.style.display = 'none';
+      setButtons('line');
     } else {
-      overlayDesc.className = 'lead-desc';
-      overlayDesc.innerHTML = '歴史ある江戸川の街並みを駆け抜けるリズムゲームです！<br>道路4車線に流れてくるリズムをタップして演奏しよう！';
-      ruleBox.style.display = 'block';
-      startBtn.style.display = 'inline-block';
-      startBtn.textContent = 'START（全画面）';
-      startBtn.className = 'action-btn';
-      listenBtn.style.display = 'inline-block';
-      listenBtn.textContent = '🎧 曲だけ聴く・歌う';
-      backBtn.style.display = EMBED ? 'inline-block' : 'none';
-      backBtn.textContent = '江戸川双六にもどる';
+      setButtons('start');
     }
-    overlayMode = 'start';
+  }
+
+  // ==========================================
+  // アプリのインストール（Android・PC：インストールのダイアログ／iPhone・iPad：方法のモーダル）
+  //   ・「アプリをインストールする」は最初からチェックあり。インストール済みなら出しません
+  // ==========================================
+  const INSTALLED_KEY = 'edogawa_karaoke_installed_v1';
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = () => { try { return window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true; } catch (e) { return false; } };
+  let deferredInstall = null;
+  function installOffered() {
+    if (EMBED || isLineBrowser || isStandalone() || lsGet(INSTALLED_KEY) === '1') return false;
+    return isIOS || !!deferredInstall;
+  }
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    if (overlayMode === 'start' || overlayMode === 'finish') installRow.style.display = installOffered() ? 'flex' : 'none';
+  });
+  window.addEventListener('appinstalled', () => {
+    lsSet(INSTALLED_KEY, '1');
+    deferredInstall = null;
+    installRow.style.display = 'none';
+  });
+  if (isStandalone()) lsSet(INSTALLED_KEY, '1');
+  function showIosInstall() {
+    return new Promise((resolve) => {
+      const m = document.getElementById('iosInstall');
+      const ok = document.getElementById('iosInstallOk');
+      m.classList.add('show');
+      ok.onclick = () => { m.classList.remove('show'); resolve(); };
+    });
+  }
+  // チェックありなら、曲の前にインストール（終わったら曲を流します）
+  async function maybeInstall() {
+    if (installRow.style.display === 'none' || !installChk.checked) return;
+    if (deferredInstall) {
+      const ev = deferredInstall; deferredInstall = null;
+      try {
+        ev.prompt();
+        const choice = await ev.userChoice;
+        if (choice && choice.outcome === 'accepted') lsSet(INSTALLED_KEY, '1');
+      } catch (e) {}
+      installRow.style.display = installOffered() ? 'flex' : 'none';
+    } else if (isIOS) {
+      await showIosInstall();
+    }
+  }
+
+  // ボタンを押したときに、曲の音源を決めて音を出せる状態にしておきます（スマホの自動再生の制限のため）
+  function primeAudio(mode) {
+    const want = mode === 'karaoke' ? INST_URL : VOCAL_URL;
+    if (audio.src !== want) { audio.src = want; try { audio.load(); } catch (e) {} }
+    try {
+      audio.muted = true;
+      const pr = audio.play();
+      if (pr && pr.then) pr.then(() => { audio.pause(); audio.muted = false; }).catch(() => { audio.muted = false; });
+      else { audio.pause(); audio.muted = false; }
+    } catch (e) { audio.muted = false; }
+  }
+
+  async function launch(mode) {
+    if (isLineBrowser) { openInExternalBrowser(); return; }
+    primeAudio(mode);
+    // カラオケ：マイクで採点（使えないときは採点なしで歌えます）
+    if (mode === 'karaoke') await micStart(); else micStop();
+    await maybeInstall();
+    requestFullScreenSafe();
+    startCountdownAndMusic(mode);
   }
 
   // ==========================================
@@ -2150,20 +2423,90 @@
     hudCanvas.height = Math.floor(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     fitAllLyricsToOneLine();
+    fitLyric2();
     placeLyrics();
   }
-  // 歌詞（今の歌詞＋次の歌詞）を、判定ライン（横の白線）の下のふちと画面のいちばん下のあいだの、上下まん中に置きます
+  // ==========================================
+  // 歌詞と再生バーの位置
+  //   ・音ゲー：歌詞（今の歌詞＋次の歌詞）を、判定ライン（横の白線）の下のふちと画面のいちばん下のあいだの上下まん中
+  //   ・じっくり聴く・カラオケ：判定ラインの位置に再生バー、その下に ⏮️ ⏸️ ⏭️ と時間
+  //       2行の歌詞は、地平線（線路橋の真下）と画面のいちばん下のあいだの上下まん中（再生バーにかからないように）
+  //       「♪ イントロ」「♪ 間奏」などは、これまでどおり 白線（ボタンの下）と画面のいちばん下のあいだ
+  // ==========================================
   const lyricHeader = document.getElementById('lyric-header');
+  let LINE_Y = 0, HORIZON_Y = 0;
+  function projY(z) {
+    const v = new THREE.Vector3(0, 0.02, z).project(camera);
+    return (1 - v.y) / 2 * height;
+  }
   function placeLyrics() {
     try {
       camera.updateMatrixWorld();
-      const v = new THREE.Vector3(0, 0.02, HIT_Z + 0.175).project(camera);
-      const lineY = (1 - v.y) / 2 * height;
-      const mid = (Math.max(0, Math.min(height, lineY)) + height) / 2;
-      lyricHeader.style.top = mid.toFixed(1) + 'px';
+      LINE_Y = Math.max(0, Math.min(height, projY(HIT_Z + 0.175)));
+      HORIZON_Y = Math.max(0, Math.min(height, projY(-93)));
+      playerbar.style.top = (LINE_Y - 0.175).toFixed(1) + 'px';
+      // 音ゲーのときの歌詞、聴くモードの「♪」の行
+      let top = LINE_Y;
+      if (listenMode) {
+        const r = playerbar.getBoundingClientRect();
+        if (r.height) top = Math.min(height - 40, r.bottom);
+      }
+      lyricHeader.style.top = ((top + height) / 2).toFixed(1) + 'px';
       lyricHeader.style.bottom = 'auto';
       lyricHeader.style.transform = 'translate(-50%, -50%)';
+      // 2行の歌詞
+      const h2 = lyric2.offsetHeight || 0;
+      let c = (HORIZON_Y + height) / 2;
+      const maxBottom = LINE_Y - 22;                  // 再生バー（つまみ）にかからないように
+      if (h2 && c + h2 / 2 > maxBottom) c = Math.max(HORIZON_Y + h2 / 2, maxBottom - h2 / 2);
+      lyric2.style.top = c.toFixed(1) + 'px';
     } catch (e) {}
+  }
+
+  // ---------- 2行の歌詞（じっくり聴く・カラオケ） ----------
+  const LYRIC2 = {
+    '中川の 風が吹き抜く 西葛西': ['中川の 風が吹き抜く', '西葛西'],
+    '暮れかかる 左近の川に カヌー浮く': ['暮れかかる 左近の', '川に カヌー浮く'],
+    '印度の 笑顔溢れる 街並みに': ['印度の 笑顔溢れる', '街並みに'],
+    '夕焼けが 今日も優しく 染み渡る': ['夕焼けが 今日も', '優しく 染み渡る'],
+    '観覧車 くるり廻れば 臨海へ': ['観覧車 くるり', '廻れば 臨海へ'],
+    '潮の香が 連れて帰るよ 夢の跡': ['潮の香が 連れて', '帰るよ 夢の跡'],
+    '船堀の タワー仰げば 競艇の': ['船堀の タワー', '仰げば 競艇の'],
+    '水飛沫 熱い涙を 拭ってく': ['水飛沫 熱い涙を', '拭ってく'],
+    '金魚の郷 水を跳ねては 紅に': ['金魚の郷 水を', '跳ねては 紅に'],
+    '親水の 公園通り 影ふたつ': ['親水の 公園通り', '影ふたつ'],
+    '故郷を 遠く離れて 暮らす今日も': ['故郷を 遠く離れて', '暮らす今日も'],
+    'この街で 共に生きるの ぬくもりよ': ['この街で 共に', '生きるの ぬくもりよ'],
+    'あゝ 葛西の夜が更けてゆく': ['あゝ 葛西の夜が', '更けてゆく']
+  };
+  const twoLines = text => LYRIC2[text] || null;
+  let L2_SIZE = 30, l2Index = -1, l2Rows = [];
+  function fitLyric2() {
+    const BASE = 40;
+    const probe = document.createElement('div');
+    probe.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;white-space:nowrap;display:inline-block;font-size:" + BASE + "px;font-weight:900;letter-spacing:0.5px;line-height:1.6;-webkit-text-stroke:2.2px #fff;font-family:'Hiragino Kaku Gothic ProN','Meiryo',sans-serif";
+    const st = document.createElement('style');
+    st.textContent = '.edo-l2-probe rt{font-size:0.44em;letter-spacing:0}';
+    probe.className = 'edo-l2-probe';
+    document.head.appendChild(st); document.body.appendChild(probe);
+    let widest = 1;
+    Object.values(LYRIC2).forEach(rows => rows.forEach(r => {
+      probe.innerHTML = lyricHTML(r);
+      widest = Math.max(widest, probe.scrollWidth, probe.getBoundingClientRect().width);
+    }));
+    probe.remove(); st.remove();
+    const hw = lyric2.clientWidth || Math.min(window.innerWidth - 16, 620);
+    L2_SIZE = Math.max(14, Math.min(72, BASE * (hw - 6) / widest));
+    lyric2Cur.style.fontSize = L2_SIZE.toFixed(2) + 'px';
+    lyric2Next.style.fontSize = Math.max(11, L2_SIZE * 0.55).toFixed(2) + 'px';
+  }
+  function paintLyric2(idx) {
+    const cur = LYRICS[idx], next = LYRICS[idx + 1];
+    const rows = twoLines(cur.text) || [cur.text];
+    lyric2Cur.innerHTML = rows.map(r => '<div class="l2row"><span class="b">' + lyricHTML(r) + '</span><span class="f">' + lyricHTML(r) + '</span></div>').join('');
+    l2Rows = [...lyric2Cur.querySelectorAll('.l2row .f')].map((f, k) => ({ f, n: Math.max(1, rows[k].replace(/\s/g, '').length) }));
+    const nrows = next ? (twoLines(next.text) || [next.text]) : ['♪ 完奏間近'];
+    lyric2Next.innerHTML = nrows.map(r => '<div class="l2row">' + lyricHTML(r) + '</div>').join('');
   }
   window.addEventListener('resize', resize);
   window.addEventListener('pageshow', () => {
@@ -2211,11 +2554,18 @@
     bestCombo = Math.max(bestCombo, maxCombo);
   }
 
-  function startCountdownAndMusic(listen) {
+  function startCountdownAndMusic(mode) {
     commitScore();
-    listenMode = !!listen;
+    songMode = mode === 'listen' || mode === 'karaoke' ? mode : 'play';
+    listenMode = songMode !== 'play';
+    const wantSrc = songMode === 'karaoke' ? INST_URL : VOCAL_URL;
+    if (audio.src !== wantSrc) { audio.src = wantSrc; try { audio.load(); } catch (e) {} }
+    audio.muted = false;
+    applyModeUI();
     runPlayed = !listenMode;
     if (listenMode) listened = true; else played = true;
+    if (songMode === 'listen') heard = true;
+    if (songMode === 'karaoke') singReset();
     clearAllNoteVisuals();
     if (countdownTimerId) {
       clearTimeout(countdownTimerId);
@@ -2239,6 +2589,8 @@
     overlay.style.display = 'none';
     resumeBtn.style.display = 'none';
     listenBtn.style.display = 'none';
+    karaokeBtn.style.display = 'none';
+    installRow.style.display = 'none';
     backBtn.style.display = 'none';
     countdownOverlay.style.display = 'flex';
 
@@ -2260,10 +2612,8 @@
         overlayCredit.textContent = `作詞・作曲：${artistName}`;
         overlayRelease.textContent = releaseLabel;
         overlayDesc.className = 'lead-desc';
-        overlayDesc.innerHTML = '音声の再生がブロックされました。もう一度STARTを押してください。<br>(' + err.message + ')';
-        startBtn.textContent = 'START（全画面）';
-        startBtn.className = 'action-btn';
-        startBtn.style.display = 'inline-block';
+        setButtons('start');
+        overlayDesc.innerHTML = '音声の再生がブロックされました。もう一度ボタンを押してください。<br>(' + err.message + ')';
       });
     }, totalCountdownMs);
   }
@@ -2273,18 +2623,24 @@
       openInExternalBrowser();
       return;
     }
-    requestFullScreenSafe();
     // 一時停止中の「最初からやり直す」は、いまのモードのまま
-    startCountdownAndMusic(overlayMode === 'pause' ? listenMode : false);
+    if (overlayMode === 'pause') { requestFullScreenSafe(); startCountdownAndMusic(songMode); return; }
+    // 「音ゲーで遊ぶ」→ ルールを見せて、START で曲を始めます
+    if (overlayMode !== 'rules') { setButtons('rules'); return; }
+    launch('play');
   });
-
-  listenBtn.addEventListener('click', () => {
-    requestFullScreenSafe();
-    startCountdownAndMusic(true);
+  menuBackBtn.addEventListener('click', () => {
+    if (overlayMode !== 'rules') return;
+    // おわりの画面から来たときも、はじめの選択にもどします
+    overlayTitle.textContent = songTitle; overlayCredit.textContent = `作詞・作曲：${artistName}`;
+    setButtons('start');
   });
+  listenBtn.addEventListener('click', () => launch('listen'));
+  karaokeBtn.addEventListener('click', () => launch('karaoke'));
 
   // 江戸川双六にもどる（得点を知らせてから閉じます）
   backBtn.addEventListener('click', () => {
+    micStop();
     commitScore();
     runPlayed = false;
     isPlaying = false;
@@ -2295,17 +2651,364 @@
       else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
     } catch (e) {}
     try {
-      window.parent.postMessage({ type: 'EDOGAWA_KARAOKE_RESULT', game: 'karaoke', score: bestScore, maxCombo: bestCombo, played: played, listened: listened }, '*');
+      window.parent.postMessage({ type: 'EDOGAWA_KARAOKE_RESULT', game: 'karaoke', score: bestScore, maxCombo: bestCombo, played: played, listened: listened, heard: heard, sang: singBest >= 0, singScore: Math.max(0, singBest) }, '*');
       window.parent.postMessage({ type: 'EDOGAWA_KARAOKE_CLOSE', game: 'karaoke' }, '*');
     } catch (e) {}
   });
 
-  function showPauseButtons() {
-    overlayMode = 'pause';
-    listenBtn.style.display = 'none';
-    backBtn.style.display = EMBED ? 'inline-block' : 'none';
-    backBtn.textContent = 'やめて江戸川双六にもどる';
+  function showPauseButtons() { setButtons('pause'); }
+
+  // ==========================================
+  // モードごとの画面（判定ライン・再生バー・歌詞）
+  // ==========================================
+  function applyModeUI() {
+    hitLineMesh.visible = !listenMode;
+    for (const m of laneFlashMeshes) m.visible = !listenMode;
+    playerbar.style.display = 'block';
+    playerbar.classList.toggle('listen', listenMode);
+    playerbar.classList.toggle('time-only', !listenMode);
+    pbPlay.textContent = '⏸️';
+    activeLyricIndex = -1; l2Index = -1;
+    lyric2.style.display = 'none'; lyricHeader.style.display = '';
+    placeLyrics();
   }
+  const songDuration = () => (audio.duration && isFinite(audio.duration)) ? audio.duration : 180;
+  const fmtTime = t => { t = Math.max(0, Math.floor(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  let seeking = false;
+  // 再生バー・時間の表示（毎フレーム）
+  function paintPlayerbar() {
+    if (playerbar.style.display === 'none') return;
+    const dur = songDuration();
+    const t = isPlaying && !isCountingDown ? (audio.currentTime || 0) : (isPlaying ? 0 : dur);
+    pbTime.textContent = '♪' + fmtTime(isPlaying ? t : dur);
+    if (listenMode && !seeking) {
+      const f = Math.min(1, Math.max(0, (isPlaying && !isCountingDown ? (audio.currentTime || 0) : 0) / dur));
+      pbFill.style.width = (f * 100).toFixed(2) + '%';
+      pbKnob.style.left = (f * 100).toFixed(2) + '%';
+    }
+  }
+  function seekTo(sec) {
+    const dur = songDuration();
+    const t = Math.min(Math.max(0, sec), Math.max(0, dur - 0.3));
+    try { audio.currentTime = t; } catch (e) {}
+    postSongSilenceStart = null;
+    activeLyricIndex = -1; l2Index = -1;
+  }
+  // ⏸️ ▶️（画面の上は出さずに、その場で止める／再開）
+  function softToggle() {
+    if (!isPlaying || isCountingDown) return;
+    if (!isPaused) { isPaused = true; audio.pause(); pbPlay.textContent = '▶️'; }
+    else { isPaused = false; overlay.style.display = 'none'; resumeBtn.style.display = 'none'; audio.play().catch(() => {}); pbPlay.textContent = '⏸️'; }
+  }
+  document.getElementById('pbCtrl').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    e.stopPropagation();
+    if (!isPlaying || isCountingDown) return;
+    const a = b.dataset.a, now = audio.currentTime || 0;
+    if (a === 'play') { softToggle(); return; }
+    let idx = 0;
+    for (let i = 0; i < LYRICS.length; i++) if (now >= LYRICS[i].start) idx = i;
+    if (a === 'prev') seekTo(now - LYRICS[idx].start > 2 || idx === 0 ? LYRICS[idx].start : LYRICS[idx - 1].start);
+    if (a === 'next') seekTo(LYRICS[idx + 1] ? LYRICS[idx + 1].start : songDuration() - 0.5);
+  });
+  // 再生バー：左右にスワイプ（ドラッグ）して再生する場所を動かします
+  function seekFromX(clientX, commit) {
+    const r = pbTrack.getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (clientX - r.left) / Math.max(1, r.width)));
+    pbFill.style.width = (f * 100).toFixed(2) + '%';
+    pbKnob.style.left = (f * 100).toFixed(2) + '%';
+    pbTime.textContent = '♪' + fmtTime(f * songDuration());
+    if (commit) seekTo(f * songDuration());
+  }
+  pbTrack.addEventListener('pointerdown', (e) => {
+    if (!listenMode || !isPlaying || isCountingDown) return;
+    seeking = true; e.preventDefault(); e.stopPropagation();
+    try { pbTrack.setPointerCapture(e.pointerId); } catch (_) {}
+    seekFromX(e.clientX, false);
+  });
+  pbTrack.addEventListener('pointermove', (e) => { if (seeking) { e.preventDefault(); seekFromX(e.clientX, false); } });
+  const endSeek = (e) => { if (!seeking) return; seeking = false; seekFromX(e.clientX, true); };
+  pbTrack.addEventListener('pointerup', endSeek);
+  pbTrack.addEventListener('pointercancel', (e) => { seeking = false; });
+  // ==========================================
+  // カラオケ採点（「カラオケする」のとき、マイクで歌の高さを調べます）
+  //   ・お手本：歌ありの曲から、曲だけの曲を引いて取り出した歌声の高さ（0.05秒ごと）
+  //     値 v（1〜）＝ 高さ（MIDI）× 2 − 72 + 1、0 は歌のないところ
+  //   ・オクターブのちがいは気にしません（男声・女声どちらでも）
+  // ==========================================
+  const REF_STEP = 0.05;
+  const REF = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,36,38,41,41,40,39,40,41,41,41,41,41,41,43,47,41,41,40,36,35,35,34,31,31,30,25,26,27,25,25,29,27,0,0,0,40,41,41,41,41,41,41,45,47,44,41,42,40,39,34,35,36,35,31,31,31,30,27,27,27,28,36,36,33,37,38,0,0,0,0,0,17,18,23,29,32,0,0,0,36,35,35,35,35,37,37,37,37,37,40,41,39,40,44,39,38,0,0,0,0,0,0,0,0,0,0,0,0,27,35,35,35,36,37,37,41,41,41,39,40,41,41,41,41,46,45,43,46,46,43,46,47,0,0,0,0,0,0,45,45,45,45,45,45,45,45,48,49,49,49,49,49,49,49,50,51,51,51,51,51,51,51,51,52,51,51,52,51,50,50,49,51,51,51,51,51,53,55,54,52,51,51,47,45,45,42,41,41,41,39,40,41,41,41,49,56,55,55,55,57,55,52,55,57,56,52,53,57,56,54,54,55,55,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,39,41,41,41,44,45,45,50,51,51,51,55,55,55,55,56,60,58,57,60,58,56,58,58,58,59,0,0,0,58,59,59,59,59,59,59,59,59,59,59,59,58,59,59,59,59,60,60,56,55,55,55,55,55,57,57,52,51,51,47,45,45,45,45,45,45,46,45,45,45,46,51,55,56,54,52,51,51,50,49,49,49,48,44,41,41,41,41,41,41,41,40,38,38,42,43,40,37,39,43,42,38,36,42,42,40,41,42,43,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,18,22,25,25,26,27,27,29,31,31,31,31,30,31,31,31,35,39,36,32,39,38,33,35,36,0,0,0,0,0,0,0,35,35,35,35,35,35,35,41,41,41,41,41,42,45,42,41,41,41,41,0,0,0,31,31,31,0,0,19,23,25,26,27,27,27,26,33,37,36,35,35,35,35,40,40,39,31,31,29,27,27,27,28,28,25,23,30,31,26,22,30,31,30,23,21,32,33,33,33,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,42,41,39,40,42,45,45,47,49,51,50,51,55,55,0,60,59,0,55,61,61,56,59,59,56,55,60,63,65,65,65,65,65,65,65,61,61,61,60,55,55,55,0,51,51,51,51,51,51,0,55,55,55,55,55,55,55,54,51,51,51,51,51,51,51,55,55,55,55,55,56,60,60,58,56,56,54,52,51,51,51,51,50,45,45,45,0,17,17,17,17,17,17,17,17,17,17,17,17,15,17,17,0,36,35,42,44,41,0,0,42,42,0,0,0,0,0,0,0,0,0,39,41,41,41,41,41,40,43,50,48,40,38,35,35,34,0,17,17,17,17,17,17,0,21,21,0,46,49,49,49,50,52,50,51,53,51,52,0,0,51,51,51,51,49,49,49,59,59,59,59,52,49,53,54,55,55,55,55,59,59,59,59,55,54,53,53,57,54,52,0,0,0,53,55,59,59,59,60,61,61,61,61,65,65,65,65,65,65,65,67,69,69,68,58,59,60,61,61,61,65,65,65,65,65,65,65,65,65,65,64,64,66,66,65,63,65,66,65,65,66,65,65,65,0,0,0,0,0,37,39,41,41,44,45,45,45,50,51,51,51,55,55,55,58,61,58,57,61,60,57,58,60,59,60,60,60,64,65,65,65,65,65,65,62,59,59,59,55,55,55,55,51,51,51,51,54,57,54,55,57,55,55,56,55,55,55,59,59,59,59,59,61,60,55,55,55,55,53,53,58,55,51,51,51,50,51,45,45,0,19,20,0,7,7,7,7,7,0,0,27,27,0,20,20,0,11,11,11,0,0,52,55,48,45,45,45,39,40,43,40,38,44,44,39,0,19,37,38,0,33,38,41,41,40,41,40,0,45,45,45,46,51,51,51,49,57,56,53,57,52,48,54,0,0,0,60,85,0,59,59,59,58,61,61,61,61,61,61,61,61,61,61,61,61,61,61,63,63,63,0,0,79,79,79,77,77,77,78,79,78,0,39,40,41,42,42,42,42,46,56,59,59,59,59,59,55,55,55,55,55,55,0,0,0,55,55,0,51,51,50,51,0,45,49,49,49,49,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,52,51,49,50,53,53,50,47,50,53,53,47,48,53,53,51,48,51,53,51,47,52,51,51,50,0,0,0,0,0,33,33,37,40,41,41,41,41,41,41,41,41,43,46,43,41,41,39,35,35,35,35,31,31,31,28,25,27,28,25,29,29,23,20,26,35,40,40,40,41,41,41,45,47,46,39,42,40,0,34,35,36,35,31,31,31,28,26,26,27,27,27,36,35,31,37,36,32,37,38,0,0,0,27,27,31,34,35,35,35,35,35,35,35,35,37,37,37,37,42,42,38,43,44,39,41,43,43,0,0,0,0,0,0,0,0,0,0,0,30,35,35,35,35,37,40,41,41,41,37,41,41,41,42,45,44,43,47,46,40,44,45,42,0,0,0,0,0,0,45,44,43,43,44,45,45,45,48,49,49,49,49,49,50,51,52,51,51,51,51,51,51,51,53,49,50,55,51,45,50,51,51,51,51,51,60,59,55,55,51,51,51,50,43,46,45,45,40,40,41,41,41,41,41,41,41,41,41,42,53,55,55,55,55,55,55,55,57,57,55,52,55,57,54,52,56,57,55,0,0,0,0,0,0,0,0,0,0,0,40,41,41,41,42,45,45,51,51,51,51,51,55,55,55,55,58,60,57,58,60,57,57,57,58,57,58,57,59,55,57,59,59,59,57,60,60,56,54,59,59,59,59,59,59,59,60,59,55,55,55,55,55,55,57,57,51,51,51,51,51,0,42,45,45,45,45,45,45,45,50,56,55,0,51,51,51,0,49,49,49,49,44,41,41,41,41,41,41,40,42,43,41,36,40,43,42,36,37,43,44,40,37,40,43,41,37,40,41,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27,25,25,25,27,27,27,27,31,31,31,30,31,31,31,32,34,35,35,31,34,37,33,32,35,35,0,0,0,0,0,34,35,35,35,35,35,35,35,39,41,41,41,41,42,42,43,44,41,41,40,36,35,35,33,31,31,31,28,25,26,26,25,26,27,27,27,28,35,36,35,31,31,31,32,39,37,32,31,27,27,27,27,27,28,27,25,28,32,28,22,27,29,31,25,23,24,30,31,26,22,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,36,36,41,41,40,41,43,45,45,52,51,51,51,53,55,53,56,60,59,56,60,61,56,57,60,58,56,0,63,65,65,65,65,65,65,65,64,61,61,61,57,55,55,28,27,27,27,27,28,0,0,0,55,55,55,55,55,55,55,0,0,0,51,51,51,51,52,55,55,55,55,55,59,61,58,55,56,55,53,49,51,51,51,51,46,45,45,0,17,17,17,17,17,17,17,17,17,17,17,17,16,0,0,0,0,35,38,44,42,38,0,0,0,0,0,0,0,0,0,0,0,0,0,42,41,41,41,41,41,46,49,50,41,40,36,35,35,41,41,41,41,41,0,0,71,71,70,70,0,48,49,49,49,53,53,53,53,53,53,54,0,0,51,51,51,49,0,0,0,0,59,59,0,49,49,54,55,55,55,55,55,59,59,59,55,0,0,0,0,54,53,0,0,0,0,53,58,59,59,59,61,61,61,61,65,65,65,65,65,65,65,65,69,69,69,68,59,59,61,61,61,64,65,65,65,65,65,65,65,65,65,65,64,65,66,65,63,65,66,65,64,65,66,0,0,0,0,0,0,0,36,38,41,41,44,45,45,45,49,51,51,51,53,55,55,55,61,60,56,61,60,57,58,59,0,0,0,55,61,65,65,65,65,65,65,63,60,59,59,57,55,55,55,51,51,52,51,51,56,55,54,56,56,55,55,55,55,55,59,59,59,59,59,60,61,55,55,55,55,54,53,0,58,51,51,51,51,0,42,45,0,19,13,7,7,7,7,7,7,0,0,27,27,0,19,19,21,0,11,11,0,0,51,54,50,45,45,45,42,40,43,42,38,42,44,38,0,0,0,0,0,31,36,41,41,39,41,41,42,43,45,45,45,50,51,51,49,57,56,53,56,55,50,0,0,0,0,0,0,0,59,59,59,59,60,61,61,61,61,61,61,61,61,61,61,61,61,61,63,63,62,59,59,0,55,56,76,0,81,53,0,0,32,37,40,41,41,42,41,42,44,53,57,59,59,59,58,55,55,55,55,55,55,55,59,0,55,55,55,51,51,51,51,55,49,49,49,49,49,50,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,52,52,51,49,53,53,51,47,49,53,53,47,47,50,53,50,47,50,53,51,48,49,51,52,50,50,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,42,41,41,41,44,45,45,46,49,49,50,54,55,55,55,58,60,59,59,61,61,57,61,60,58,0,0,64,65,65,65,65,65,65,64,59,59,59,56,55,55,54,51,51,51,51,51,51,51,55,55,55,55,55,55,55,54,51,51,51,51,51,51,51,51,55,55,55,55,55,56,60,56,55,55,55,50,50,51,51,51,50,46,45,45,44,41,41,41,41,41,41,41,41,41,41,41,41,42,44,44,38,37,43,44,39,35,40,43,41,40,42,0,0,0,0,0,0,0,0,41,41,41,41,41,41,41,0,0,40,39,35,35,35,35,42,41,41,41,41,39,42,45,45,45,45,46,49,49,49,49,54,52,52,53,53,47,56,54,51,52,51,49,49,49,49,59,59,59,0,49,49,54,54,55,55,55,55,58,59,59,58,0,83,80,81,81,81,82,0,0,0,49,50,57,57,59,61,61,61,61,65,66,65,65,65,65,65,67,69,69,69,0,55,58,61,61,62,65,65,65,65,65,65,65,65,65,65,65,65,65,65,65,65,65,67,66,63,64,66,66,65,65,66,66,0,0,42,42,41,41,41,45,45,45,45,51,51,51,51,55,55,55,55,61,0,55,62,57,55,0,59,59,0,0,0,41,41,41,41,41,41,41,0,59,59,59,55,55,55,0,27,27,27,0,56,55,52,54,56,53,55,55,55,55,55,59,59,59,59,61,62,61,55,55,55,55,53,56,59,0,0,51,51,0,0,44,43,40,42,45,45,45,45,45,45,45,45,51,51,51,50,49,49,41,0,0,0,49,49,56,59,53,45,45,45,40,41,42,0,0,43,41,0,0,0,0,0,0,0,41,41,40,41,41,40,44,45,45,45,48,51,51,51,57,57,53,55,56,49,0,0,0,0,0,0,0,61,61,55,0,60,61,61,61,61,61,61,61,61,61,61,61,61,61,65,65,60,59,59,0,56,56,75,80,81,0,0,0,0,32,37,41,41,42,42,42,42,42,44,46,0,59,59,59,65,59,59,57,54,55,55,0,0,80,80,81,80,80,85,80,80,79,0,51,51,51,50,0,0,48,49,49,49,49,50,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,52,52,51,49,49,50,53,52,49,48,51,52,51,49,49,52,52,50,48,50,52,52,49,49,52,53,52,49,50,53,53,50,50,53,51,50,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,15,15,17,20,21,36,38,37,37,37,37,0,0,0,0,0,0,0,0,0,0,0,0,0,27,31,33,35,33,38,37,37,37,37,37,37,37,37,37,37,37,36,38,42,45,42,41,41,41,37,31,31,31,29,26,35,34,27,31,34,33,0,0,0,0,0,0,0,0,0,17,17,17,17,17,0,23,20,25,32,35,35,0,31,31,31,31,31,31,31,33,37,36,31,31,31,31,33,35,31,31,31,29,27,27,27,26,27,0,18,20,21,21,21,23,27,27,27,26,27,27,27,27,28,27,26,26,28,29,26,23,24,27,30,29,25,21,27,29,28,26,21,25,28,30,27,27,26,27,27,27,27,27,27,27,27,27,0,0,0,75,75];
+  const refMidi = i => (REF[i] > 0 ? 36 + (REF[i] - 1) / 2 : 0);
+  let REF_MIN = 99, REF_MAX = 0, REF_TOTAL = 0;
+  for (let i = 0; i < REF.length; i++) if (REF[i] > 0) { const m = refMidi(i); REF_MIN = Math.min(REF_MIN, m); REF_MAX = Math.max(REF_MAX, m); REF_TOTAL++; }
+  // お手本の音符（表示用）：高さがほぼ同じ間をひとまとめに
+  const REF_NOTES = [];
+  (function () {
+    let cur = null;
+    for (let i = 0; i <= REF.length; i++) {
+      const m = i < REF.length ? refMidi(i) : 0;
+      if (m && cur && Math.abs(m - cur.m) <= 0.6) { cur.e = i; cur.sum += m; cur.n++; continue; }
+      if (cur) { cur.m = Math.round(cur.sum / cur.n * 2) / 2; if (cur.e - cur.s >= 1) REF_NOTES.push({ s: cur.s * REF_STEP, e: (cur.e + 1) * REF_STEP, m: cur.m, i0: cur.s, i1: cur.e }); cur = null; }
+      if (m) cur = { s: i, e: i, m, sum: m, n: 1 };
+    }
+  })();
+
+  const SING = { on: false, ctx: null, an: null, buf: null, stream: null, err: '', user: new Float32Array(REF.length), rms: new Float32Array(REF.length), seen: new Uint8Array(REF.length), lastT: -1, seeked: false, trail: [], lastDetect: 0 };
+  function singReset() {
+    SING.user.fill(0); SING.rms.fill(0); SING.seen.fill(0); SING.lastT = -1; SING.seeked = false; SING.trail = [];
+  }
+  async function micStart() {
+    SING.err = '';
+    if (SING.on) return true;
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('この端末・ブラウザではマイクが使えません');
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctxA = new AC();
+      try { await ctxA.resume(); } catch (e) {}
+      const src = ctxA.createMediaStreamSource(stream);
+      const an = ctxA.createAnalyser(); an.fftSize = 2048;
+      src.connect(an);
+      Object.assign(SING, { on: true, ctx: ctxA, an, buf: new Float32Array(an.fftSize), stream });
+      return true;
+    } catch (e) {
+      SING.on = false; SING.err = (e && e.name === 'NotAllowedError') ? 'マイクが許可されなかったため、採点はしません' : 'マイクが使えないため、採点はしません';
+      return false;
+    }
+  }
+  function micStop() {
+    try { SING.stream && SING.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { SING.ctx && SING.ctx.close(); } catch (e) {}
+    Object.assign(SING, { on: false, ctx: null, an: null, stream: null });
+  }
+  // 声の高さを調べる（自己相関：NSDF）。半分に間引いて軽くします
+  const PD = { x: new Float32Array(1024) };
+  function detectPitch() {
+    const a = SING.an; if (!a) return null;
+    a.getFloatTimeDomainData(SING.buf);
+    const sr = SING.ctx.sampleRate / 2, x = PD.x, n = 1024;
+    let r = 0;
+    for (let i = 0; i < n; i++) { const v = (SING.buf[2 * i] + SING.buf[2 * i + 1]) / 2; x[i] = v; r += v * v; }
+    r = Math.sqrt(r / n);
+    if (r < 0.004) return { hz: 0, rms: r };
+    const minT = Math.max(2, Math.floor(sr / 1000)), maxT = Math.min(n - 2, Math.floor(sr / 70));
+    let best = -1, bestT = 0, prev = 1, cross = false, maxv = 0;
+    const nsdf = new Float32Array(maxT + 2);
+    for (let t = minT; t <= maxT + 1; t++) {
+      let ac = 0, m = 0;
+      for (let i = 0; i < n - t; i++) { ac += x[i] * x[i + t]; m += x[i] * x[i] + x[i + t] * x[i + t]; }
+      nsdf[t] = m > 0 ? 2 * ac / m : 0;
+      if (nsdf[t] > maxv) maxv = nsdf[t];
+    }
+    for (let t = minT + 1; t <= maxT; t++) {
+      if (!cross) { if (nsdf[t] < 0) cross = true; continue; }
+      if (nsdf[t] > nsdf[t - 1] && nsdf[t] >= nsdf[t + 1] && nsdf[t] > 0.8 * maxv) { best = nsdf[t]; bestT = t; break; }
+    }
+    if (bestT <= 0 || best < 0.6) return { hz: 0, rms: r };
+    const y0 = nsdf[bestT - 1], y1 = nsdf[bestT], y2 = nsdf[bestT + 1];
+    const d = (y0 - y2) / (2 * (y0 - 2 * y1 + y2) || 1);
+    return { hz: sr / (bestT + (isFinite(d) ? d : 0)), rms: r, clarity: best };
+  }
+  const hz2midi = hz => 69 + 12 * Math.log2(hz / 440);
+  // オクターブのちがいを気にせず、お手本にいちばん近い高さに
+  const foldTo = (m, ref) => m - 12 * Math.round((m - ref) / 12);
+  // 毎フレーム：今の高さを記録
+  function singTick(nowMs) {
+    if (!SING.on || songMode !== 'karaoke' || !isPlaying || isPaused || isCountingDown) return;
+    const t = audio.currentTime || 0;
+    if (SING.lastT >= 0 && Math.abs(t - SING.lastT) > 0.6) SING.seeked = true;
+    SING.lastT = t;
+    if (nowMs - SING.lastDetect < 38) return;
+    SING.lastDetect = nowMs;
+    const p = detectPitch(); if (!p) return;
+    const i = Math.floor(t / REF_STEP);
+    let fm = 0;
+    if (p.hz > 0) {
+      const um = hz2midi(p.hz);
+      const near = refNear(i);
+      fm = near ? foldTo(um, near) : foldTo(um, (REF_MIN + REF_MAX) / 2);
+    }
+    if (i >= 0 && i < REF.length) { SING.seen[i] = 1; if (fm) { SING.user[i] = fm; SING.rms[i] = p.rms; } }
+    SING.trail.push({ t, m: fm, hit: fm && REF[i] > 0 && Math.abs(fm - refMidi(i)) < 0.8 });
+    while (SING.trail.length && SING.trail[0].t < t - 3) SING.trail.shift();
+    if (SING.trail.length && t < SING.trail[0].t - 0.5) SING.trail = [];
+  }
+  // 近くのお手本の高さ（歌のないところは前後を見ます）
+  function refNear(i) {
+    for (let k = 0; k < 20; k++) { if (REF[i + k] > 0) return refMidi(i + k); if (REF[i - k] > 0) return refMidi(i - k); }
+    return 0;
+  }
+  // 画面の上：お手本の音符（横の棒）と、自分の声の高さ
+  function drawPitchPanel(ctx2, w, top) {
+    const t = audio.currentTime || 0, PAST = 2.2, FUT = 5.0, x0 = 8, x1 = w - 8, H = 104, y0 = top, nowX = x0 + (x1 - x0) * PAST / (PAST + FUT);
+    const tx = tt => x0 + (tt - (t - PAST)) / (PAST + FUT) * (x1 - x0);
+    const lo = REF_MIN - 1.5, hi = REF_MAX + 1.5;
+    const my = m => y0 + H - 8 - (m - lo) / (hi - lo) * (H - 16);
+    ctx2.save();
+    ctx2.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx2.strokeStyle = 'rgba(255,255,255,0.55)'; ctx2.lineWidth = 1.5;
+    ctx2.beginPath(); ctx2.roundRect ? ctx2.roundRect(x0, y0, x1 - x0, H, 10) : ctx2.rect(x0, y0, x1 - x0, H); ctx2.fill(); ctx2.stroke();
+    ctx2.strokeStyle = 'rgba(255,255,255,0.22)'; ctx2.lineWidth = 1;
+    for (let k = 1; k < 6; k++) { const yy = y0 + H * k / 6; ctx2.beginPath(); ctx2.moveTo(x0 + 4, yy); ctx2.lineTo(x1 - 4, yy); ctx2.stroke(); }
+    // お手本
+    for (const n of REF_NOTES) {
+      if (n.e < t - PAST || n.s > t + FUT) continue;
+      const a = Math.max(x0 + 2, tx(n.s)), b = Math.min(x1 - 2, tx(n.e)); if (b - a < 1) continue;
+      const yy = my(n.m);
+      let sung = 0, tot = 0;
+      if (n.s < t) for (let i = n.i0; i <= n.i1 && i * REF_STEP < t; i++) { tot++; if (SING.user[i] && Math.abs(SING.user[i] - refMidi(i)) < 0.8) sung++; }
+      ctx2.fillStyle = n.e < t ? (tot && sung / tot > 0.5 ? '#ffd32a' : 'rgba(255,236,190,0.55)') : '#fff2cc';
+      ctx2.beginPath(); ctx2.roundRect ? ctx2.roundRect(a, yy - 3.5, b - a, 7, 3.5) : ctx2.rect(a, yy - 3.5, b - a, 7); ctx2.fill();
+    }
+    // 今の位置
+    ctx2.strokeStyle = 'rgba(255,255,255,0.9)'; ctx2.lineWidth = 2;
+    ctx2.beginPath(); ctx2.moveTo(nowX, y0 + 3); ctx2.lineTo(nowX, y0 + H - 3); ctx2.stroke();
+    // 自分の声
+    if (SING.on) {
+      for (const p of SING.trail) {
+        if (!p.m) continue;
+        const xx = tx(p.t); if (xx < x0 || xx > nowX + 1) continue;
+        ctx2.fillStyle = p.hit ? '#7bed9f' : '#ff9f43';
+        ctx2.beginPath(); ctx2.arc(xx, my(p.m), 2.6, 0, Math.PI * 2); ctx2.fill();
+      }
+      const last = SING.trail[SING.trail.length - 1];
+      if (last && last.m && t - last.t < 0.2) {
+        ctx2.fillStyle = last.hit ? '#7bed9f' : '#ff9f43';
+        ctx2.shadowColor = ctx2.fillStyle; ctx2.shadowBlur = 10;
+        ctx2.beginPath(); ctx2.moveTo(nowX + 9, my(last.m)); ctx2.lineTo(nowX - 3, my(last.m) - 6); ctx2.lineTo(nowX - 3, my(last.m) + 6); ctx2.closePath(); ctx2.fill();
+      }
+    } else {
+      ctx2.fillStyle = '#fff'; ctx2.font = 'bold 12px sans-serif'; ctx2.textAlign = 'center';
+      ctx2.fillText(SING.err || '採点なし', (x0 + x1) / 2, y0 + H - 8);
+    }
+    ctx2.restore();
+  }
+
+  // ---------- 採点 ----------
+  function singScore() {
+    const covered = SING.seen.reduce((a, v, i) => a + (v && REF[i] > 0 ? 1 : 0), 0);
+    const coverage = REF_TOTAL ? covered / REF_TOTAL : 0;
+    let accSum = 0, refN = 0, voicedN = 0;
+    for (let i = 0; i < REF.length; i++) {
+      if (!REF[i] || !SING.seen[i]) continue;
+      refN++;
+      const u = SING.user[i]; if (!u) continue;
+      voicedN++;
+      const d = Math.abs(u - refMidi(i));
+      accSum += Math.max(0, 1 - Math.max(0, d - 0.3) / 1.2);
+    }
+    const pitch = refN ? accSum / refN : 0;
+    let stabS = 0, stabN = 0, rhyHit = 0, rhyN = 0, longS = 0, longN = 0, vibN = 0, dyn = [];
+    for (const n of REF_NOTES) {
+      if (!SING.seen[n.i0]) continue;
+      const xs = [];
+      for (let i = n.i0; i <= n.i1; i++) if (SING.user[i]) { xs.push(SING.user[i]); dyn.push(20 * Math.log10(Math.max(1e-4, SING.rms[i]))); }
+      if (xs.length >= 3) {
+        const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+        const sd = Math.sqrt(xs.reduce((a, b) => a + (b - mean) * (b - mean), 0) / xs.length);
+        stabS += Math.min(1, Math.max(0, 1 - (sd - 0.15) / 0.8)); stabN++;
+      }
+      // リズム：歌い出しが お手本の歌い出しの ±0.2秒以内
+      if (n.i0 === 0 || !REF[n.i0 - 1]) {
+        rhyN++;
+        let ok = false;
+        for (let k = -4; k <= 4; k++) if (SING.user[n.i0 + k] && (!SING.user[n.i0 + k - 1] || k >= -1)) { ok = true; break; }
+        if (ok) rhyHit++;
+      }
+      // ロングトーン・ビブラート（0.6秒以上の音）
+      const len = n.i1 - n.i0 + 1;
+      if (len >= 12) {
+        longN++;
+        longS += xs.length / len >= 0.8 ? 1 : xs.length / len;
+        if (xs.length >= 10) {
+          let swings = 0, amp = 0;
+          for (let k = 2; k < xs.length; k++) { const a1 = xs[k - 1] - xs[k - 2], a2 = xs[k] - xs[k - 1]; if (a1 * a2 < 0) { swings++; amp += Math.abs(a2); } }
+          const avg = swings ? amp / swings : 0;
+          if (swings >= 3 && avg > 0.12 && avg < 1.2) vibN++;
+        }
+      }
+    }
+    const stab = stabN ? stabS / stabN : 0;
+    const rhythm = rhyN ? rhyHit / rhyN : 0;
+    let expr = 0;
+    if (dyn.length > 10) { const m = dyn.reduce((a, b) => a + b, 0) / dyn.length; const sd = Math.sqrt(dyn.reduce((a, b) => a + (b - m) * (b - m), 0) / dyn.length); expr = Math.min(1, Math.max(0, (sd - 1.5) / 6)) * Math.min(1, voicedN / Math.max(1, refN) * 1.4); }
+    const vib = longN ? Math.min(1, 0.75 * longS / longN + 0.25 * Math.min(1, vibN / Math.max(1, longN * 0.4))) : 0;
+    const base = 0.55 * pitch + 0.12 * stab + 0.13 * rhythm + 0.10 * expr + 0.10 * vib;
+    let score = 100 * (1 - Math.pow(Math.max(0, 1 - base), 1.6));
+    if (voicedN < refN * 0.1) score = Math.min(score, 30 * voicedN / Math.max(1, refN * 0.1));
+    score = Math.floor(Math.min(100, Math.max(0, score)) * 1000) / 1000;
+    const sense = Math.min(1, 0.5 * expr + 0.5 * vib + 0.15 * stab);
+    return { score, pitch, stab, rhythm, expr, vib, sense, coverage, full: coverage >= 0.9 && !SING.seeked };
+  }
+  function singReport(r) {
+    const names = { pitch: '音程', stab: '安定性', rhythm: 'リズム', expr: '表現力', vib: 'ビブラート＆ロングトーン' };
+    const ks = Object.keys(names).sort((a, b) => r[a] - r[b]);
+    const weak = names[ks[0]], good = names[ks[ks.length - 1]];
+    if (r.score >= 100) return '完ぺきの一言。プロのレベルです。<br>江戸川の街に、あなたの歌声が響きわたりました。';
+    if (r.score >= 95) return '見事な歌いっぷり！とくに' + good + 'がすばらしいです。<br>この調子で 100点を目指しましょう。';
+    if (r.score >= 90) return 'とても上手です。' + good + 'がよくできています。<br>' + weak + 'を意識すると、さらに点が伸びそうです。';
+    if (r.score >= 80) return '曲の雰囲気をよくつかめています。<br>次は ' + weak + 'を意識してみましょう。';
+    if (r.score >= 60) return 'いい調子です。上の棒（お手本の高さ）を見ながら歌うと、' + weak + 'が良くなります。';
+    return 'まずは曲になれるところから。お手本の棒に合わせて、声を出して歌ってみましょう。';
+  }
+  function drawRadar(r, prev) {
+    const cv = document.getElementById('ksRadar'); const g = cv.getContext('2d');
+    const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2 + 14, R = 150;
+    const keys = [['pitch', '音程'], ['stab', '安定性'], ['expr', '表現力'], ['rhythm', 'リズム'], ['vib', 'ビブラート&\nロングトーン']];
+    const ang = k => -Math.PI / 2 + k * 2 * Math.PI / 5;
+    g.clearRect(0, 0, W, H);
+    g.save();
+    g.strokeStyle = '#38c6ff'; g.lineWidth = 6; g.shadowColor = '#38c6ff'; g.shadowBlur = 16;
+    g.beginPath(); g.arc(cx, cy, R + 22, 0, Math.PI * 2); g.stroke(); g.restore();
+    g.fillStyle = 'rgba(0,10,40,.6)'; g.beginPath(); g.arc(cx, cy, R + 18, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(120,255,160,.45)'; g.lineWidth = 1.2;
+    for (let lv = 1; lv <= 5; lv++) { g.beginPath(); for (let k = 0; k < 5; k++) { const x = cx + Math.cos(ang(k)) * R * lv / 5, y = cy + Math.sin(ang(k)) * R * lv / 5; k ? g.lineTo(x, y) : g.moveTo(x, y); } g.closePath(); g.stroke(); }
+    for (let k = 0; k < 5; k++) { g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(ang(k)) * R, cy + Math.sin(ang(k)) * R); g.stroke(); }
+    const poly = (vals, fill, stroke) => { g.beginPath(); vals.forEach((v, k) => { const rr = R * Math.max(0.08, Math.min(1, v)); const x = cx + Math.cos(ang(k)) * rr, y = cy + Math.sin(ang(k)) * rr; k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } g.strokeStyle = stroke; g.lineWidth = 4; g.stroke(); };
+    if (prev) poly(keys.map(k => prev[k[0]] || 0), null, '#ff8a3d');
+    poly(keys.map(k => r[k[0]]), 'rgba(214,255,40,.72)', '#f4ff60');
+    g.font = 'bold 26px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    keys.forEach(([, label], k) => {
+      const x = cx + Math.cos(ang(k)) * (R + 44), y = cy + Math.sin(ang(k)) * (R + 40);
+      const lines = label.split('\n');
+      const w = Math.max(...lines.map(l => g.measureText(l).width)) + 22, h = lines.length * 30 + 8;
+      g.fillStyle = 'rgba(5,10,30,.92)'; g.beginPath(); g.roundRect ? g.roundRect(x - w / 2, y - h / 2, w, h, h / 2) : g.rect(x - w / 2, y - h / 2, w, h); g.fill();
+      g.fillStyle = '#fff'; lines.forEach((l, j) => g.fillText(l, x, y - (lines.length - 1) * 15 + j * 30));
+    });
+  }
+  const KS_KEY = 'edogawa_karaoke_sing_v1';
+  let SING_RESULT = null;
+  function showSingResult(r, onOk) {
+    let hist = {}; try { hist = JSON.parse(lsGet(KS_KEY) || '{}') || {}; } catch (e) {}
+    const prev = hist.last || null;
+    document.getElementById('ksTitle').textContent = songTitle;
+    document.getElementById('ksArtist').textContent = artistName;
+    document.getElementById('ksScore').textContent = r.score.toFixed(3);
+    const nm = new URLSearchParams(location.search).get('name');
+    document.getElementById('ksName').textContent = (nm ? nm : 'あなた') + ' さん';
+    const d = new Date(); document.getElementById('ksDate').textContent = d.getFullYear() + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0');
+    document.getElementById('ksPrev').textContent = prev ? prev.score.toFixed(3) + ' 点' : '--';
+    const best = Math.max(r.score, hist.best || 0);
+    document.getElementById('ksBest').textContent = best.toFixed(3) + ' 点';
+    document.getElementById('ksReport').innerHTML = singReport(r);
+    document.getElementById('ksSense').style.width = (100 - r.sense * 100).toFixed(0) + '%';
+    let prize = '';
+    if (EMBED) {
+      if (r.full) { const y = r.score >= 100 ? 1000000 : Math.floor(r.score * 5000); prize = '🎤 賞金 ￥' + y.toLocaleString('ja-JP') + '（江戸川双六の所持金に入ります）'; }
+      else prize = '最後まで（とばさずに）歌うと、点数に合わせて賞金がもらえます';
+    }
+    document.getElementById('ksPrize').textContent = prize;
+    drawRadar(r, prev);
+    hist.last = { score: r.score, pitch: r.pitch, stab: r.stab, expr: r.expr, rhythm: r.rhythm, vib: r.vib };
+    hist.best = best;
+    lsSet(KS_KEY, JSON.stringify(hist));
+    const m = document.getElementById('kScore');
+    m.classList.add('show');
+    document.getElementById('ksOk').onclick = () => { m.classList.remove('show'); onOk && onOk(); };
+  }
+
+  window.__EDO_SING = { SING, singScore, showSingResult, refMidi, REF, REF_NOTES, singReset };
+  window.__EDO_PLAYER = { seekTo, softToggle, mode: () => songMode, sizes: () => ({ l2: L2_SIZE }) };
 
   function togglePause() {
     if (!isPlaying) return;
@@ -2374,6 +3077,7 @@
       overlay.style.display = 'none';
       resumeBtn.style.display = 'none';
       backBtn.style.display = 'none';
+      pbPlay.textContent = '⏸️';
       audio.play().catch(() => {});
     }
   }
@@ -2388,6 +3092,13 @@
   });
 
   function showFinishScreen() {
+    // カラオケ採点の結果
+    if (songMode === 'karaoke' && SING.on && isPlaying) {
+      const r = singScore();
+      SING_RESULT = r;
+      if (r.full) singBest = Math.max(singBest, r.score);
+      showSingResult(r);
+    }
     commitScore();
     runPlayed = false;
     overlayMode = 'finish';
@@ -2408,18 +3119,13 @@
     overlayRelease.textContent = releaseLabel;
     overlayDesc.className = 'lead-desc';
     overlayDesc.innerHTML = listenMode
-      ? 'お聴きいただき、ありがとうございました！'
+      ? (songMode === 'karaoke' ? 'カラオケ、お疲れさまでした！' : 'お聴きいただき、ありがとうございました！')
       : `演奏お疲れさまでした！<br>SCORE: <b>${String(score).padStart(8, '0')}</b>　MAX COMBO: <b>${maxCombo}</b>`;
     ruleBox.style.display = 'none';
-    resumeBtn.style.display = 'none';
-    startBtn.style.display = 'inline-block';
-    startBtn.textContent = listenMode ? '音ゲーで遊ぶ' : 'もう一度プレイ';
-    startBtn.className = 'action-btn';
-    listenBtn.style.display = 'inline-block';
-    listenBtn.textContent = listenMode ? '🎧 もう一度聴く・歌う' : '🎧 曲だけ聴く・歌う';
-    backBtn.style.display = EMBED ? 'inline-block' : 'none';
-    backBtn.textContent = '江戸川双六にもどる';
+    setButtons('finish');
     overlay.style.display = 'flex';
+    playerbar.style.display = 'none';
+    lyric2.style.display = 'none'; lyricHeader.style.display = '';
   }
 
   audio.addEventListener('ended', () => {
@@ -2537,6 +3243,23 @@
     const cur = LYRICS[idx];
     const next = LYRICS[idx + 1];
 
+    // じっくり聴く・カラオケ：歌う行は2行で（「♪」の行は これまでどおり1行）
+    const use2 = listenMode && !!twoLines(cur.text);
+    lyric2.style.display = use2 ? 'block' : 'none';
+    lyricHeader.style.display = use2 ? 'none' : '';
+    if (use2) {
+      if (l2Index !== idx) { l2Index = idx; paintLyric2(idx); placeLyrics(); }
+      const span2 = Math.max(0.1, cur.end - cur.start);
+      const r = Math.min(1, Math.max(0, (currentTime - cur.start) / span2));
+      const total = l2Rows.reduce((a, x) => a + x.n, 0);
+      let done = r * total;
+      for (const row of l2Rows) {
+        const w = Math.min(1, Math.max(0, done / row.n));
+        row.f.style.width = (w * 100).toFixed(1) + '%';
+        done -= row.n;
+      }
+    } else l2Index = -1;
+
     if (activeLyricIndex !== idx) {
       activeLyricIndex = idx;
       lyricWrap.style.fontSize = (LYRIC_SIZES[idx] || LYRIC_COMMON).toFixed(2) + 'px';
@@ -2602,8 +3325,10 @@
     ctx.font = listenMode ? 'bold 15px sans-serif' : 'bold 21px monospace';
     ctx.shadowColor = 'rgba(0,0,0,0.85)';
     ctx.shadowBlur = 4;
-    ctx.fillText(listenMode ? '🎧 聴く・歌うモード' : String(score).padStart(8, '0'), 14, safeTop + 82);
+    ctx.fillText(listenMode ? (songMode === 'karaoke' ? '🎤 カラオケ（曲だけ）' : '🎧 じっくり聴く') : String(score).padStart(8, '0'), 14, safeTop + 82);
     ctx.restore();
+
+    if (songMode === 'karaoke' && (isPlaying || isCountingDown)) drawPitchPanel(ctx, width, safeTop + 86);
 
     if (combo > 0 && !listenMode) {
       ctx.save();
@@ -2696,6 +3421,7 @@
     }
 
     updateTrain(now);
+    singTick(now);
     // 線路橋と電車：曲のはじめは今の3分の1ほどの大きさ → 曲の最後で今の大きさに（だんだん近づいてくるように）
     {
       const dur = (audio.duration && isFinite(audio.duration)) ? audio.duration : 180;
@@ -2817,6 +3543,7 @@
 
     renderer.render(scene, camera);
     drawHUD();
+    paintPlayerbar();
     requestAnimationFrame(animate);
   }
   requestAnimationFrame(animate);

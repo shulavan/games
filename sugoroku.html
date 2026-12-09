@@ -5771,7 +5771,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   function karaokeOpen(){
     if(KR) return;
     const ov = document.createElement('div'); ov.id = 'edo-karaoke'; ov.setAttribute('data-edo-norc', '1');
-    const f = document.createElement('iframe'); f.setAttribute('allow', 'autoplay; fullscreen'); f.setAttribute('allowfullscreen', ''); f.title = '江戸川歩けば';
+    const f = document.createElement('iframe'); f.setAttribute('allow', 'autoplay; fullscreen; microphone'); f.setAttribute('allowfullscreen', ''); f.title = '江戸川歩けば';
     ov.appendChild(f); document.body.appendChild(ov);
     KR = { ov, f, res:null, active:!!app.miniGameActive, bgm:null, play:null };
     app.miniGameActive = true;
@@ -5783,7 +5783,8 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       s.playBGM = function(t){ if(KR) KR.bgm = t; try{ this.stopBGM(); }catch(e){} this.currentBgmType = t; };
       try{ s.stopBGM(); }catch(e){}
     }
-    f.src = 'karaoke.html?embed=sugoroku&v=' + encodeURIComponent(window.__EDOGAWA_MINIGAMES_VER || '1');
+    let nm = ''; try{ nm = mcMe().name || ''; }catch(e){}
+    f.src = 'karaoke.html?embed=sugoroku&name=' + encodeURIComponent(nm) + '&v=' + encodeURIComponent(window.__EDOGAWA_MINIGAMES_VER || '1');
   }
   function karaokeClose(){
     const k = KR; if(!k) return; KR = null;
@@ -5794,18 +5795,43 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if(s && k.play){ s.playBGM = k.play; if(k.bgm){ try{ s.playBGM(k.bgm); }catch(e){} } }
     try{ localStorage.setItem(KR_GIFT_KEY, 'done'); }catch(e){}
     const r = k.res || {};
+    // 賞金・プレゼント：音ゲー（100点＝￥1・最大￥100,000）／カラオケ採点（100点ちょうどは￥1,000,000、ほかは 点数×￥5,000）／じっくり聴く（宝くじ 連番10枚・バラ10枚）
+    let me = null; try{ me = (app.players || []).find(p => p && !p.isCpu && !p.remoteHuman && (!app.myUid || !p.uid || p.uid === app.myUid)); }catch(e){}
+    const rows = []; let total = 0;
     if(r.played){
       const score = Math.max(0, Math.round(Number(r.score) || 0)), prize = krPrize(score);
-      let me = null; try{ me = (app.players || []).find(p => p && !p.isCpu && !p.remoteHuman && (!app.myUid || !p.uid || p.uid === app.myUid)); }catch(e){}
-      if(prize > 0){
-        if(me){ me.money = (Number(me.money) || 0) + prize; try{ app.updateHUD && app.updateHUD(); app.saveGameState && app.saveGameState(); app.scheduleProfilePersist && app.scheduleProfilePersist(me); }catch(e){} }
-        else addReward({ kind:'money', amount:prize });
-        try{ app.addLog && app.addLog('🎤 ' + (me ? me.name : 'あなた') + '：新曲「江戸川歩けば」 SCORE ' + score.toLocaleString('ja-JP') + ' → ＋' + yen(prize)); }catch(e){}
-      }
+      rows.push({ name:'🎮 音ゲー SCORE ' + score.toLocaleString('ja-JP') + '点', delta:prize }); total += prize;
+    }
+    if(r.sang){
+      const sc = Math.max(0, Math.min(100, Number(r.singScore) || 0));
+      const prize = sc >= 100 ? 1000000 : Math.floor(sc * 5000);
+      rows.push({ name:'🎤 カラオケ採点 ' + sc.toFixed(3) + '点', delta:prize }); total += prize;
+    }
+    let gotLottery = false;
+    if(r.heard && me && app.lotteryStore){
+      try{
+        const L = app.lotteryStore(me);
+        const pick5 = () => String(Math.floor(100000 + Math.random() * 899990)).padStart(6, '0').slice(0, 5);
+        const base = pick5();
+        for(let j = 0; j < 10; j++) L.tickets.push({ type:'連番', number:base + j });
+        for(let j = 0; j < 10; j++) L.tickets.push({ type:'バラ', number:pick5() + j });
+        L.renban = (Number(L.renban) || 0) + 10; L.bara = (Number(L.bara) || 0) + 10;
+        if(!L.buyTurn) L.buyTurn = Math.max(0, Number(app.turnCount) || 0);
+        gotLottery = true;
+        rows.push({ name:'🎧 じっくり聴く 参加賞', text:'宝くじ 連番10枚・バラ10枚' });
+        try{ app.addLog && app.addLog('🎫 ' + me.name + '：新曲「江戸川歩けば」の参加賞で 宝くじ（連番10枚・バラ10枚）をもらいました'); }catch(e){}
+      }catch(e){ console.warn('[karaoke lottery]', e); }
+    }
+    if(total > 0){
+      if(me){ me.money = (Number(me.money) || 0) + total; }
+      else addReward({ kind:'money', amount:total });
+      try{ app.addLog && app.addLog('🎤 ' + (me ? me.name : 'あなた') + '：新曲「江戸川歩けば」 ＋' + yen(total)); }catch(e){}
+    }
+    if(total > 0 || gotLottery){ try{ app.updateHUD && app.updateHUD(); app.saveGameState && app.saveGameState(); me && app.scheduleProfilePersist && app.scheduleProfilePersist(me); }catch(e){} }
+    if(rows.length){
       try{
         const who = me || mcMe();
-        app._miniCommonResultShow({ game:'karaoke', playerName:who.name, player:who, money:me ? me.money : null, delta:prize,
-          detail:'SCORE ' + score.toLocaleString('ja-JP') + '点\nMAX COMBO ' + (Math.round(Number(r.maxCombo) || 0)) + '\n（100点 ＝ ￥1・最大 ' + yen(KR_MAX) + '）' });
+        app._miniCommonResultShow({ game:'karaoke', playerName:who.name, player:who, money:me ? me.money : null, delta:total, rows:rows.concat([{ name:'合計', delta:total }]) });
         app._edoMini && app._edoMini.decorate('🎤', '結果発表', '江戸川歩けば', null, null);
       }catch(e){ console.warn('[karaoke]', e); }
     } else if(r.listened){
