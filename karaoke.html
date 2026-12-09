@@ -45,7 +45,7 @@
     background: rgba(16, 20, 32, 0.82);
     border: 1.5px solid rgba(255, 190, 80, 0.75);
     border-radius: 10px;
-    padding: 7px 12px 6px;
+    padding: 10px 12px 9px;
     z-index: 10;
     pointer-events: none;
     text-align: center;
@@ -55,10 +55,10 @@
   #lyric-current-wrap {
     position: relative;
     display: inline-block;
-    font-size: 16px;
+    font-size: clamp(19px, 5.2vw, 25px);
     font-weight: bold;
     letter-spacing: 1px;
-    line-height: 1.35;
+    line-height: 1.65;
     white-space: nowrap;
     overflow: hidden;
     max-width: 100%;
@@ -84,6 +84,19 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  #lyric-current-wrap ruby, #lyric-next ruby { ruby-position: over; }
+  #lyric-current-wrap rt, #lyric-next rt {
+    font-size: 0.48em;
+    line-height: 1;
+    letter-spacing: 0;
+    color: #ffe8a3;
+    text-shadow: 0 0 3px #000;
+  }
+  #lyric-fill rt { color: #fff2a8; }
+  #album-art {
+    position: fixed; left: 14px; top: 14px; width: 22px; height: 22px;
+    object-fit: cover; z-index: 7; display: none; pointer-events: none;
   }
   /* 右上メニューボタン（常に最前面） */
   #menuBtn {
@@ -176,7 +189,7 @@
 <audio id="bgmAudio" src="https://shulavan.github.io/data/edogawa-arukeba.mp3" preload="auto" crossorigin="anonymous"></audio>
 
 <div id="webgl-container"></div>
-<canvas id="hudCanvas"></canvas>
+<canvas id="hudCanvas"></canvas>\n<img id="album-art" alt="ジャケット画像">
 
 <div id="lyric-header">
   <div id="lyric-current-wrap">
@@ -199,6 +212,81 @@
     <button id="startBtn" class="action-btn">START（全画面）</button>
   </div>
 </div>
+
+
+<script>
+/* MP3 ID3v2タグを読み取り、ジャケット・曲名・アーティストを反映 */
+(async function loadMp3Metadata() {
+  const audioEl = document.getElementById('bgmAudio');
+  const url = audioEl.currentSrc || audioEl.src;
+  const decodeText = (bytes, encoding) => {
+    try {
+      if (encoding === 0) return new TextDecoder('iso-8859-1').decode(bytes).replace(/\0/g,'').trim();
+      if (encoding === 3) return new TextDecoder('utf-8').decode(bytes).replace(/\0/g,'').trim();
+      if (encoding === 1) return new TextDecoder('utf-16').decode(bytes).replace(/\0/g,'').trim();
+      if (encoding === 2) return new TextDecoder('utf-16be').decode(bytes).replace(/\0/g,'').trim();
+    } catch(e) {}
+    return '';
+  };
+  const syncSafe = b => ((b[0]&127)<<21)|((b[1]&127)<<14)|((b[2]&127)<<7)|(b[3]&127);
+  try {
+    const response = await fetch(url, { mode: 'cors', cache: 'force-cache' });
+    if (!response.ok) throw new Error('MP3取得失敗');
+    const buf = await response.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (bytes.length < 10 || String.fromCharCode(...bytes.slice(0,3)) !== 'ID3') throw new Error('ID3なし');
+    const version = bytes[3], tagEnd = Math.min(bytes.length, 10 + syncSafe(bytes.slice(6,10)));
+    let pos = 10, title = '', artist = '', coverUrl = '';
+    while (pos + 10 <= tagEnd) {
+      const id = String.fromCharCode(...bytes.slice(pos,pos+4));
+      if (!id.trim() || id.charCodeAt(0) === 0) break;
+      let size = version === 4 ? syncSafe(bytes.slice(pos+4,pos+8)) :
+        ((bytes[pos+4]<<24)|(bytes[pos+5]<<16)|(bytes[pos+6]<<8)|bytes[pos+7]);
+      if (size <= 0 || pos + 10 + size > tagEnd) break;
+      const frame = bytes.slice(pos+10,pos+10+size);
+      if (id === 'TIT2' || id === 'TPE1') {
+        const value = decodeText(frame.slice(1), frame[0]);
+        if (id === 'TIT2') title = value;
+        else artist = value;
+      } else if (id === 'APIC' && frame.length > 5) {
+        const enc = frame[0];
+        let i = 1;
+        while (i < frame.length && frame[i] !== 0) i++;
+        const mime = new TextDecoder('ascii').decode(frame.slice(1,i)) || 'image/jpeg';
+        i++;
+        i += (enc === 1 || enc === 2) ? 2 : 1; // picture type
+        if (enc === 1 || enc === 2) {
+          while (i+1 < frame.length && !(frame[i] === 0 && frame[i+1] === 0)) i += 2;
+          i += 2;
+        } else {
+          while (i < frame.length && frame[i] !== 0) i++;
+          i++;
+        }
+        if (i < frame.length) {
+          const imageBytes = frame.slice(i);
+          coverUrl = URL.createObjectURL(new Blob([imageBytes], {type:mime}));
+        }
+      }
+      pos += 10 + size;
+    }
+    if (title) {
+      document.getElementById('overlayTitle').textContent = title;
+      document.getElementById('lyric-base').textContent = title + (artist ? ' / ' + artist : '');
+      document.getElementById('lyric-fill').textContent = title + (artist ? ' / ' + artist : '');
+      window.__songTitle = title;
+    }
+    if (artist) window.__artistName = artist;
+    if (coverUrl) {
+      const img = document.getElementById('album-art');
+      img.onload = () => { img.style.display = 'block'; };
+      img.onerror = () => { img.style.display = 'none'; };
+      img.src = coverUrl;
+    }
+  } catch (e) {
+    /* 通信制限・タグなしの場合は従来の「川」ロゴと既定タイトルを維持 */
+  }
+})();
+</script>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -229,10 +317,32 @@
   const lyricBase = document.getElementById('lyric-base');
   const lyricFill = document.getElementById('lyric-fill');
   const lyricNext = document.getElementById('lyric-next');
+  const albumArt = document.getElementById('album-art');
+  let songTitle = '江戸川歩けば';
+  let artistName = 'M.Tsuda';\n  setTimeout(() => { if (window.__songTitle) songTitle = window.__songTitle; if (window.__artistName) artistName = window.__artistName; }, 0);
 
   // ==========================================
   // 実音源の波形・歌唱区間に完全同期させたカラオケ歌詞データ
   // ==========================================
+  const LYRIC_RUBY = {
+    '中川':'なかがわ','西葛西':'にしかさい','左近':'さこん','印度':'いんど',
+    '観覧車':'かんらんしゃ','船堀':'ふなぼり','競艇':'きょうてい','金魚':'きんぎょ',
+    '親水':'しんすい','故郷':'ふるさと','風':'かぜ','吹':'ふ','暮':'く','川':'かわ',
+    '浮':'う','笑顔':'えがお','溢':'あふ','街並':'まちな','夕焼':'ゆうや','今日':'きょう',
+    '優':'やさ','染':'し','潮':'しお','香':'か','連':'つ','帰':'かえ','夢':'ゆめ',
+    '跡':'あと','仰':'あお','水飛沫':'みずしぶき','熱':'あつ','涙':'なみだ','拭':'ぬぐ',
+    '郷':'さと','水':'みず','跳':'は','紅':'べに','公園通':'こうえんどお','影':'かげ',
+    '遠':'とお','離':'はな','暮':'く','友':'とも','街':'まち','共':'とも','生':'い',
+    '温':'ぬく','葛西':'かさい','夜':'よる','更':'ふ'
+  };
+  function lyricHTML(text) {
+    let html = text;
+    for (const [word, reading] of Object.entries(LYRIC_RUBY).sort((a,b) => b[0].length-a[0].length)) {
+      html = html.split(word).join(`<ruby>${word}<rt>${reading}</rt></ruby>`);
+    }
+    return html;
+  }
+
   const LYRICS = [
     { start: 0.0,   end: 15.2,  text: '♪ イントロ 〜 三味線と篠笛の調べ 〜' },
     { start: 15.2,  end: 20.6,  text: '中川の 風が吹き抜く 西葛西' },
@@ -1074,6 +1184,7 @@
   // ==========================================
   // カラオケ歌詞同期更新（音声の実時間と完全連動）
   // ==========================================
+  let activeLyricIndex = -1;
   function updateKaraokeLyrics(currentTime) {
     let idx = 0;
     for (let i = 0; i < LYRICS.length; i++) {
@@ -1083,10 +1194,11 @@
     const cur = LYRICS[idx];
     const next = LYRICS[idx + 1];
 
-    if (lyricBase.textContent !== cur.text) {
-      lyricBase.textContent = cur.text;
-      lyricFill.textContent = cur.text;
-      lyricNext.textContent = next ? '次：' + next.text : '♪ 完奏間近';
+    if (activeLyricIndex !== idx) {
+      activeLyricIndex = idx;
+      lyricBase.innerHTML = lyricHTML(cur.text);
+      lyricFill.innerHTML = lyricHTML(cur.text);
+      lyricNext.innerHTML = next ? '次：' + lyricHTML(next.text) : '♪ 完奏間近';
     }
 
     const span = Math.max(0.1, cur.end - cur.start);
@@ -1122,7 +1234,7 @@
 
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 12px sans-serif';
-    ctx.fillText('江戸川歩けば / M.Tsuda', 43, safeTop + 19);
+    songTitle = window.__songTitle || songTitle; artistName = window.__artistName || artistName;\n    ctx.fillText(`${songTitle} / ${artistName}`, 43, safeTop + 19);
 
     ctx.fillStyle = '#ffd32a';
     ctx.font = 'bold 21px monospace';
@@ -1148,7 +1260,7 @@
     for (const j of judgments) {
       const elapsed = (now - j.born) / 450;
       const jx = laneScreenW * (j.lane + 0.5);
-      const jy = height * 0.80 - elapsed * 26;
+      const jy = height * 0.76 - elapsed * 26;
       ctx.save();
       ctx.globalAlpha = 1 - elapsed;
       ctx.textAlign = 'center';
