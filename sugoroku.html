@@ -4742,6 +4742,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const f = document.createElement('iframe'); f.setAttribute('allow', 'autoplay; microphone; fullscreen; accelerometer; gyroscope');
     ov.querySelector('.mg-body').appendChild(f); ov.classList.add('show');
     MG_PLAY = { g:o.game, frame:f, timers:[], delta:null, started:false, rendered:false, ended:false, t0:Date.now() };
+    try{ SBGM.duck(true); }catch(e){}
     mcStart(o.game);
     ov.querySelector('.mg-x').onclick = () => mgFinish();
     f.onload = mgSendPlayer;
@@ -4843,6 +4844,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     g('edo-sampo-mg')?.classList.remove('show');
     MG_PLAY = null;
     c.hold = false; mcHide('start');
+    try{ SBGM.duck(false); }catch(e){}
     // 双六と同じく、始まってから4秒より後に途中でやめたときは「今回は賞金なしでした。」の結果発表
     if(c.delta == null && c.started && !c.failed && Date.now() - (c.t0 || 0) > MC_START + 4000){ c.delta = 0; c.quit = true; }
     if(c.delta != null){
@@ -4873,6 +4875,159 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if(t === 'EDOGAWA_MINIGAME_START_FAILED'){ c.failed = true; toast('⚠️ ' + c.g.n + ' を始められませんでした（この端末では動かないことがあります）', 3500); setTimeout(() => { if(MG_PLAY === c) mgFinish(); }, 300); }
   });
 
+  // ==== EDO_SAMPO_BGM_BEGIN ====
+  // 【v1.8.0】散歩のBGM：新曲「江戸川歩けば」に近い形（MP3は使わず、ブラウザの中で音を作ります）
+  //   ・曲の解析から：変ニ長調（D♭）、テンポ 76（8分音符 ＝ 約0.395秒）、演歌らしいヨナ抜きの音階
+  //   ・イントロ（篠笛のフレーズ 4小節）→ サビ「観覧車 くるり廻れば…」の4行（8小節）を くり返します（約38秒）
+  //   ・音色：篠笛（メロディ）・三味線（8分のはじき）・ベース・太鼓（ドン／カッ）
+  //   ・コードはサビの低音の解析から：A♭ D♭ C F ／ F B♭ E♭ G♭ ／ A♭ D♭ C B♭ ／ F G♭ A♭ D♭（半小節ずつ）
+  function edoSampoBgm(){
+    const STEP = 60 / 76 / 2;          // 8分音符の長さ（秒）
+    const M = n => 440 * Math.pow(2, (n - 69) / 12);
+    const NT = { Ab3:56, Bb3:58, C4:60, Db4:61, Eb4:63, F4:65, Gb4:66, Ab4:68, Bb4:70, C5:72, Db5:73, Eb5:75, F5:77, Gb5:78, Ab5:80 };
+    // コード（根音・和音の3音）
+    const CH = { Db:[49,[61,65,68]], C:[48,[60,65,68]], Gb:[54,[61,66,70]], Fm:[53,[60,65,68]], Ebm:[51,[63,66,70]], Ab:[56,[60,63,68]], Bbm:[46,[61,65,70]] };
+    // イントロ（篠笛）とサビのメロディ：8分音符ごと（'-' はのばす、'.' は休み）
+    const INTRO_CH = ['Db','Db','Gb','Gb','Fm','Fm','Ebm','Ab'];
+    const INTRO = 'Ab4 - Db5 - F5 - - - | F5 - - - Eb5 Db5 Bb4 - | Ab4 - F5 - Eb5 - - - | Eb5 - Db5 - Bb4 - Ab4 -';
+    const CHO_CH = ['Ab','Db','C','Fm', 'Fm','Bbm','Ebm','Gb', 'Ab','Db','C','Bbm', 'Fm','Gb','Ab','Db'];
+    const CHO = 'Ab4 Bb4 Db5 Eb5 | F5 - F5 Gb5 | F5 Db5 Eb5 Db5 | Ab4 - - - |'
+              + ' Ab4 C5 Eb5 Bb4 | Bb4 - Bb4 - | Eb5 - Gb4 Eb5 | Gb4 Ab4 Ab4 - |'
+              + ' Eb5 Db5 Eb5 Eb5 | F5 - F5 Eb5 | F5 - Db5 Db5 | Db5 C5 Bb4 - |'
+              + ' F5 Eb5 Eb5 Bb4 | Bb4 Gb4 F4 Eb4 | Ab4 F4 Eb5 Db5 | Db5 - - .';
+    const toks = s => s.split(/\s+/).filter(x => x && x !== '|');
+    const mel = toks(INTRO).concat(toks(CHO));          // 96 ステップ（12小節）
+    const chords = INTRO_CH.concat(CHO_CH);             // 半小節（4ステップ）ごと
+    const LEN = mel.length;
+    // メロディを「音の長さ」つきに
+    const notes = [];
+    for(let i = 0; i < LEN; i++){
+      const t = mel[i]; if(t === '-' || t === '.') continue;
+      let d = 1; while(i + d < LEN && mel[i + d] === '-') d++;
+      notes[i] = { m:NT[t], d };
+    }
+    let ctx = null, out = null, noise = null, timer = null, t0 = 0, step = 0, loop = 0;
+    function noiseBuf(){
+      if(noise) return noise;
+      const b = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate), d = b.getChannelData(0);
+      for(let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      return (noise = b);
+    }
+    function env(g, t, a, peak, dec){ g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); }
+    // 篠笛：やわらかい音＋少し遅れてかかるビブラート
+    function fue(t, m, dur, v){
+      const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), g2 = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+      o.type = 'sine'; o2.type = 'triangle'; o.frequency.value = M(m); o2.frequency.value = M(m) * 2; g2.gain.value = 0.12;
+      lfo.frequency.value = 5.2; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(M(m) * 0.006, t + Math.min(0.5, dur * 0.6));
+      lfo.connect(lg); lg.connect(o.frequency); lg.connect(o2.frequency);
+      o2.connect(g2); g2.connect(g); o.connect(g); g.connect(out);
+      const end = t + dur;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.05);
+      g.gain.setValueAtTime(v * 0.85, Math.max(t + 0.06, end - 0.08)); g.gain.exponentialRampToValueAtTime(0.0001, end + 0.06);
+      [o, o2, lfo].forEach(x => { x.start(t); x.stop(end + 0.1); });
+    }
+    // 三味線：はじく音（はじめが明るく、すぐに丸くなる）
+    function shami(t, m, v){
+      const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(M(m) * 1.012, t); o.frequency.exponentialRampToValueAtTime(M(m), t + 0.03);
+      f.type = 'lowpass'; f.Q.value = 2; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(700, t + 0.18);
+      o.connect(f); f.connect(g); g.connect(out); env(g, t, 0.004, v, 0.32);
+      o.start(t); o.stop(t + 0.4);
+    }
+    function bass(t, m, dur, v){
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = M(m);
+      o.connect(g); g.connect(out); env(g, t, 0.02, v, dur); o.start(t); o.stop(t + dur + 0.1);
+    }
+    // 太鼓：ドン（低い音が下がる）とカッ（ふちを打つ音）
+    function don(t, v){
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine';
+      o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(52, t + 0.22);
+      o.connect(g); g.connect(out); env(g, t, 0.005, v, 0.45); o.start(t); o.stop(t + 0.55);
+    }
+    function ka(t, v){
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      s.buffer = noiseBuf(); f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 3;
+      s.connect(f); f.connect(g); g.connect(out); env(g, t, 0.002, v, 0.05); s.start(t); s.stop(t + 0.08);
+    }
+    function play(i, t){
+      const s = i % LEN, half = Math.floor(s / 4), c = CH[chords[half]], inBar = s % 8, intro = s < 32;
+      // メロディ（2回目のくり返しは1オクターブ下で、少しおだやかに）
+      const n = notes[s]; if(n) fue(t, n.m - (loop % 2 ? 12 : 0), n.d * STEP * 0.96, loop % 2 ? 0.09 : 0.11);
+      // 三味線：根音→5度→オクターブ→5度（イントロは うすく）
+      const pat = [c[1][0] - 12, c[1][1] - 12, c[1][2] - 12, c[1][1] - 12];
+      shami(t, pat[s % 4] + (s % 4 === 2 ? 12 : 0), intro ? 0.035 : 0.05);
+      if(s % 2 === 0) bass(t, c[0], STEP * 1.8, 0.07);
+      if(inBar === 0) don(t, 0.32); else if(inBar === 4) don(t, 0.18);
+      if(inBar === 3 || inBar === 7) ka(t, 0.05);
+      if(s === LEN - 1) loop++;
+    }
+    function tick(){
+      if(!ctx) return;
+      const ahead = ctx.currentTime + 0.35;
+      while(t0 + step * STEP < ahead){ play(step, t0 + step * STEP); step++; }
+    }
+    return {
+      // ac：AudioContext（双六と同じもの）
+      start(ac, vol){
+        if(timer) return; ctx = ac; if(!ctx) return;
+        out = ctx.createGain(); out.gain.value = vol == null ? 0.55 : vol; out.connect(ctx.destination);
+        t0 = ctx.currentTime + 0.12; step = 0; loop = 0;
+        tick(); timer = setInterval(tick, 90);
+      },
+      stop(){
+        if(timer){ clearInterval(timer); timer = null; }
+        if(out && ctx){ const o = out; try{ o.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08); }catch(e){} setTimeout(() => { try{ o.disconnect(); }catch(e){} }, 600); }
+        out = null;
+      },
+      duck(on){ if(out && ctx){ try{ out.gain.setTargetAtTime(on ? 0.15 : 0.55, ctx.currentTime, 0.2); }catch(e){} } },
+      playing:() => !!timer,
+      // 試聴用：OfflineAudioContext に指定の小節数を書き出します
+      render(ac, bars){ ctx = ac; out = ctx.createGain(); out.gain.value = 0.55; out.connect(ctx.destination); loop = 0; for(let i = 0; i < bars * 8; i++) play(i, 0.05 + i * STEP); },
+      loopSec: LEN * STEP
+    };
+  }
+  // ==== EDO_SAMPO_BGM_END ====
+
+  const SBGM = edoSampoBgm();
+  let SBGM_ON = false, SBGM_PREV = null;
+  function sbgmSound(){ try{ return typeof sound !== 'undefined' ? sound : null; }catch(e){ return null; } }
+  // 双六の音（SoundEngine）に「sampo」という種類のBGMを足します（♫ボタンのON/OFF・ミュートもそのまま効きます）
+  function sbgmInstall(){
+    const s = sbgmSound(); if(!s || typeof s.playBGM !== 'function') return null;
+    if(s.__edoSampoBgm) return s; s.__edoSampoBgm = true;
+    const op = s.playBGM, os = s.stopBGM;
+    s.playBGM = function(type){
+      // 散歩の画面を開いているあいだは、双六側がBGMを切りかえても散歩のBGMのまま（閉じたらそのBGMにもどします）
+      if(SBGM_ON && type !== 'sampo'){ SBGM_PREV = type; type = 'sampo'; }
+      if(type === 'sampo'){
+        try{ os.call(this); }catch(e){}
+        this.currentBgmType = 'sampo';
+        if(this.isMuted){ SBGM.stop(); return; }
+        try{ this.init(); }catch(e){}
+        SBGM.start(this.ctx);
+        return;
+      }
+      SBGM.stop();
+      return op.apply(this, arguments);
+    };
+    s.stopBGM = function(){ SBGM.stop(); return os.apply(this, arguments); };
+    return s;
+  }
+  function sbgmEnter(){
+    const s = sbgmInstall(); if(!s) return;
+    if(!SBGM_ON){ SBGM_PREV = s.currentBgmType && s.currentBgmType !== 'sampo' ? s.currentBgmType : null; }
+    SBGM_ON = true;
+    try{ s.playBGM('sampo'); }catch(e){ console.warn('[sampo bgm]', e); }
+  }
+  function sbgmLeave(){
+    const s = sbgmSound(); if(!SBGM_ON) return; SBGM_ON = false;
+    try{
+      if(s && SBGM_PREV) s.playBGM(SBGM_PREV);
+      else if(s){ s.stopBGM(); s.currentBgmType = null; }
+    }catch(e){ console.warn('[sampo bgm]', e); }
+  }
+  window.__EDO_SAMPO_BGM = { engine:SBGM, on:() => SBGM_ON, prev:() => SBGM_PREV, playing:() => SBGM.playing() };
+
   // ---------- 開く・閉じる ----------
   let FS_BEFORE = false;
   function goFull(){
@@ -4892,8 +5047,10 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     paintRoute(); SM_AT = null;
     paintHead(); paintFoot(); paintTitle(); paintHere(true); resetPet(); keepAwake(true);
     g('edo-sampo-back')?.classList.remove('show'); document.body.classList.remove('edo-sampo-paused');
+    sbgmEnter();
   }
   function close(){
+    sbgmLeave();
     try{ mpLeave(); MP.want = null; }catch(e){}
     const el = g('edo-sampo'); if(el) el.classList.remove('show');
     document.body.classList.remove('edo-sampo-on'); stopWatch(); keepAwake(false); hideInfo();
