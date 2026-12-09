@@ -1141,32 +1141,43 @@
     scene.add(pts); starGroups.push({ pts, mat, sp: 0.0016 + gI * 0.0011, ph: gI * 2.1 });
   }
   // 月（満ち欠けはキャンバスで描きます）
-  const moonCanvas = document.createElement('canvas'); moonCanvas.width = moonCanvas.height = 128;
+  //   欠けているところ（影）は描かず、夜空がそのまま見えるように。光は 光っている形のまわりだけにぼんやり出します
+  const moonCanvas = document.createElement('canvas'); moonCanvas.width = moonCanvas.height = 256;
   const moonTex = new THREE.CanvasTexture(moonCanvas);
   const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTex, transparent: true, depthWrite: false, fog: false }));
-  moon.scale.set(9, 9, 1); moon.visible = false; scene.add(moon);
-  const moonGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xfff1c0, transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
-  moonGlow.scale.set(26, 26, 1); moonGlow.visible = false; scene.add(moonGlow);
+  moon.scale.set(18, 18, 1); moon.visible = false; scene.add(moon);
+  const moonGlow = { material: { opacity: 0 }, position: new THREE.Vector3(), visible: false };   // （前の丸い光の代わり：使いません）
   let moonDrawn = -1;
-  // k：光っている割合（0＝🌑 新月、0.5＝🌓 半月、1＝🌕 満月）。右から満ちていきます
+  // 光っている形（右から満ちていきます）の道すじ
+  function moonPath(g2, c, r, k) {
+    const rx = Math.max(0.01, Math.abs(1 - 2 * k) * r);
+    g2.beginPath();
+    g2.arc(c, c, r, -Math.PI / 2, Math.PI / 2, false);                 // 右半分の外がわ（上 → 右 → 下）
+    if (k < 0.5) g2.ellipse(c, c, rx, r, 0, Math.PI / 2, -Math.PI / 2, true);   // 三日月：内がわの線は右へふくらむ
+    else g2.ellipse(c, c, rx, r, 0, Math.PI / 2, Math.PI * 1.5, false);          // 半月より太い：左へふくらむ
+    g2.closePath();
+  }
+  // k：光っている割合（0＝🌑 新月、0.5＝🌓 半月、1＝🌕 満月）
   function drawMoon(k) {
-    const g2 = moonCanvas.getContext('2d'), c = 64, r = 54;
-    g2.clearRect(0, 0, 128, 128);
-    g2.fillStyle = '#20283f'; g2.beginPath(); g2.arc(c, c, r, 0, Math.PI * 2); g2.fill();
-    g2.strokeStyle = 'rgba(220,230,255,0.35)'; g2.lineWidth = 2; g2.stroke();
-    if (k > 0.01) {
-      const lit = '#fff4cf';
-      g2.save(); g2.beginPath(); g2.arc(c, c, r, 0, Math.PI * 2); g2.clip();
-      g2.fillStyle = lit;
-      g2.beginPath(); g2.arc(c, c, r, -Math.PI / 2, Math.PI / 2); g2.closePath(); g2.fill();      // 右半分
-      const rx = Math.abs(1 - 2 * k) * r;
-      g2.fillStyle = k < 0.5 ? '#20283f' : lit;
-      g2.beginPath(); g2.ellipse(c, c, Math.max(0.5, rx), r, 0, 0, Math.PI * 2); g2.fill();
-      // 月の模様
-      g2.globalAlpha = 0.12; g2.fillStyle = '#8a8466';
-      [[c + 14, c - 12, 9], [c + 22, c + 14, 7], [c - 6, c + 20, 6], [c - 18, c - 16, 8]].forEach(([x, y, rr]) => { g2.beginPath(); g2.arc(x, y, rr, 0, Math.PI * 2); g2.fill(); });
-      g2.restore();
-    }
+    const g2 = moonCanvas.getContext('2d'), c = 128, r = 54;
+    g2.clearRect(0, 0, 256, 256);
+    if (k <= 0.02) { moonTex.needsUpdate = true; return; }
+    // 光っている形のまわりのにじみ
+    g2.save();
+    g2.shadowColor = 'rgba(255, 238, 190, 0.85)'; g2.shadowBlur = 46;
+    g2.fillStyle = 'rgba(255, 244, 207, 0.55)';
+    moonPath(g2, c, r, k); g2.fill();
+    g2.shadowBlur = 18; g2.fill();
+    g2.restore();
+    // 月の面
+    g2.save();
+    moonPath(g2, c, r, k); g2.clip();
+    const sh = g2.createRadialGradient(c - 18, c - 18, 6, c, c, r);
+    sh.addColorStop(0, '#fffbe6'); sh.addColorStop(1, '#f3e3b0');
+    g2.fillStyle = sh; g2.fillRect(0, 0, 256, 256);
+    g2.globalAlpha = 0.14; g2.fillStyle = '#8a8466';
+    [[c + 14, c - 12, 9], [c + 22, c + 14, 7], [c - 6, c + 20, 6], [c - 18, c - 16, 8], [c + 30, c - 26, 5]].forEach(([x, y, rr]) => { g2.beginPath(); g2.arc(x, y, rr, 0, Math.PI * 2); g2.fill(); });
+    g2.restore();
     moonTex.needsUpdate = true;
   }
   const ambDay = new THREE.Color(0xffe6cc), ambNight = new THREE.Color(0x9fb0ff), fogDay = new THREE.Color(0x3a425e), fogNight = new THREE.Color(0x0b1124);
@@ -1190,12 +1201,10 @@
     // 月
     const m = Math.min(1, Math.max(0, (t - NIGHT_T0) / (MOON_T1 - NIGHT_T0)));
     const show = t >= NIGHT_T0 - 0.5;
-    moon.visible = moonGlow.visible = show;
+    moon.visible = show;
     if (show) {
       const a = (6 + 84 * m) * Math.PI / 180, R = 34;          // 右（8°）→ 真上（90°）へ反時計回り
       moon.position.set(Math.cos(a) * R + 2, 3 + Math.sin(a) * R, -128);
-      moonGlow.position.copy(moon.position); moonGlow.position.z -= 0.5;
-      moonGlow.material.opacity = 0.15 + 0.55 * m;
       const k = Math.round(m * 50) / 50;
       if (k !== moonDrawn) { moonDrawn = k; drawMoon(k); }
     }
