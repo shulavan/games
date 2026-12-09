@@ -4988,7 +4988,155 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   }
   // ==== EDO_SAMPO_BGM_END ====
 
+  // ==== EDO_POP_BGM_BEGIN ====
+  // 【v1.8.0】トップページ（lobby）と双六の地図（map）のBGM
+  //   ・メロディはこれまでのBGMのまま（Aの部分）に、続き（B）と終わり（A'）を足して3倍の長さに
+  //   ・散歩のBGMと同じく、音を重ねてしっかりした音に（メロディ・和音・ベース・リズム）
+  //     lobby：ゆったり（オルゴール風のメロディ・やわらかい和音・ベース・小さなシェイカー）
+  //     map  ：元気に（明るいメロディ・あと打ちのギター風の和音・はずむベース・軽いドラム）
+  function edoPopBgm(kind){
+    const LOBBY = kind === 'lobby';
+    const STEP = LOBBY ? 0.30 : 0.18;      // これまでと同じ速さ（1音の長さ）
+    const M = n => 440 * Math.pow(2, (n - 69) / 12);
+    const NM = { C:0, D:2, E:4, F:5, G:7, A:9, B:11 };
+    const midi = t => { const m = /^([A-G])(b|#)?(\d)$/.exec(t); return m ? 12 * (Number(m[3]) + 1) + NM[m[1]] + (m[2] === 'b' ? -1 : m[2] === '#' ? 1 : 0) : null; };
+    // コード（根音・和音）
+    const CH = { C:[48,[60,64,67]], G:[43,[59,62,67]], Am:[45,[60,64,69]], F:[41,[60,65,69]], Em:[40,[59,64,67]], Dm:[50,[62,65,69]], G7:[43,[59,62,65]] };
+    let MEL, CHS;
+    if(LOBBY){
+      // A：これまでのメロディ（C Am F G）
+      const A = 'C4 E4 G4 A4 G4 E4 C4 D4  E4 G4 A4 C5 A4 G4 E4 D4  C4 D4 F4 A4 G4 F4 D4 C4  E4 G4 B4 C5 B4 G4 E4 C4';
+      // B：続き（F G Em Am → Dm G Em Am）
+      const B = 'A4 C5 A4 F4 G4 A4 C5 A4  G4 B4 D5 B4 A4 G4 F4 D4  E4 G4 B4 G4 A4 B4 G4 E4  A4 C5 E5 C5 B4 A4 G4 E4'
+              + '  F4 A4 D5 C5 A4 F4 E4 D4  D4 G4 B4 D5 C5 B4 A4 G4  G4 B4 E5 D5 B4 G4 E4 G4  A4 C5 E5 - D5 - C5 B4';
+      // A'：はじめのメロディにもどって、ドで終わります
+      const A2 = 'C4 E4 G4 A4 G4 E4 C4 D4  E4 G4 A4 C5 A4 G4 E4 D4  C4 D4 F4 A4 G4 F4 D4 C4  D4 G4 B4 D5 C5 - - -';
+      MEL = (A + '  ' + B + '  ' + A2).split(/\s+/);
+      CHS = ['C','Am','F','G', 'F','G','Em','Am', 'Dm','G','Em','Am', 'C','Am','F','G'];
+    } else {
+      const A = 'C5 E5 G5 E5 A5 G5 E5 C5  D5 E5 G5 A5 G5 E5 D5 C5  E5 G5 C6 G5 A5 G5 F5 D5  C5 E5 F5 G5 E5 D5 C5 B4';
+      const B = 'A5 G5 F5 A5 C6 A5 G5 F5  G5 F5 E5 G5 B5 A5 G5 D5  E5 G5 B5 A5 G5 E5 D5 E5  A5 G5 E5 C5 D5 E5 G5 -'
+              + '  F5 A5 C6 A5 G5 F5 E5 F5  D5 F5 A5 G5 F5 E5 D5 B4  C5 E5 G5 C6 B5 G5 E5 G5  A5 - G5 - F5 E5 D5 B4';
+      const A2 = 'C5 E5 G5 E5 A5 G5 E5 C5  D5 E5 G5 A5 G5 E5 D5 C5  E5 G5 C6 G5 A5 G5 F5 D5  E5 F5 G5 B4 C5 - - -';
+      MEL = (A + '  ' + B + '  ' + A2).split(/\s+/);
+      CHS = ['C','G','Am','F', 'F','G','Em','Am', 'F','G7','C','Am', 'C','G','Am','G7'];
+      // 最後の小節（ドで終わる）は C
+    }
+    const LEN = MEL.length;               // 128 ステップ（8ステップ＝1小節 × 16小節）
+    const notes = [];
+    for(let i = 0; i < LEN; i++){
+      const t = MEL[i]; if(t === '-' || t === '.') continue;
+      let d = 1; while(i + d < LEN && MEL[i + d] === '-') d++;
+      notes[i] = { m:midi(t), d };
+    }
+    let ctx = null, out = null, noise = null, timer = null, t0 = 0, step = 0;
+    function noiseBuf(){
+      if(noise) return noise;
+      const b = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate), d = b.getChannelData(0);
+      for(let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      return (noise = b);
+    }
+    function env(g, t, a, peak, dec){ g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); }
+    // オルゴール／ベル風（lobby のメロディ）
+    function bell(t, m, dur, v){
+      const f = M(m);
+      [[1, 1], [2, 0.32], [3.01, 0.12]].forEach(([k, a]) => {
+        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = f * k;
+        o.connect(g); g.connect(out); env(g, t, 0.006, v * a, Math.max(0.5, dur * 1.4) / (k > 1 ? 2 : 1)); o.start(t); o.stop(t + dur * 1.6 + 0.6);
+      });
+    }
+    // 明るいリード（map のメロディ）：三角波＋少し矩形波、やわらかくフィルター
+    function lead(t, m, dur, v){
+      const o = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(), g2 = ctx.createGain();
+      o.type = 'triangle'; o2.type = 'square'; o.frequency.value = M(m); o2.frequency.value = M(m) * 1.003; g2.gain.value = 0.22;
+      f.type = 'lowpass'; f.frequency.value = 2600; f.Q.value = 0.7;
+      o.connect(f); o2.connect(g2); g2.connect(f); f.connect(g); g.connect(out);
+      const end = t + dur;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.012);
+      g.gain.setValueAtTime(v * 0.7, Math.max(t + 0.02, end - 0.04)); g.gain.exponentialRampToValueAtTime(0.0001, end + 0.05);
+      o.start(t); o2.start(t); o.stop(end + 0.08); o2.stop(end + 0.08);
+    }
+    // 和音のパッド（lobby）
+    function pad(t, ms, dur, v){
+      ms.forEach(m => {
+        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = M(m - 12);
+        o.connect(g); g.connect(out);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.35);
+        g.gain.setValueAtTime(v, t + dur - 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.2);
+        o.start(t); o.stop(t + dur + 0.3);
+      });
+    }
+    // ギター風のあと打ち（map）
+    function strum(t, ms, v){
+      ms.forEach((m, i) => {
+        const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(), tt = t + i * 0.008;
+        o.type = 'sawtooth'; o.frequency.value = M(m);
+        f.type = 'lowpass'; f.frequency.setValueAtTime(2400, tt); f.frequency.exponentialRampToValueAtTime(600, tt + 0.12);
+        o.connect(f); f.connect(g); g.connect(out); env(g, tt, 0.004, v, 0.16); o.start(tt); o.stop(tt + 0.22);
+      });
+    }
+    function bass(t, m, dur, v, pluck){
+      const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+      o.type = pluck ? 'triangle' : 'sine'; o.frequency.value = M(m); f.type = 'lowpass'; f.frequency.value = 900;
+      o.connect(f); f.connect(g); g.connect(out); env(g, t, 0.01, v, dur); o.start(t); o.stop(t + dur + 0.1);
+    }
+    function kick(t, v){
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine';
+      o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.12);
+      o.connect(g); g.connect(out); env(g, t, 0.003, v, 0.22); o.start(t); o.stop(t + 0.3);
+    }
+    function hiss(t, v, freq, dec, type){
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      s.buffer = noiseBuf(); f.type = type || 'highpass'; f.frequency.value = freq; if(type === 'bandpass') f.Q.value = 1.2;
+      s.connect(f); f.connect(g); g.connect(out); env(g, t, 0.002, v, dec); s.start(t); s.stop(t + dec + 0.05);
+    }
+    function play(i, t){
+      const s = i % LEN, bar = Math.floor(s / 8), inBar = s % 8, last = bar === 15;
+      const c = CH[last ? 'C' : CHS[bar]];
+      const n = notes[s];
+      if(LOBBY){
+        if(n) bell(t, n.m, n.d * STEP, 0.12);
+        if(inBar === 0) pad(t, c[1], STEP * 8, 0.022);
+        if(inBar === 0 || inBar === 4) bass(t, c[0], STEP * 3.6, 0.10, false);
+        if(inBar % 2 === 1) hiss(t, 0.012, 7000, 0.05);
+      } else {
+        if(n) lead(t, n.m, n.d * STEP * 0.92, 0.075);
+        if(inBar % 2 === 1) strum(t, c[1], 0.018);
+        if(inBar % 2 === 0) bass(t, c[0] + (inBar === 2 || inBar === 6 ? 7 : 0), STEP * 1.6, 0.11, true);
+        if(inBar === 0 || inBar === 4) kick(t, 0.22);
+        if(inBar === 2 || inBar === 6) hiss(t, 0.06, 1800, 0.12, 'bandpass');
+        hiss(t, inBar % 2 ? 0.018 : 0.01, 8000, 0.03);
+      }
+    }
+    function tick(){
+      if(!ctx) return;
+      const ahead = ctx.currentTime + 0.35;
+      while(t0 + step * STEP < ahead){ play(step, t0 + step * STEP); step++; }
+    }
+    return {
+      start(ac, vol){
+        if(timer) return; ctx = ac; if(!ctx) return;
+        out = ctx.createGain(); out.gain.value = vol == null ? (LOBBY ? 0.72 : 0.6) : vol; out.connect(ctx.destination);
+        t0 = ctx.currentTime + 0.1; step = 0;
+        tick(); timer = setInterval(tick, 90);
+      },
+      stop(){
+        if(timer){ clearInterval(timer); timer = null; }
+        if(out && ctx){ const o = out; try{ o.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.06); }catch(e){} setTimeout(() => { try{ o.disconnect(); }catch(e){} }, 500); }
+        out = null;
+      },
+      playing:() => !!timer,
+      render(ac, steps){ ctx = ac; out = ctx.createGain(); out.gain.value = LOBBY ? 0.72 : 0.6; out.connect(ctx.destination); for(let i = 0; i < steps; i++) play(i, 0.05 + i * STEP); },
+      loopSec: LEN * STEP, len: LEN
+    };
+  }
+  // ==== EDO_POP_BGM_END ====
+
   const SBGM = edoSampoBgm();
+  // 【v1.8.0】トップページ・双六の地図のBGMも、しっかりした音の版に（ゴール・ミニゲームのBGMはこれまでどおり）
+  const POP = { lobby:edoPopBgm('lobby'), map:edoPopBgm('map') };
+  const BGM_ENG = { sampo:SBGM, lobby:POP.lobby, map:POP.map };
+  const bgmStopAll = except => Object.keys(BGM_ENG).forEach(k => { if(k !== except) BGM_ENG[k].stop(); });
   let SBGM_ON = false, SBGM_PREV = null;
   function sbgmSound(){ try{ return typeof sound !== 'undefined' ? sound : null; }catch(e){ return null; } }
   // 双六の音（SoundEngine）に「sampo」という種類のBGMを足します（♫ボタンのON/OFF・ミュートもそのまま効きます）
@@ -4999,20 +5147,25 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     s.playBGM = function(type){
       // 散歩の画面を開いているあいだは、双六側がBGMを切りかえても散歩のBGMのまま（閉じたらそのBGMにもどします）
       if(SBGM_ON && type !== 'sampo'){ SBGM_PREV = type; type = 'sampo'; }
-      if(type === 'sampo'){
+      const eng = BGM_ENG[type];
+      if(eng){
         try{ os.call(this); }catch(e){}
-        this.currentBgmType = 'sampo';
-        if(this.isMuted){ SBGM.stop(); return; }
+        bgmStopAll(type);
+        this.currentBgmType = type;
+        if(this.isMuted){ eng.stop(); return; }
         try{ this.init(); }catch(e){}
-        SBGM.start(this.ctx);
+        eng.start(this.ctx);
         return;
       }
-      SBGM.stop();
+      bgmStopAll();
       return op.apply(this, arguments);
     };
-    s.stopBGM = function(){ SBGM.stop(); return os.apply(this, arguments); };
+    s.stopBGM = function(){ bgmStopAll(); return os.apply(this, arguments); };
+    // すでに鳴っているBGM（トップページなど）があれば、新しい音に入れかえます
+    try{ if(s.bgmTimer && BGM_ENG[s.currentBgmType] && !s.isMuted) s.playBGM(s.currentBgmType); }catch(e){}
     return s;
   }
+  sbgmInstall();
   function sbgmEnter(){
     const s = sbgmInstall(); if(!s) return;
     if(!SBGM_ON){ SBGM_PREV = s.currentBgmType && s.currentBgmType !== 'sampo' ? s.currentBgmType : null; }
@@ -5026,7 +5179,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       else if(s){ s.stopBGM(); s.currentBgmType = null; }
     }catch(e){ console.warn('[sampo bgm]', e); }
   }
-  window.__EDO_SAMPO_BGM = { engine:SBGM, on:() => SBGM_ON, prev:() => SBGM_PREV, playing:() => SBGM.playing() };
+  window.__EDO_SAMPO_BGM = { engine:SBGM, pop:POP, edoPopBgm, on:() => SBGM_ON, prev:() => SBGM_PREV, playing:() => SBGM.playing() };
 
   // ---------- 開く・閉じる ----------
   let FS_BEFORE = false;
