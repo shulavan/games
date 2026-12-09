@@ -4,6 +4,38 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>江戸川歩けば - 3D下町リズムロード</title>
+<meta name="description" content="江戸川区の名所を歌った演歌「江戸川歩けば」（作詞・作曲：M.Tsuda）。西葛西・左近川・葛西臨海公園の観覧車・船堀・競艇・金魚・親水緑道…江戸川の街並みを3Dで歩きながら、4車線に流れるリズムをタップする音ゲー＆カラオケ。遊んでも、聴くだけでも、歌っても楽しめる約3分。">
+<meta name="theme-color" content="#0a0f20">
+<link rel="icon" href="https://shulavan.github.io/img/karaoke.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="https://shulavan.github.io/img/karaoke-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="https://shulavan.github.io/img/karaoke-16.png">
+<link rel="shortcut icon" href="https://shulavan.github.io/img/karaoke.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="https://shulavan.github.io/img/karaoke-180.png">
+<link rel="apple-touch-icon" sizes="192x192" href="https://shulavan.github.io/img/karaoke-192.png">
+<link rel="apple-touch-icon" sizes="512x512" href="https://shulavan.github.io/img/karaoke-512.png">
+<meta name="apple-mobile-web-app-title" content="江戸川歩けば">
+<meta name="application-name" content="江戸川歩けば">
+<link rel="canonical" href="https://shulavan.github.io/games/karaoke.html">
+<!-- OGP（LINE・X・Facebook などの共有用） -->
+<meta property="og:type" content="music.song">
+<meta property="og:site_name" content="江戸川双六">
+<meta property="og:locale" content="ja_JP">
+<meta property="og:title" content="江戸川歩けば ｜ 演歌の音ゲー＆カラオケ（江戸川双六）">
+<meta property="og:description" content="演歌「江戸川歩けば」の音ゲー＆カラオケ！江戸川の名所が並ぶ3Dの街並みを歩きながら、流れてくるリズムをタップ。聴くだけ・歌うだけもOKの約3分。">
+<meta property="og:url" content="https://shulavan.github.io/games/karaoke.html">
+<meta property="og:image" content="https://shulavan.github.io/img/karaoke.jpg">
+<meta property="og:image:secure_url" content="https://shulavan.github.io/img/karaoke.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="江戸川歩けば - 江戸川の名所が並ぶすごろくのマスの上を歩く">
+<meta property="music:musician" content="M.Tsuda">
+<meta property="music:release_date" content="2026-12-11">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="江戸川歩けば ｜ 演歌の音ゲー＆カラオケ">
+<meta name="twitter:description" content="演歌「江戸川歩けば」の音ゲー＆カラオケ！江戸川の名所が並ぶ3Dの街並みを歩きながら、流れてくるリズムをタップ。聴くだけ・歌うだけもOKの約3分。">
+<meta name="twitter:image" content="https://shulavan.github.io/img/karaoke.jpg">
+<meta name="twitter:image:alt" content="江戸川歩けば - 江戸川の名所が並ぶすごろくのマスの上を歩く">
 <style>
   * {
     box-sizing: border-box;
@@ -239,6 +271,17 @@
     background: linear-gradient(135deg, #00b894, #00cec9);
     box-shadow: 0 4px 16px rgba(0, 206, 201, 0.45);
   }
+  .action-btn.listen {
+    background: linear-gradient(135deg, #6c5ce7, #4834d4);
+    box-shadow: 0 4px 16px rgba(108, 92, 231, 0.45);
+  }
+  .action-btn.back {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1.5px solid rgba(255, 255, 255, 0.45);
+    box-shadow: none;
+    font-size: 15px;
+    padding: 11px 24px;
+  }
   .action-btn:disabled {
     background: #555;
     box-shadow: none;
@@ -309,6 +352,8 @@
   <div class="btn-group">
     <button id="resumeBtn" class="action-btn secondary" style="display:none;">ゲーム再開</button>
     <button id="startBtn" class="action-btn">START（全画面）</button>
+    <button id="listenBtn" class="action-btn listen" style="display:none;">🎧 曲だけ聴く・歌う</button>
+    <button id="backBtn" class="action-btn back" style="display:none;">江戸川双六にもどる</button>
   </div>
 </div>
 
@@ -403,7 +448,13 @@
 
   // ブラウザ環境判定（LINEアプリ内ブラウザ）
   const ua = navigator.userAgent || '';
-  const isLineBrowser = /\bLine\//i.test(ua);
+  // 江戸川双六の中から開いたとき（karaoke.html?embed=sugoroku を双六の上に重ねて開きます）
+  //   ・「曲だけ聴く・歌う」「江戸川双六にもどる」を出し、もどるときに得点を双六へ知らせます（postMessage）
+  //     EDOGAWA_KARAOKE_RESULT：score（音ゲーのいちばん良い得点）・maxCombo・played（音ゲーで遊んだ）・listened（聴く・歌うモード）
+  //     EDOGAWA_KARAOKE_CLOSE ：閉じる
+  //   ・双六の中では、LINEブラウザでも標準ブラウザへは移動しません（双六がすでに開いているため）
+  const EMBED = new URLSearchParams(location.search).get('embed') === 'sugoroku' && window.parent !== window;
+  const isLineBrowser = !EMBED && /\bLine\//i.test(ua);
 
   const audio = document.getElementById('bgmAudio');
   const container = document.getElementById('webgl-container');
@@ -423,6 +474,11 @@
   const lyricBase = document.getElementById('lyric-base');
   const lyricFill = document.getElementById('lyric-fill');
   const lyricNext = document.getElementById('lyric-next');
+  const listenBtn = document.getElementById('listenBtn');
+  const backBtn = document.getElementById('backBtn');
+  // 聴く・歌うモード（リズムは流れず、歌詞だけ）／双六へ返す得点
+  let listenMode = false, overlayMode = 'start';
+  let bestScore = 0, bestCombo = 0, played = false, listened = false, runPlayed = false;
 
   let songTitle = '江戸川歩けば';
   let artistName = 'M.Tsuda';
@@ -471,6 +527,8 @@
       startBtn.style.display = 'inline-block';
       startBtn.textContent = '標準ブラウザで起動';
       startBtn.className = 'action-btn external';
+      listenBtn.style.display = 'none';
+      backBtn.style.display = 'none';
     } else {
       overlayDesc.className = 'lead-desc';
       overlayDesc.innerHTML = '歴史ある江戸川の街並みを駆け抜けるリズムゲームです！<br>道路4車線に流れてくるリズムをタップして演奏しよう！';
@@ -478,7 +536,12 @@
       startBtn.style.display = 'inline-block';
       startBtn.textContent = 'START（全画面）';
       startBtn.className = 'action-btn';
+      listenBtn.style.display = 'inline-block';
+      listenBtn.textContent = '🎧 曲だけ聴く・歌う';
+      backBtn.style.display = EMBED ? 'inline-block' : 'none';
+      backBtn.textContent = '江戸川双六にもどる';
     }
+    overlayMode = 'start';
   }
 
   // ==========================================
@@ -1809,7 +1872,18 @@
     }
   }
 
-  function startCountdownAndMusic() {
+  // 音ゲーの得点を記録（いちばん良かった回を双六へ返します）
+  function commitScore() {
+    if (!runPlayed) return;
+    bestScore = Math.max(bestScore, score);
+    bestCombo = Math.max(bestCombo, maxCombo);
+  }
+
+  function startCountdownAndMusic(listen) {
+    commitScore();
+    listenMode = !!listen;
+    runPlayed = !listenMode;
+    if (listenMode) listened = true; else played = true;
     clearAllNoteVisuals();
     if (countdownTimerId) {
       clearTimeout(countdownTimerId);
@@ -1820,7 +1894,7 @@
     maxCombo = 0;
     judgments = [];
     activeHolds = [null, null, null, null];
-    notes = buildCustomChart();
+    notes = listenMode ? [] : buildCustomChart();
     postSongSilenceStart = null;
     interludeCrosswalk.group.visible = false;
     interludeCrosswalk.spawnCount = 0;
@@ -1832,6 +1906,8 @@
     lastCountdownLabel = '';
     overlay.style.display = 'none';
     resumeBtn.style.display = 'none';
+    listenBtn.style.display = 'none';
+    backBtn.style.display = 'none';
     countdownOverlay.style.display = 'flex';
 
     audio.pause();
@@ -1866,8 +1942,38 @@
       return;
     }
     requestFullScreenSafe();
-    startCountdownAndMusic();
+    // 一時停止中の「最初からやり直す」は、いまのモードのまま
+    startCountdownAndMusic(overlayMode === 'pause' ? listenMode : false);
   });
+
+  listenBtn.addEventListener('click', () => {
+    requestFullScreenSafe();
+    startCountdownAndMusic(true);
+  });
+
+  // 江戸川双六にもどる（得点を知らせてから閉じます）
+  backBtn.addEventListener('click', () => {
+    commitScore();
+    runPlayed = false;
+    isPlaying = false;
+    isPaused = false;
+    try { audio.pause(); } catch (e) {}
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } catch (e) {}
+    try {
+      window.parent.postMessage({ type: 'EDOGAWA_KARAOKE_RESULT', game: 'karaoke', score: bestScore, maxCombo: bestCombo, played: played, listened: listened }, '*');
+      window.parent.postMessage({ type: 'EDOGAWA_KARAOKE_CLOSE', game: 'karaoke' }, '*');
+    } catch (e) {}
+  });
+
+  function showPauseButtons() {
+    overlayMode = 'pause';
+    listenBtn.style.display = 'none';
+    backBtn.style.display = EMBED ? 'inline-block' : 'none';
+    backBtn.textContent = 'やめて江戸川双六にもどる';
+  }
 
   function togglePause() {
     if (!isPlaying) return;
@@ -1892,11 +1998,13 @@
         resumeBtn.style.display = 'block';
         startBtn.textContent = '最初からやり直す';
         startBtn.className = 'action-btn';
+        showPauseButtons();
         overlay.style.display = 'flex';
       } else {
         isPaused = false;
         overlay.style.display = 'none';
         resumeBtn.style.display = 'none';
+        backBtn.style.display = 'none';
         const remainMs = Number(countdownOverlay.dataset.remainMs || 1000);
         countdownEndPerf = performance.now() + remainMs;
         countdownOverlay.style.display = 'flex';
@@ -1927,11 +2035,13 @@
       resumeBtn.style.display = 'block';
       startBtn.textContent = '最初からやり直す';
       startBtn.className = 'action-btn';
+      showPauseButtons();
       overlay.style.display = 'flex';
     } else {
       isPaused = false;
       overlay.style.display = 'none';
       resumeBtn.style.display = 'none';
+      backBtn.style.display = 'none';
       audio.play().catch(() => {});
     }
   }
@@ -1946,6 +2056,9 @@
   });
 
   function showFinishScreen() {
+    commitScore();
+    runPlayed = false;
+    overlayMode = 'finish';
     isPlaying = false;
     isPaused = false;
     isCountingDown = false;
@@ -1962,12 +2075,18 @@
     overlayCredit.innerHTML = `<span class="finish-song-title">${songTitle}</span><br>作詞・作曲：${artistName}`;
     overlayRelease.textContent = releaseLabel;
     overlayDesc.className = 'lead-desc';
-    overlayDesc.innerHTML = `演奏お疲れさまでした！<br>SCORE: <b>${String(score).padStart(8, '0')}</b>　MAX COMBO: <b>${maxCombo}</b>`;
+    overlayDesc.innerHTML = listenMode
+      ? 'お聴きいただき、ありがとうございました！'
+      : `演奏お疲れさまでした！<br>SCORE: <b>${String(score).padStart(8, '0')}</b>　MAX COMBO: <b>${maxCombo}</b>`;
     ruleBox.style.display = 'none';
     resumeBtn.style.display = 'none';
     startBtn.style.display = 'inline-block';
-    startBtn.textContent = 'もう一度プレイ';
+    startBtn.textContent = listenMode ? '音ゲーで遊ぶ' : 'もう一度プレイ';
     startBtn.className = 'action-btn';
+    listenBtn.style.display = 'inline-block';
+    listenBtn.textContent = listenMode ? '🎧 もう一度聴く・歌う' : '🎧 曲だけ聴く・歌う';
+    backBtn.style.display = EMBED ? 'inline-block' : 'none';
+    backBtn.textContent = '江戸川双六にもどる';
     overlay.style.display = 'flex';
   }
 
@@ -2140,13 +2259,13 @@
     ctx.fillText(artistName, 70, safeTop + 47, Math.max(24, bannerRight - 82));
 
     ctx.fillStyle = '#ffd32a';
-    ctx.font = 'bold 21px monospace';
+    ctx.font = listenMode ? 'bold 15px sans-serif' : 'bold 21px monospace';
     ctx.shadowColor = 'rgba(0,0,0,0.85)';
     ctx.shadowBlur = 4;
-    ctx.fillText(String(score).padStart(8, '0'), 14, safeTop + 82);
+    ctx.fillText(listenMode ? '🎧 聴く・歌うモード' : String(score).padStart(8, '0'), 14, safeTop + 82);
     ctx.restore();
 
-    if (combo > 0) {
+    if (combo > 0 && !listenMode) {
       ctx.save();
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';

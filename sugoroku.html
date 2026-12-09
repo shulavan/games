@@ -5420,19 +5420,94 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
       const lob = g('lobby-screen'); if(!lob || !lob.classList.contains('hidden') || app.isMultiplayer || !(app.players || []).length) return;
       if(g('edo-sampo')?.classList.contains('show')) return;
       if((Number(app.turnCount) || 0) < spUnlockTurn()) return;
+      if(app.isRolling || app.miniGameActive || app.boatRaceActive || g('edo-karaoke')) return;
       localStorage.setItem(SP_UNLOCK_KEY, String(Date.now()));
+      try{ localStorage.setItem(KR_GIFT_KEY, 'pending'); }catch(e){}
       spUnlockModal();
     }catch(e){}
   }
+  // 【v1.8.0】リリース記念の「江戸川歩けば」：お知らせを出したのに聴かないまま閉じた（再読み込みなど）ときは、次に双六の地図を開いたときにもう一度出します（聴いたら終わり）
+  const KR_GIFT_KEY = 'edogawa_karaoke_gift_v1';
+  let KR_ASKED = false;
+  function krGiftCheck(){
+    try{
+      if(KR_ASKED || !spRelease() || localStorage.getItem(KR_GIFT_KEY) !== 'pending') return;
+      const lob = g('lobby-screen'); if(!lob || !lob.classList.contains('hidden') || app.isMultiplayer || !(app.players || []).length) return;
+      if(g('edo-sampo')?.classList.contains('show') || g('edo-sp-unlock')?.classList.contains('show')) return;
+      if(app.isRolling || app.miniGameActive || app.boatRaceActive || g('edo-karaoke')) return;
+      spUnlockModal();
+    }catch(e){}
+  }
+  setInterval(krGiftCheck, 4000);
   function spUnlockModal(){
     let m = g('edo-sp-unlock');
     if(!m){ m = document.createElement('div'); m.id = 'edo-sp-unlock'; m.setAttribute('data-edo-norc', '1'); document.body.appendChild(m); }
-    m.innerHTML = '<div class="spu-box"><div class="spu-e">🚶</div><div class="spu-t">「江戸川さんぽ」が<br>ご利用いただける<br>ようになりました</div><div class="spu-bar"><i></i></div><div class="spu-h">5秒後に自動で閉じます</div></div>';
-    m.classList.add('show');
-    const close = () => { clearTimeout(m.__t); m.classList.remove('show'); };
-    m.__t = setTimeout(close, 5000);
-    m.onclick = ev => { if(ev.target === m) close(); };
+    // 【v1.8.0】プログレスバーで閉じるのはやめ、リリース記念の新曲「江戸川歩けば」のボタンに（枠の外をタップしても閉じません・背景はぼかし）
+    m.innerHTML = '<div class="spu-box"><div class="spu-e">🚶</div><div class="spu-t">「江戸川さんぽ」が<br>ご利用いただける<br>ようになりました</div>'
+      + '<button type="button" class="spu-go"><small>「江戸川さんぽ」リリース記念</small><b>♪新曲「江戸川歩けば」を聴く</b></button></div>';
+    m.classList.add('show'); KR_ASKED = true;
+    m.onclick = null;
+    m.querySelector('.spu-go').onclick = ev => { ev.stopPropagation(); m.classList.remove('show'); karaokeOpen(); };
   }
+
+  // ---------- 【v1.8.0】新曲「江戸川歩けば」（karaoke.html）：音ゲーで遊ぶ・曲を聴く・歌う ----------
+  //   双六の上に karaoke.html?embed=sugoroku を重ねて開きます。karaoke.html からは postMessage で
+  //   EDOGAWA_KARAOKE_RESULT（score・maxCombo・played・listened）→ EDOGAWA_KARAOKE_CLOSE が届きます。
+  //   音ゲーで遊んだときは、いちばん良かった得点 100点 ＝ ￥1（￥100単位・最大 ￥100,000）を所持金に足し、双六と同じ「結果発表」を出します。
+  const KR_MAX = 100000;
+  let KR = null;
+  const krPrize = sc => Math.min(KR_MAX, Math.floor((Math.max(0, Number(sc) || 0) / 100) / 100) * 100);
+  function krSound(){ try{ return typeof sound !== 'undefined' ? sound : null; }catch(e){ return null; } }
+  function karaokeOpen(){
+    if(KR) return;
+    const ov = document.createElement('div'); ov.id = 'edo-karaoke'; ov.setAttribute('data-edo-norc', '1');
+    const f = document.createElement('iframe'); f.setAttribute('allow', 'autoplay; fullscreen'); f.setAttribute('allowfullscreen', ''); f.title = '江戸川歩けば';
+    ov.appendChild(f); document.body.appendChild(ov);
+    KR = { ov, f, res:null, active:!!app.miniGameActive, bgm:null, play:null };
+    app.miniGameActive = true;
+    try{ app.cancelAutoRoll && app.cancelAutoRoll(); }catch(e){}
+    // 双六のBGMは止めておき、閉じたら元にもどします
+    const s = krSound();
+    if(s && typeof s.playBGM === 'function'){
+      KR.bgm = s.currentBgmType || null; KR.play = s.playBGM;
+      s.playBGM = function(t){ if(KR) KR.bgm = t; try{ this.stopBGM(); }catch(e){} this.currentBgmType = t; };
+      try{ s.stopBGM(); }catch(e){}
+    }
+    f.src = 'karaoke.html?embed=sugoroku&v=' + encodeURIComponent(window.__EDOGAWA_MINIGAMES_VER || '1');
+  }
+  function karaokeClose(){
+    const k = KR; if(!k) return; KR = null;
+    try{ k.f.src = 'about:blank'; }catch(e){}
+    k.ov.remove();
+    app.miniGameActive = k.active;
+    const s = krSound();
+    if(s && k.play){ s.playBGM = k.play; if(k.bgm){ try{ s.playBGM(k.bgm); }catch(e){} } }
+    try{ localStorage.setItem(KR_GIFT_KEY, 'done'); }catch(e){}
+    const r = k.res || {};
+    if(r.played){
+      const score = Math.max(0, Math.round(Number(r.score) || 0)), prize = krPrize(score);
+      let me = null; try{ me = (app.players || []).find(p => p && !p.isCpu && !p.remoteHuman && (!app.myUid || !p.uid || p.uid === app.myUid)); }catch(e){}
+      if(prize > 0){
+        if(me){ me.money = (Number(me.money) || 0) + prize; try{ app.updateHUD && app.updateHUD(); app.saveGameState && app.saveGameState(); app.scheduleProfilePersist && app.scheduleProfilePersist(me); }catch(e){} }
+        else addReward({ kind:'money', amount:prize });
+        try{ app.addLog && app.addLog('🎤 ' + (me ? me.name : 'あなた') + '：新曲「江戸川歩けば」 SCORE ' + score.toLocaleString('ja-JP') + ' → ＋' + yen(prize)); }catch(e){}
+      }
+      try{
+        const who = me || mcMe();
+        app._miniCommonResultShow({ game:'karaoke', playerName:who.name, player:who, money:me ? me.money : null, delta:prize,
+          detail:'SCORE ' + score.toLocaleString('ja-JP') + '点\nMAX COMBO ' + (Math.round(Number(r.maxCombo) || 0)) + '\n（100点 ＝ ￥1・最大 ' + yen(KR_MAX) + '）' });
+        app._edoMini && app._edoMini.decorate('🎤', '結果発表', '江戸川歩けば', null, null);
+      }catch(e){ console.warn('[karaoke]', e); }
+    } else if(r.listened){
+      snack('🎵', '新曲「江戸川歩けば」をお聴きいただき、ありがとうございました');
+    }
+  }
+  window.addEventListener('message', e => {
+    const k = KR; if(!k || e.source !== k.f.contentWindow) return;
+    const d = e.data || {};
+    if(d.type === 'EDOGAWA_KARAOKE_RESULT'){ k.res = d; return; }
+    if(d.type === 'EDOGAWA_KARAOKE_CLOSE'){ karaokeClose(); return; }
+  });
   setInterval(spUnlockCheck, 3000);
 
   // 江戸川さんぽを始める：散歩の画面を開いて、現在地が取れたら そのモードへ
@@ -5610,7 +5685,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   }
   setInterval(pinFooters, 350);
   addEventListener('resize', () => setTimeout(pinFooters, 60));
-  window.__EDOGAWA_SAMPO_TEST = { spUnlockTurn, spUnlockCheck, spSelect, spLaunch, spToGame, spTop:() => SP_TOP, spRelease, showStamp, mp:() => MP, mpStart, mpJoin, mpHost, mpLeave, mpRooms, talkOpen, talkSend, devGps:v => { DEV_GPS = v !== false; DEV_ANCHOR = null; DEV_TOLD = false; }, pos:() => POS, clockText, pinFooters, openDiaryDetail, map:() => MAP, mg:{ spawn:mgSpawn, marks:() => MG_MARKS, play:() => MG_PLAY, every:() => COURSE ? mgEvery() : 0, count:MG_COUNT, finish:mgFinish, games:MG_GAMES }, openKinen, gameRoll, rewards:() => ld(REWARD_KEY, []), tryPick, pet:() => PET, rollFind, inWard, flushItems, pending:() => ld(PEND_KEY, {}), open, close, onPos, pickMode, makeCourse, facilities, setFacilities:l => { FAC_OVERRIDE = l; }, course:() => COURSE, stats:() => STATS, MODES, project, dist, pickEvent, goEvent, askPost, closePost, openTapRanking, pause:pauseSampo, resume:resumeSampo, modeMenu:openModeMenu, postHere };
+  window.__EDOGAWA_SAMPO_TEST = { spUnlockTurn, spUnlockCheck, karaokeOpen, spSelect, spLaunch, spToGame, spTop:() => SP_TOP, spRelease, showStamp, mp:() => MP, mpStart, mpJoin, mpHost, mpLeave, mpRooms, talkOpen, talkSend, devGps:v => { DEV_GPS = v !== false; DEV_ANCHOR = null; DEV_TOLD = false; }, pos:() => POS, clockText, pinFooters, openDiaryDetail, map:() => MAP, mg:{ spawn:mgSpawn, marks:() => MG_MARKS, play:() => MG_PLAY, every:() => COURSE ? mgEvery() : 0, count:MG_COUNT, finish:mgFinish, games:MG_GAMES }, openKinen, gameRoll, rewards:() => ld(REWARD_KEY, []), tryPick, pet:() => PET, rollFind, inWard, flushItems, pending:() => ld(PEND_KEY, {}), open, close, onPos, pickMode, makeCourse, facilities, setFacilities:l => { FAC_OVERRIDE = l; }, course:() => COURSE, stats:() => STATS, MODES, project, dist, pickEvent, goEvent, askPost, closePost, openTapRanking, pause:pauseSampo, resume:resumeSampo, modeMenu:openModeMenu, postHere };
 })();
 </script>
 <style id="edogawa-v217-css">
@@ -6060,14 +6135,18 @@ body.edo-sampo-top #lobby-screen>.relative.z-10.max-w-3xl.mt-4{margin-top:10px !
 #edo-sp-lobby .spl-mp{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:5px}
 #edo-sp-lobby .spl-note{margin:0 !important;line-height:1.35 !important}
 #edo-sp-lobby .spl-mp.spl-live .spl-rb{animation:edo-mp-pulse 1.6s ease-in-out infinite}
-#edo-sp-unlock{position:fixed;inset:0;z-index:2147483360;display:none;align-items:center;justify-content:center;padding:16px}
+#edo-sp-unlock{position:fixed;inset:0;z-index:2147483360;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,.45);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
+#edo-sp-unlock .spu-go{display:block;width:100%;margin-top:14px;padding:12px 10px;border:0;border-radius:16px;background:linear-gradient(180deg,#fde68a,#f59e0b);color:#3b1d00;box-shadow:0 4px 0 #b45309,0 8px 18px rgba(0,0,0,.3);cursor:pointer;font-family:inherit;line-height:1.35}
+#edo-sp-unlock .spu-go:active{transform:translateY(2px);box-shadow:0 2px 0 #b45309}
+#edo-sp-unlock .spu-go small{display:block;font-size:12px;font-weight:800;opacity:.85}
+#edo-sp-unlock .spu-go b{display:block;font-size:16px;font-weight:900}
+#edo-karaoke{position:fixed;inset:0;z-index:2147483380;background:#141926}
+body:has(#edo-sp-unlock.show) .edo-hand,body:has(#edo-karaoke) .edo-hand{display:none !important}
+#edo-karaoke iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
 #edo-sp-unlock.show{display:flex}
 #edo-sp-unlock .spu-box{width:min(320px,88vw);background:var(--t-surf,#0f172a);color:var(--t-text,#f8fafc);border:2px solid rgba(251,191,36,.6);border-radius:22px;padding:20px 16px 14px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.5);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif}
 #edo-sp-unlock .spu-e{font-size:72px;line-height:1.1}
 #edo-sp-unlock .spu-t{font-size:20px;font-weight:900;line-height:1.5;margin:8px 0 4px}
-#edo-sp-unlock .spu-bar{height:6px;border-radius:99px;background:rgba(148,163,184,.3);overflow:hidden;margin-top:12px}
-#edo-sp-unlock .spu-bar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#fbbf24,#f59e0b);transform-origin:left center;animation:edo-ss-run 5s linear forwards}
-#edo-sp-unlock .spu-h{font-size:11px;margin-top:6px;opacity:.75}
 #edo-sp-sel{position:fixed;inset:0;z-index:2147483300;display:none;align-items:center;justify-content:center;padding:16px}
 #edo-sp-sel.show{display:flex}
 #edo-sp-sel .sps-box{width:min(380px,94vw);background:var(--t-surf,#0f172a);color:var(--t-text,#f8fafc);border:2px solid rgba(251,191,36,.5);border-radius:22px;padding:14px 14px 12px;box-shadow:0 20px 50px rgba(0,0,0,.5);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif}
