@@ -823,68 +823,8 @@
   riversideWalk.position.set(-5.0, -0.02, -60);
   scene.add(riversideWalk);
 
-  // 間奏（115.2〜139.2秒）の1回目・3回目のみ横断歩道＆信号ポールを表示し、その箇所はガードレールを途切れさせる
-  const crosswalkGroup = new THREE.Group();
-  crosswalkGroup.visible = false;
-  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-  for (let s = -3.3; s <= 3.31; s += 1.1) {
-    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 3.8), stripeMat);
-    stripe.rotation.x = -Math.PI / 2;
-    stripe.position.set(s, 0.025, -24);
-    crosswalkGroup.add(stripe);
-  }
-
-  function createSignalPole(sideSign) {
-    const g = new THREE.Group();
-    const poleMat = new THREE.MeshLambertMaterial({ color: 0x95a5a6 });
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 4.8, 10), poleMat);
-    post.position.set(0, 2.4, 0);
-    g.add(post);
-
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 2.6, 8), poleMat);
-    arm.rotation.z = Math.PI / 2;
-    arm.position.set(-sideSign * 1.15, 4.3, 0);
-    g.add(arm);
-
-    const box = new THREE.Mesh(
-      new THREE.BoxGeometry(1.15, 0.42, 0.36),
-      new THREE.MeshLambertMaterial({ color: 0x2c3e50 })
-    );
-    box.position.set(-sideSign * 1.65, 4.25, 0);
-    g.add(box);
-
-    const redLamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff4757 }));
-    redLamp.position.set(-sideSign * 1.98, 4.25, 0.19);
-    const yelLamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffa502 }));
-    yelLamp.position.set(-sideSign * 1.65, 4.25, 0.19);
-    const grnLamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), new THREE.MeshBasicMaterial({ color: 0x2ed573 }));
-    grnLamp.position.set(-sideSign * 1.32, 4.25, 0.19);
-    g.add(redLamp, yelLamp, grnLamp);
-
-    const pedBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.45, 0.72, 0.34),
-      new THREE.MeshLambertMaterial({ color: 0x34495e })
-    );
-    pedBox.position.set(0, 3.1, 0.15);
-    const pedRed = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.06), new THREE.MeshBasicMaterial({ color: 0xff4757 }));
-    pedRed.position.set(0, 3.25, 0.33);
-    const pedGrn = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.06), new THREE.MeshBasicMaterial({ color: 0x2ed573 }));
-    pedGrn.position.set(0, 2.95, 0.33);
-    g.add(pedBox, pedRed, pedGrn);
-
-    return g;
-  }
-
-  const leftSignal = createSignalPole(-1);
-  leftSignal.position.set(-4.65, 0, -21.8);
-  const rightSignal = createSignalPole(1);
-  rightSignal.position.set(4.65, 0.25, -21.8);
-  crosswalkGroup.add(leftSignal, rightSignal);
-  scene.add(crosswalkGroup);
-
   const riverFenceMat = new THREE.MeshLambertMaterial({ color: 0x56636b });
   const roadGuardMat = new THREE.MeshLambertMaterial({ color: 0xc4cbd0 });
-  const leftGuardSegments = [];
 
   for (const y of [0.48, 0.86]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 170), riverFenceMat);
@@ -897,30 +837,129 @@
     scene.add(post);
   }
 
-  for (let z = -140; z <= 20; z += 4.0) {
+  // ==========================================
+  // 道路側のガードレール（セグメント化して横断歩道箇所を自動で空けられるようにする）
+  // ==========================================
+  const GUARD_SEG_LEN = 2.0;
+  const GUARD_SEG_COUNT = 84;
+  const guardSegments = [];
+  for (let i = 0; i < GUARD_SEG_COUNT; i++) {
     const segGroup = new THREE.Group();
-    const gTop = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 4.0), roadGuardMat);
-    gTop.position.set(-4.28, 0.62, z);
-    const gMid = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.09, 4.0), roadGuardMat);
-    gMid.position.set(-4.28, 0.34, z);
-    const gPost = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.72, 0.14), roadGuardMat);
-    gPost.position.set(-4.28, 0.36, z);
-    segGroup.add(gTop, gMid, gPost);
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, GUARD_SEG_LEN), roadGuardMat);
+    topRail.position.y = 0.62;
+    const midRail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.09, GUARD_SEG_LEN), roadGuardMat);
+    midRail.position.y = 0.34;
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.72, 0.14), roadGuardMat);
+    post.position.y = 0.36;
+    segGroup.add(topRail, midRail, post);
+    segGroup.position.set(-4.28, 0, -144 + i * GUARD_SEG_LEN);
     scene.add(segGroup);
-    leftGuardSegments.push({ group: segGroup, z });
+    guardSegments.push(segGroup);
   }
 
-  const CROSSWALK_Z = -24;
-  const CROSSWALK_GAP_HALF = 2.6;
-  function updateGuardrailForCrosswalk(active) {
-    for (const seg of leftGuardSegments) {
-      if (!active) {
-        seg.group.visible = true;
+  function updateGuardrailForCrosswalk(cwVisible, cwZ = 0) {
+    for (const seg of guardSegments) {
+      if (cwVisible && Math.abs(seg.position.z - cwZ) < 3.4) {
+        seg.visible = false;
       } else {
-        seg.group.visible = Math.abs(seg.z - CROSSWALK_Z) > CROSSWALK_GAP_HALF;
+        seg.visible = true;
       }
     }
   }
+
+  // ==========================================
+  // 間奏用：横断歩道と左右の信号ポール
+  // ==========================================
+  function createCrosswalkAndSignals() {
+    const group = new THREE.Group();
+
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf5f6fa });
+    const stripeCount = 7;
+    const stripeSpacing = ROAD_WIDTH / stripeCount;
+    for (let i = 0; i < stripeCount; i++) {
+      const sx = -ROAD_WIDTH / 2 + stripeSpacing * (i + 0.5);
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(stripeSpacing * 0.56, 3.6), stripeMat);
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.position.set(sx, 0.018, 0);
+      group.add(stripe);
+    }
+
+    const stopLine1 = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH, 0.28), stripeMat);
+    stopLine1.rotation.x = -Math.PI / 2;
+    stopLine1.position.set(0, 0.018, 2.7);
+    const stopLine2 = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH, 0.28), stripeMat);
+    stopLine2.rotation.x = -Math.PI / 2;
+    stopLine2.position.set(0, 0.018, -2.7);
+    group.add(stopLine1, stopLine2);
+
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0xdcdde1 });
+    const housingMat = new THREE.MeshLambertMaterial({ color: 0x2f3640 });
+    const pedLights = [];
+    const carLights = [];
+
+    function buildSignalPole(side) {
+      const pGroup = new THREE.Group();
+      const xPos = side * (ROAD_WIDTH / 2 + 0.55);
+      pGroup.position.set(xPos, 0, 1.9);
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 5.4, 10), poleMat);
+      pole.position.y = 2.7;
+      pGroup.add(pole);
+
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.6, 8), poleMat);
+      arm.rotation.z = Math.PI / 2;
+      arm.position.set(-side * 1.3, 4.9, 0);
+      pGroup.add(arm);
+
+      const carBox = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.45, 0.38), housingMat);
+      carBox.position.set(-side * 2.1, 4.9, 0);
+      pGroup.add(carBox);
+
+      const colors = [0x00d2d3, 0xffd32a, 0xff3f34];
+      for (let c = 0; c < 3; c++) {
+        const bulb = new THREE.Mesh(
+          new THREE.CircleGeometry(0.14, 12),
+          new THREE.MeshBasicMaterial({ color: c === 2 ? colors[2] : 0x1e272e })
+        );
+        bulb.position.set(-side * 2.1 + (c - 1) * 0.4, 4.9, 0.2);
+        pGroup.add(bulb);
+        if (c === 2) carLights.push(bulb);
+      }
+
+      const pedBox = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.72, 0.34), housingMat);
+      pedBox.position.set(-side * 0.25, 2.65, 0);
+      pGroup.add(pedBox);
+
+      const pedRed = new THREE.Mesh(
+        new THREE.CircleGeometry(0.11, 10),
+        new THREE.MeshBasicMaterial({ color: 0x1e272e })
+      );
+      pedRed.position.set(-side * 0.25, 2.82, 0.18);
+      const pedBlue = new THREE.Mesh(
+        new THREE.CircleGeometry(0.11, 10),
+        new THREE.MeshBasicMaterial({ color: 0x00e676 })
+      );
+      pedBlue.position.set(-side * 0.25, 2.48, 0.18);
+      pGroup.add(pedRed, pedBlue);
+      pedLights.push({ pedRed, pedBlue });
+
+      const btnBox = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.32, 0.18), new THREE.MeshLambertMaterial({ color: 0xf1c40f }));
+      btnBox.position.set(-side * 0.14, 1.25, 0.05);
+      pGroup.add(btnBox);
+
+      return pGroup;
+    }
+
+    group.add(buildSignalPole(-1));
+    group.add(buildSignalPole(1));
+
+    group.visible = false;
+    group.position.set(0, 0.005, -80);
+    scene.add(group);
+    return { group, pedLights, carLights, spawnCount: 0 };
+  }
+  const interludeCrosswalk = createCrosswalkAndSignals();
+  const crosswalkGroup = interludeCrosswalk.group;
 
   // 右側：商店街側の歩道
   const sidewalkMesh = new THREE.Mesh(
@@ -1155,12 +1194,11 @@
   // 流れる3D街並みオブジェクト（多階建てビル・看板・屋根・お寺・街路樹・川船）
   // ==========================================
   const scrollingProps = [];
-  const buildingFloors = 2 + (i_placeholder => 0)(0);
 
   function createShopBuilding(index) {
     const g = new THREE.Group();
     const info = SHOP_SIGNS[index % SHOP_SIGNS.length];
-    const floors = 2 + (index % 4); // 2〜5階建て
+    const floors = 2 + (index % 4);
     const floorH = 1.45;
     const groundH = 2.2;
     const h = groundH + floors * floorH;
@@ -1175,7 +1213,6 @@
     wall.position.set(w / 2, h / 2, 0);
     g.add(wall);
 
-    // 1階店舗ファサード＆ガラス窓
     const glass = new THREE.Mesh(
       new THREE.BoxGeometry(0.14, 1.45, d - 1.5),
       new THREE.MeshBasicMaterial({ color: 0xffeaa7 })
@@ -1183,7 +1220,6 @@
     glass.position.set(-0.02, 1.05, 0);
     g.add(glass);
 
-    // 日よけテント（オーニング）
     const awning = new THREE.Mesh(
       new THREE.BoxGeometry(1.25, 0.36, d - 0.6),
       new THREE.MeshLambertMaterial({ color: info.accent })
@@ -1192,7 +1228,6 @@
     awning.rotation.z = 0.24;
     g.add(awning);
 
-    // 1階正面の横看板
     const mainSignTex = createSignTexture(info.main, info.bg, info.fg, false);
     const mainSign = new THREE.Mesh(
       new THREE.BoxGeometry(0.16, 0.56, 3.6),
@@ -1201,7 +1236,6 @@
     mainSign.position.set(-0.08, 2.48, 0);
     g.add(mainSign);
 
-    // 道路へ突き出す縦書き袖看板
     const sideSignTex = createSignTexture(info.side, info.bg, info.fg, true);
     const sideBracketTop = new THREE.Mesh(
       new THREE.BoxGeometry(1.15, 0.08, 0.08),
@@ -1217,7 +1251,6 @@
     sideSign.position.set(-0.95, 3.0, d * 0.42);
     g.add(sideBracketTop, sideBracketBot, sideSign);
 
-    // 各階（2階〜最上階まで隙間なく窓・ベランダを設置）
     const litWinMat = new THREE.MeshBasicMaterial({ color: 0xffe08a });
     const dimWinMat = new THREE.MeshBasicMaterial({ color: 0x3b4d63 });
     const frameMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
@@ -1235,7 +1268,6 @@
         win.position.set(-0.03, fy, fz);
         g.add(win);
 
-        // 窓枠（上下・左右）
         const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 1.12), frameMat);
         topBar.position.set(-0.02, fy + 0.40, fz);
         const botBar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 1.16), frameMat);
@@ -1243,7 +1275,6 @@
         g.add(topBar, botBar);
       }
 
-      // 階ごとのベランダ手すり
       if (fl % 2 === 1) {
         const rail = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, d - 0.5), balconyMat);
         rail.position.set(-0.22, groundH + fl * floorH + 0.21, 0);
@@ -1251,7 +1282,6 @@
       }
     }
 
-    // 屋根（切妻屋根または陸屋根＋屋上看板・室外機）
     if (index % 2 === 0) {
       const roof = new THREE.Mesh(
         new THREE.ConeGeometry(4.4, 1.35, 4),
@@ -1277,7 +1307,6 @@
       roofSign.position.set(0.55, h + 0.72, 0);
       g.add(roofSign);
 
-      // 屋上室外機
       const hvac = new THREE.Mesh(
         new THREE.BoxGeometry(0.85, 0.75, 0.95),
         new THREE.MeshLambertMaterial({ color: 0xcbd5e1 })
@@ -1286,7 +1315,6 @@
       g.add(hvac);
     }
 
-    // 提灯・自動販売機
     const lantern = new THREE.Mesh(
       new THREE.SphereGeometry(0.22, 10, 10),
       new THREE.MeshBasicMaterial({ color: 0xff3b30 })
@@ -1551,7 +1579,6 @@
   const streetActors = [];
 
   function spawnStreetPeople() {
-    // 右側歩道：ファミリー層、子供、高齢者、自転車に乗った女子高生、通行人
     const famParent = createPerson(0xff7675, 0x2d3436, 1.02, false, false);
     famParent.group.position.set(ROAD_WIDTH / 2 + 1.65, 0.25, -18);
     scene.add(famParent.group);
@@ -1577,7 +1604,6 @@
     scene.add(passer1.group);
     streetActors.push({ ...passer1, dir: 1, speed: 1.8, baseX: ROAD_WIDTH / 2 + 1.8, phase: 3.0 });
 
-    // 左側川沿い遊歩道：散歩する人・高齢者
     const riverWalker = createPerson(0x74b9ff, 0x2d3436, 0.98, false, false);
     riverWalker.group.position.set(-5.05, 0.07, -30);
     scene.add(riverWalker.group);
@@ -1645,7 +1671,6 @@
     g.lineWidth = 8;
     g.strokeRect(4, 4, c.width - 8, c.height - 8);
 
-    // 中央の白いバッジ円
     g.fillStyle = '#ffffff';
     g.beginPath();
     g.arc(c.width / 2, c.height / 2, 42, 0, Math.PI * 2);
@@ -1678,7 +1703,6 @@
     const group = new THREE.Group();
     const kind = note.kind || 'blue';
 
-    // 従来の縦幅(0.42)の3倍 = 1.26
     const noteLength = 1.26;
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(LANE_WIDTH - 0.22, 0.16, noteLength),
@@ -1798,7 +1822,8 @@
     activeHolds = [null, null, null, null];
     notes = buildCustomChart();
     postSongSilenceStart = null;
-    crosswalkGroup.visible = false;
+    interludeCrosswalk.group.visible = false;
+    interludeCrosswalk.spawnCount = 0;
     updateGuardrailForCrosswalk(false);
 
     isPlaying = true;
@@ -1922,6 +1947,7 @@
 
   function showFinishScreen() {
     isPlaying = false;
+    isPaused = false;
     isCountingDown = false;
     postSongSilenceStart = null;
     countdownOverlay.style.display = 'none';
@@ -1939,13 +1965,14 @@
     overlayDesc.innerHTML = `演奏お疲れさまでした！<br>SCORE: <b>${String(score).padStart(8, '0')}</b>　MAX COMBO: <b>${maxCombo}</b>`;
     ruleBox.style.display = 'none';
     resumeBtn.style.display = 'none';
+    startBtn.style.display = 'inline-block';
     startBtn.textContent = 'もう一度プレイ';
     startBtn.className = 'action-btn';
     overlay.style.display = 'flex';
   }
 
   audio.addEventListener('ended', () => {
-    if (!isPlaying) return;
+    if (!isPlaying || postSongSilenceStart !== null) return;
     postSongSilenceStart = performance.now();
   });
 
@@ -2157,8 +2184,21 @@
     const dt = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
 
+    const songFinishedByTime =
+      isPlaying &&
+      !isCountingDown &&
+      postSongSilenceStart === null &&
+      audio.duration > 0 &&
+      audio.currentTime >= audio.duration - 0.05;
+
+    if (songFinishedByTime || audio.ended) {
+      if (isPlaying && postSongSilenceStart === null) {
+        postSongSilenceStart = now;
+      }
+    }
+
     if (postSongSilenceStart !== null) {
-      if (now - postSongSilenceStart >= 3000) {
+      if (!isPaused && (now - postSongSilenceStart >= 3000)) {
         showFinishScreen();
       }
       renderer.render(scene, camera);
@@ -2199,16 +2239,6 @@
     if (isPlaying && !isPaused && !isCountingDown) {
       asphaltTex.offset.y -= dt * 2.1;
 
-      const interludeElapsed = currentTime - 115.2;
-      const interludeSlot = Math.floor(interludeElapsed / 6.0);
-      const isCrosswalkActive =
-        currentTime >= 115.2 &&
-        currentTime <= 139.2 &&
-        (interludeSlot === 0 || interludeSlot === 2);
-
-      crosswalkGroup.visible = isCrosswalkActive;
-      updateGuardrailForCrosswalk(isCrosswalkActive);
-
       const totalSpan = PROP_COUNT * PROP_SPACING;
       for (const p of scrollingProps) {
         p.rightObj.position.z += dt * 15;
@@ -2242,6 +2272,39 @@
           m.group.position.y = (m.baseX < 0 ? 0.07 : 0.25) + Math.abs(Math.cos(now * 0.009 + m.phase)) * 0.03;
         }
       }
+
+      // 間奏（115.2秒〜139.2秒）の横断歩道と左右信号ポール
+      // 1回目・3回目のみ登場させ、2回目・4回目はスキップ（計2回表示）
+      const inInterlude = (currentTime >= 115.2 && currentTime <= 139.2);
+      if (inInterlude) {
+        if (!interludeCrosswalk.group.visible && interludeCrosswalk.spawnCount === 0) {
+          interludeCrosswalk.group.visible = true;
+          interludeCrosswalk.group.position.z = -75;
+          interludeCrosswalk.spawnCount = 1;
+        }
+        if (interludeCrosswalk.group.visible) {
+          interludeCrosswalk.group.position.z += dt * 15;
+          if (interludeCrosswalk.group.position.z > 20) {
+            if (interludeCrosswalk.spawnCount === 1 && currentTime < 130.0) {
+              interludeCrosswalk.group.position.z = -190;
+              interludeCrosswalk.spawnCount = 2;
+            } else {
+              interludeCrosswalk.group.visible = false;
+            }
+          }
+          const blink = Math.sin(now * 0.012) > 0;
+          for (const pl of interludeCrosswalk.pedLights) {
+            pl.pedBlue.material.color.setHex(blink ? 0x00e676 : 0x0a3d24);
+          }
+        }
+      } else if (interludeCrosswalk.group.visible) {
+        interludeCrosswalk.group.position.z += dt * 15;
+        if (interludeCrosswalk.group.position.z > 22) {
+          interludeCrosswalk.group.visible = false;
+        }
+      }
+
+      updateGuardrailForCrosswalk(interludeCrosswalk.group.visible, interludeCrosswalk.group.position.z);
 
       updateKaraokeLyrics(currentTime);
 
