@@ -1181,19 +1181,74 @@
     moonTex.needsUpdate = true;
   }
   const ambDay = new THREE.Color(0xffe6cc), ambNight = new THREE.Color(0x9fb0ff), fogDay = new THREE.Color(0x3a425e), fogNight = new THREE.Color(0x0b1124);
-  let nightLast = -1;
+  let nightLast = -1, nightN = 0, ambBase = 0.82;
+  // 夜のライトアップ（観覧車・船堀タワー・線路橋）。中身は それぞれを作るところで登録します
+  const LIGHTUP = { wheel: null, tower: null, bridge: null };
+  const lit01 = (n, a, b) => { const x = Math.min(1, Math.max(0, (n - a) / (b - a))); return x * x * (3 - 2 * x); };
+  const tmpC = new THREE.Color(), tmpC2 = new THREE.Color();
+  // 遠くの もや（フォグ）で ライトアップが くすまないように、光っているあいだは もやを切ります
+  function setFog(mats, on) {
+    for (const m of mats) if (m.fog !== on) { m.fog = on; m.needsUpdate = true; }
+  }
+  function updateLightups(n, nowMs) {
+    const T = nowMs / 1000;
+    // 観覧車：骨組みが虹色に光り、星の形の光の線が浮かびます（模様は6秒ごとに変わります）
+    const W = LIGHTUP.wheel;
+    if (W) {
+      const L = lit01(n, 0.12, 0.55);
+      const pat = Math.floor(T / 6) % 3, N = W.spokeMats.length;
+      for (let i = 0; i < N; i++) {
+        let h;
+        if (pat === 0) h = (i / N + T * 0.08) % 1;                       // 虹色がまわる
+        else if (pat === 1) h = (T * 0.12) % 1;                          // ぜんぶ同じ色で うつり変わる
+        else h = (i % 2 ? 0.58 : 0.9) + (Math.sin(T * 3 + i) > 0 ? 0 : 0.17);   // 2色で ちかちか
+        tmpC.setHSL(h % 1, 0.95, 0.6);
+        W.spokeMats[i].color.copy(W.spokeDay).lerp(tmpC, L);
+      }
+      for (let i = 0; i < W.starMats.length; i++) {
+        const h = (pat === 1 ? (T * 0.12 + 0.5) : (1 - i / W.starMats.length + T * 0.06)) % 1;
+        W.starMats[i].color.setHSL(h, 0.95, 0.62);
+        W.starMats[i].opacity = 0.95 * L;
+      }
+      W.star.visible = L > 0.01;
+      setFog(W.fogMats, L < 0.3);
+      if (L > 0) { tmpC.set(0xffa04a); for (const led of W.leds) led.material.color.lerp(tmpC, L * (0.85 + 0.15 * Math.sin(T * 5))); }
+    }
+    // 船堀タワー：赤 → 白 → 青 と ゆっくり色が変わるライトアップ
+    const TW = LIGHTUP.tower;
+    if (TW) {
+      const L = lit01(n, 0.2, 0.65);
+      const cols = TW.cols, ph = (T / 5) % cols.length, a = Math.floor(ph), f = ph - a, ff = f < 0.75 ? 0 : (f - 0.75) / 0.25;
+      tmpC.set(cols[a]).lerp(tmpC2.set(cols[(a + 1) % cols.length]), ff * ff * (3 - 2 * ff));
+      TW.shaft.emissive.copy(tmpC).multiplyScalar(0.95 * L);
+      TW.shaft.color.set(0xdcdde1).lerp(tmpC2.set(0x404650), L * 0.7);
+      setFog(TW.fogMats, L < 0.3);
+      TW.glow.material.opacity = 0.55 * L; TW.glow.material.color.copy(tmpC); TW.glow.visible = L > 0.01;
+    }
+    // 線路橋：トラスが青く光り（ふれあい橋のような青）、電車の窓が明るく
+    const B = LIGHTUP.bridge;
+    if (B) {
+      const L = lit01(n, 0.28, 0.75);
+      B.truss.color.copy(B.trussDay).lerp(tmpC.set(0x3f8cff), L);
+      B.edge.material.opacity = 0.9 * L * (0.85 + 0.15 * Math.sin(T * 1.3)); B.edge.visible = L > 0.01;
+      B.win.color.copy(B.winDay).lerp(tmpC.set(0xffe9a8), L);
+    }
+  }
   function updateNight(t, nowMs) {
     const lin = Math.min(1, Math.max(0, (t - NIGHT_T0) / (NIGHT_T1 - NIGHT_T0)));
     const n = lin * lin * (3 - 2 * lin);
     if (Math.abs(n - nightLast) > 0.004 || (n === 0) !== (nightLast === 0)) {
       nightLast = n;
       paintSky(n);
-      ambientLight.intensity = 0.82 - 0.42 * n; ambientLight.color.copy(ambDay).lerp(ambNight, n);
+      ambBase = 0.82 - 0.42 * n; ambientLight.color.copy(ambDay).lerp(ambNight, n);
       sunLight.intensity = 1.15 * (1 - 0.88 * n);
       scene.fog.color.copy(fogDay).lerp(fogNight, n);
       for (const w of NIGHT_WINS) w.mesh.material = n >= w.th ? NIGHT_LIT_MAT : w.day;
       for (const h of NIGHT_LAMPS) h.material.opacity = 0.85 * n;
     }
+    nightN = n;
+    updateLightups(n, nowMs);
+    ambientLight.intensity = ambBase + updateFireworks(t, nowMs);
     for (const sg of starGroups) {
       sg.pts.visible = n > 0.02;
       sg.mat.opacity = n * (0.45 + 0.55 * Math.abs(Math.sin(nowMs * sg.sp + sg.ph)));
@@ -1209,6 +1264,128 @@
       if (k !== moonDrawn) { moonDrawn = k; drawMoon(k); }
     }
   }
+  // ==========================================
+  // 曲の締め：「あゝ 葛西の夜が更けてゆく」のあと、江戸川花火の大きな花火を3発
+  //   時刻だけで形が決まるので、巻き戻し・早送りしても同じに見えます
+  //   曲が終わったあとも少しのあいだ（花火が消えるまで）夜景を見せてから 結果へ
+  // ==========================================
+  const FW_SHOTS = [
+    { launch: 175.6, rise: 1.15, x: -9, y: 25, R: 11, n: 170, life: 3.6, g: 2.4, cols: [0xffd27a], cols2: null, kamuro: true },            // 金色の かむろ（しだれ）
+    { launch: 176.9, rise: 1.15, x: 10, y: 29, R: 12, n: 190, life: 3.0, g: 1.3, cols: [0xff4d6d, 0x52e3ff], cols2: [0x9dff6a, 0xffe15a] }, // 色が変わる 菊
+    { launch: 178.2, rise: 1.3, x: 0, y: 28, R: 17, n: 300, life: 3.8, g: 1.5, cols: [0xff5ad1, 0x6b8cff, 0xffd34e, 0x55ffb8], cols2: [0xffffff], pistil: 0xffb347, big: true } // いちばん大きい 八重芯
+  ];
+  const FW_END = 178.2 + 1.3 + 3.8 + 0.3;
+  const fwHash = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const FW = [];
+  (function buildFireworks() {
+    for (const S of FW_SHOTS) {
+      const total = S.n * 3 + 8;
+      const pos = new Float32Array(total * 3), col = new Float32Array(total * 3);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const mat = new THREE.PointsMaterial({ size: S.big ? 2.3 : 1.9, map: glowTexture(), vertexColors: true, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
+      const pts = new THREE.Points(geo, mat); pts.visible = false; pts.frustumCulled = false; pts.renderOrder = 2;
+      scene.add(pts);
+      // 飛ぶ向き（球の上に ほぼ均等に）
+      const dirs = [];
+      for (let i = 0; i < S.n; i++) {
+        const yv = 1 - 2 * (i + 0.5) / S.n, r = Math.sqrt(1 - yv * yv), th = i * 2.39996;
+        const j = 0.92 + 0.12 * fwHash(i, S.launch);
+        dirs.push([Math.cos(th) * r * j, yv * j, Math.sin(th) * r * j * 0.35]);
+      }
+      FW.push({ S, pts, pos, col, geo, dirs, boom: false, whistle: false });
+    }
+  })();
+  let fwAC = null;
+  function fwAudio() {
+    try {
+      if (!fwAC) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; fwAC = new AC(); }
+      if (fwAC.state === 'suspended') fwAC.resume();
+      return fwAC;
+    } catch (e) { return null; }
+  }
+  // 最初にタップしたときに 音の準備（スマホは タップの中でないと 音が出せないため）
+  ['pointerdown', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, () => { fwAudio(); }, { passive: true }));
+  function fwBoom(big, crackle) {
+    const ac = fwAudio(); if (!ac || ac.state !== 'running') return;
+    const t0 = ac.currentTime, dur = big ? 2.6 : 2.0;
+    const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * dur), ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      const x = i / ac.sampleRate;
+      let v = (Math.random() * 2 - 1) * Math.exp(-x * (big ? 2.2 : 2.8));
+      if (crackle && x > 0.5 && Math.random() < 0.004 * Math.exp(-(x - 0.5) * 1.2)) v += (Math.random() < 0.5 ? -1 : 1) * 0.9;
+      d[i] = v;
+    }
+    const src = ac.createBufferSource(); src.buffer = buf;
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(big ? 900 : 1300, t0); lp.frequency.exponentialRampToValueAtTime(120, t0 + 0.9);
+    const thump = ac.createOscillator(); thump.frequency.setValueAtTime(big ? 70 : 95, t0); thump.frequency.exponentialRampToValueAtTime(32, t0 + 0.6);
+    const tg = ac.createGain(); tg.gain.setValueAtTime(big ? 0.75 : 0.5, t0); tg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.8);
+    const g = ac.createGain(); g.gain.setValueAtTime(big ? 0.85 : 0.6, t0);
+    src.connect(lp); lp.connect(g); thump.connect(tg); tg.connect(g); g.connect(ac.destination);
+    src.start(t0); thump.start(t0); thump.stop(t0 + 0.9);
+    if (crackle) {   // 金色の かむろは パチパチ
+      const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500;
+      const cg = ac.createGain(); cg.gain.value = 0.35; src.connect(hp); hp.connect(cg); cg.connect(ac.destination);
+    }
+  }
+  function fwWhistle(rise) {
+    const ac = fwAudio(); if (!ac || ac.state !== 'running') return;
+    const t0 = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(700, t0); o.frequency.exponentialRampToValueAtTime(1600, t0 + rise);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.045, t0 + 0.15); g.gain.exponentialRampToValueAtTime(0.0001, t0 + rise);
+    o.connect(g); g.connect(ac.destination); o.start(t0); o.stop(t0 + rise + 0.05);
+  }
+  let fwLastT = -1;
+  // 返り値：花火が開いた瞬間に 街を少し明るくする量
+  function updateFireworks(t, nowMs) {
+    let flash = 0;
+    const playing = isPlaying && !isPaused && !isCountingDown;
+    const jumped = Math.abs(t - fwLastT) > 0.6;      // 巻き戻し・早送りのときは 音を鳴らしません
+    if (!isPlaying) { for (const F of FW) F.pts.visible = false; fwLastT = t; return 0; }   // 結果画面・はじめの画面では出しません
+    for (const F of FW) {
+      const S = F.S, tb = S.launch + S.rise, dt = t - tb;
+      if (t < S.launch || dt > S.life) { F.pts.visible = false; if (t < S.launch) { F.boom = F.whistle = false; } continue; }
+      F.pts.visible = true;
+      const pos = F.pos, col = F.col; let w = 0;
+      const put = (x, y, z, r, g, b) => { pos[w * 3] = x; pos[w * 3 + 1] = y; pos[w * 3 + 2] = z; col[w * 3] = r; col[w * 3 + 1] = g; col[w * 3 + 2] = b; w++; };
+      const z0 = -118;
+      if (dt < 0) {
+        // 打ち上げ：光の玉が のぼっていき、うしろに火の粉
+        if (!F.whistle && playing && !jumped) { F.whistle = true; fwWhistle(S.rise); }
+        const p = (t - S.launch) / S.rise, e = 1 - (1 - p) * (1 - p);
+        const y = 4 + (S.y - 4) * e;
+        put(S.x, y, z0, 1, 0.9, 0.6);
+        for (let k = 1; k < 8; k++) { const yy = y - k * 0.9, f = (1 - k / 8) * 0.7; put(S.x + (fwHash(k, t) - 0.5) * 0.4, yy, z0, f, f * 0.7, f * 0.35); }
+      } else {
+        if (!F.boom) { F.boom = true; if (playing && !jumped) fwBoom(!!S.big, !!S.kamuro); }
+        flash += Math.exp(-dt * 5) * (S.big ? 0.55 : 0.35);
+        const k = S.kamuro ? 1.6 : 2.4, fade = Math.max(0, 1 - dt / S.life);
+        for (let tr = 0; tr < 3; tr++) {
+          const tt = Math.max(0, dt - tr * (S.kamuro ? 0.16 : 0.09));
+          const ex = S.R * (1 - Math.exp(-k * tt)), drop = 0.5 * S.g * tt * tt;
+          const trailK = tr === 0 ? 1 : (tr === 1 ? 0.5 : 0.25);
+          for (let i = 0; i < S.n; i++) {
+            const d = F.dirs[i];
+            const inner = S.pistil && i % 4 === 0;
+            const rr = inner ? ex * 0.45 : ex;
+            let c = inner ? S.pistil : S.cols[i % S.cols.length];
+            if (S.cols2 && dt > 1.2 && !inner) c = S.cols2[i % S.cols2.length];
+            tmpC.set(c);
+            let b = Math.pow(fade, 1.2) * trailK;
+            if (dt < 0.12) b = Math.min(1.6, b * 1.6);
+            if (dt > S.life * 0.55) b *= 0.55 + 0.45 * Math.abs(Math.sin(nowMs * 0.02 + i * 1.7));   // 消える前に ちらちら
+            put(S.x + d[0] * rr, S.y + d[1] * rr - drop, z0 + d[2] * rr, tmpC.r * b, tmpC.g * b, tmpC.b * b);
+          }
+        }
+      }
+      for (let i = w; i < pos.length / 3; i++) { col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = 0; }
+      F.geo.attributes.position.needsUpdate = true; F.geo.attributes.color.needsUpdate = true;
+    }
+    fwLastT = t;
+    return Math.min(0.7, flash);
+  }
+  window.__EDO_FW = { shots: FW_SHOTS, end: FW_END, state: () => FW.map(F => ({ vis: F.pts.visible, boom: F.boom })) };
   const NIGHT_LIT_MAT = new THREE.MeshBasicMaterial({ color: 0xffd46b });
   window.__EDO_NIGHT = { update: (t) => updateNight(t, performance.now()), wins: NIGHT_WINS, lamps: NIGHT_LAMPS, moon };
 
@@ -1660,14 +1837,27 @@
 
     const spokeCount = 16;
     const gondolas = [];
+    const spokeMats = [];
+    // 夜だけ浮かぶ 星の形の光の線
+    const star = new THREE.Group(); star.visible = false; wheelSpinner.add(star);
+    const starMats = [];
+    for (let i = 0; i < spokeCount; i++) {
+      const a1 = (i / spokeCount) * Math.PI * 2, a2 = ((i + 6) / spokeCount) * Math.PI * 2;
+      const x1 = Math.cos(a1) * radius * 0.97, y1 = Math.sin(a1) * radius * 0.97, x2 = Math.cos(a2) * radius * 0.97, y2 = Math.sin(a2) * radius * 0.97;
+      const sm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
+      const line = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(x2 - x1, y2 - y1), 0.28, 0.28), sm);
+      line.position.set((x1 + x2) / 2, (y1 + y2) / 2, 1.0); line.rotation.z = Math.atan2(y2 - y1, x2 - x1);
+      star.add(line); starMats.push(sm);
+    }
     const gondolaColors = [0xff5252, 0xffd32a, 0x34ace0, 0x33d9b2, 0xff793f];
 
     for (let i = 0; i < spokeCount; i++) {
       const angle = (i / spokeCount) * Math.PI * 2;
+      const spMat = new THREE.MeshBasicMaterial({ color: 0xffd98a }); spokeMats.push(spMat);
       for (const zOff of [0.8, -0.8]) {
         const spoke = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.08, 0.08, radius * 2, 6),
-          rimMat
+          new THREE.CylinderGeometry(zOff > 0 ? 0.13 : 0.08, zOff > 0 ? 0.13 : 0.08, radius * 2, 6),
+          spMat
         );
         spoke.rotation.z = angle;
         spoke.position.z = zOff;
@@ -1716,6 +1906,9 @@
 
     root.position.set(-28, 0, -108);
     scene.add(root);
+    const fogMats = [rimMat, ...spokeMats, ...starMats, ...wheelLeds.map(l => l.material)];
+    gondolas.forEach(gp => gp.children.forEach(c => fogMats.push(c.material)));
+    LIGHTUP.wheel = { spokeMats, spokeDay: new THREE.Color(0xffd98a), star, starMats, leds: wheelLeds, fogMats: [...new Set(fogMats)] };
     return { wheelSpinner, gondolas, wheelLeds };
   }
   const ferrisWheel = createFerrisWheel();
@@ -1775,6 +1968,10 @@
     }
     train.position.set(0, Y + 0.35, 0);
     root.add(train);
+    // 夜：橋のふちに 青い光の線
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(L, 0.16, 0.1), new THREE.MeshBasicMaterial({ color: 0x8fd0ff, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+    edge.position.set(0, Y - 0.38, 1.35); edge.visible = false; root.add(edge);
+    LIGHTUP.bridge = { truss: dark, trussDay: dark.color.clone(), edge, win: winMat, winDay: winMat.color.clone() };
     root.position.set(0, 0, -93);
     scene.add(root);
     return { root, train, len: 6 * (CAR + GAP), span: L };
@@ -1795,10 +1992,14 @@
     const tower = new THREE.Group();
     const shaft = new THREE.Mesh(
       new THREE.BoxGeometry(2.6, 26, 2.6),
-      new THREE.MeshLambertMaterial({ color: 0xdcdde1 })
+      new THREE.MeshLambertMaterial({ color: 0xdcdde1, emissive: 0x000000 })
     );
     shaft.position.y = 13;
     tower.add(shaft);
+    // 夜：タワーのまわりの ぼんやりした光
+    const tGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    tGlow.scale.set(11, 30, 1); tGlow.position.y = 13; tGlow.visible = false; tower.add(tGlow);
+    LIGHTUP.tower = { shaft: shaft.material, glow: tGlow, cols: [0xff2a4f, 0xfff1cf, 0x2f6dff], fogMats: [] };
 
     const deck = new THREE.Mesh(
       new THREE.BoxGeometry(5.6, 2.4, 5.6),
@@ -1837,6 +2038,7 @@
     deckBands.position.y = 25.25;
     tower.add(deckBands);
 
+    tower.traverse(o => { if (o.material && o !== tGlow) LIGHTUP.tower.fogMats.push(o.material); });
     tower.position.set(26, 0, -112);
     scene.add(tower);
   }
@@ -3582,7 +3784,14 @@
     }
 
     if (postSongSilenceStart !== null) {
-      if (!isPaused && (now - postSongSilenceStart >= 3000)) {
+      // 曲が終わったあとも 花火が消えるまで 夜景を見せます
+      const vt = songDuration() + (now - postSongSilenceStart) / 1000;
+      ferrisWheel.wheelSpinner.rotation.z += dt * 0.14;
+      for (const gondola of ferrisWheel.gondolas) gondola.rotation.z = -ferrisWheel.wheelSpinner.rotation.z;
+      updateTrain(now);
+      updateNight(vt, now);
+      const holdMs = songDuration() >= FW_SHOTS[0].launch ? Math.min(6000, Math.max(3000, (FW_END - songDuration()) * 1000)) : 3000;
+      if (!isPaused && (now - postSongSilenceStart >= holdMs)) {
         showFinishScreen();
       }
       renderer.render(scene, camera);
