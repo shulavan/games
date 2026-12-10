@@ -301,7 +301,55 @@
     background: linear-gradient(135deg, #e84393, #b0217a);
     box-shadow: 0 4px 16px rgba(232, 67, 147, 0.45);
   }
+  .action-btn.read {
+    background: linear-gradient(135deg, #c58b2a, #8a5a12);
+    box-shadow: 0 4px 16px rgba(197, 139, 42, 0.45);
+  }
   .btn-group .action-btn { padding: 12px 20px; font-size: 16px; }
+  /* 歌詞カード（「歌詞を読む」）：止まった背景の上に、半透明の枠つきカード */
+  #lyricCardWrap {
+    position: fixed; inset: 0; z-index: 60; display: none;
+    align-items: center; justify-content: center;
+    padding: max(14px, env(safe-area-inset-top)) 16px max(14px, env(safe-area-inset-bottom));
+  }
+  #lyricCard {
+    position: relative; width: min(520px, 100%); max-height: 100%;
+    display: flex; flex-direction: column;
+    background: rgba(255, 250, 238, 0.55);
+    -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+    border: 3px double rgba(120, 78, 20, 0.9);
+    outline: 1.5px solid rgba(255, 255, 255, 0.85); outline-offset: -9px;
+    border-radius: 14px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+  }
+  #lyricCardClose {
+    position: absolute; top: 8px; right: 10px; z-index: 2;
+    width: 38px; height: 38px; border-radius: 50%; border: 1.5px solid rgba(80, 50, 10, 0.7);
+    background: rgba(255, 255, 255, 0.85); color: #2b1d08; font-size: 18px; font-weight: 900; cursor: pointer;
+  }
+  #lyricCardBody {
+    overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+    padding: 26px 22px 18px; text-align: center;
+    font-family: 'Noto Serif JP', 'Hiragino Mincho ProN', 'Yu Mincho', 'YuMincho', 'HG明朝E', 'MS PMincho', serif;
+    color: #000; font-weight: 700;
+    text-shadow:
+      1.6px 0 0 #fff, -1.6px 0 0 #fff, 0 1.6px 0 #fff, 0 -1.6px 0 #fff,
+      1.2px 1.2px 0 #fff, -1.2px 1.2px 0 #fff, 1.2px -1.2px 0 #fff, -1.2px -1.2px 0 #fff,
+      0 0 4px rgba(255, 255, 255, 0.9);
+  }
+  #lyricCardBody .lc-title { font-size: 30px; letter-spacing: 0.12em; margin: 4px 0 2px; }
+  #lyricCardBody .lc-credit { font-size: 15px; margin-bottom: 18px; }
+  #lyricCardBody .lc-sec { font-size: 18px; margin: 18px 0 8px; }
+  #lyricCardBody .lc-line { font-size: 19px; line-height: 2.25; white-space: nowrap; }
+  #lyricCardBody .lc-gap { height: 16px; }
+  #lyricCardBody .lc-last { font-size: 21px; margin-top: 22px; }
+  #lyricCardBody ruby rt { font-size: 0.5em; font-weight: 700; letter-spacing: 0; }
+  #lyricCardBody .lc-back {
+    margin: 26px auto 6px; display: inline-block; padding: 10px 22px; border-radius: 999px; cursor: pointer;
+    font: 700 15px system-ui, sans-serif; color: #fff; text-shadow: none;
+    background: linear-gradient(135deg, #c58b2a, #8a5a12); border: none; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+  }
+  @media (max-width: 360px) { #lyricCardBody .lc-line { font-size: 17px; } }
   .install-row {
     display: flex; align-items: center; justify-content: center; gap: 8px;
     color: #e6edf7; font-size: 14px; font-weight: 700; cursor: pointer; padding: 2px 0;
@@ -467,10 +515,19 @@
     <button id="listenBtn" class="action-btn listen" style="display:none;">🎧 じっくり聴く（歌あり）</button>
     <button id="startBtn" class="action-btn">🎮 音ゲーで遊ぶ（歌あり）</button>
     <button id="karaokeBtn" class="action-btn karaoke" style="display:none;">🎤 カラオケする（曲だけ）</button>
+    <button id="readBtn" class="action-btn read" style="display:none;">📖 歌詞を読む</button>
     <label id="installRow" class="install-row" style="display:none;"><input type="checkbox" id="installChk" checked> アプリをインストールする</label>
     <button id="menuBackBtn" class="action-btn back" style="display:none;">← 選びなおす</button>
     <button id="topBtn" class="action-btn back" style="display:none;">トップページに戻る</button>
     <button id="backBtn" class="action-btn back" style="display:none;">江戸川双六にもどる</button>
+  </div>
+</div>
+
+<!-- 「歌詞を読む」の歌詞カード -->
+<div id="lyricCardWrap" role="dialog" aria-label="歌詞カード「江戸川歩けば」">
+  <div id="lyricCard">
+    <button type="button" id="lyricCardClose" aria-label="とじる">✕</button>
+    <div id="lyricCardBody"></div>
   </div>
 </div>
 
@@ -640,6 +697,7 @@
   const listenBtn = document.getElementById('listenBtn');
   const backBtn = document.getElementById('backBtn');
   const karaokeBtn = document.getElementById('karaokeBtn');
+  const readBtn = document.getElementById('readBtn');
   const menuBackBtn = document.getElementById('menuBackBtn');
   const topBtn = document.getElementById('topBtn');
   // ヘッダーの ⏯️：トップページでは出さず、曲が始まってから。一時停止のメニューを出しているあいだも出しません
@@ -703,6 +761,7 @@
     const show = (el, on) => { el.style.display = on ? (el === installRow ? 'flex' : 'inline-block') : 'none'; };
     show(menuBackBtn, false);
     show(topBtn, false);
+    show(readBtn, false);
     if (state === 'line') {
       show(resumeBtn, false); show(listenBtn, false); show(karaokeBtn, false); show(installRow, false); show(backBtn, false);
       show(startBtn, true); startBtn.textContent = '標準ブラウザで起動'; startBtn.className = 'action-btn external';
@@ -738,6 +797,7 @@
     show(listenBtn, true); listenBtn.textContent = '🎧 じっくり聴く（歌あり）';
     show(startBtn, true); startBtn.textContent = '🎮 音ゲーで遊ぶ（歌あり）'; startBtn.className = 'action-btn';
     show(karaokeBtn, true); karaokeBtn.textContent = '🎤 カラオケする（曲だけ）';
+    show(readBtn, true);
     show(installRow, installOffered());
     show(backBtn, EMBED); backBtn.textContent = '江戸川双六にもどる';
   }
@@ -2910,6 +2970,7 @@
     resumeBtn.style.display = 'none';
     listenBtn.style.display = 'none';
     karaokeBtn.style.display = 'none';
+    readBtn.style.display = 'none';
     installRow.style.display = 'none';
     backBtn.style.display = 'none';
     countdownOverlay.style.display = 'flex';
@@ -2957,6 +3018,199 @@
   });
   listenBtn.addEventListener('click', () => launch('listen'));
   karaokeBtn.addEventListener('click', () => launch('karaoke'));
+
+  // ==========================================
+  // 「歌詞を読む」：止まった背景の上に 歌詞カード。BGMは 散歩モードと同じBGM（音量は半分）
+  // ==========================================
+  // ==== EDO_SAMPO_BGM_BEGIN ====
+  // 【v1.8.0】散歩のBGM：新曲「江戸川歩けば」に近い形（MP3は使わず、ブラウザの中で音を作ります）
+  //   ・曲の解析から：変ニ長調（D♭）、テンポ 76（8分音符 ＝ 約0.395秒）、演歌らしいヨナ抜きの音階
+  //   ・イントロ（篠笛のフレーズ 4小節）→ サビ「観覧車 くるり廻れば…」の4行（8小節）を くり返します（約38秒）
+  //   ・音色：篠笛（メロディ）・三味線（8分のはじき）・ベース・太鼓（ドン／カッ）
+  //   ・コードはサビの低音の解析から：A♭ D♭ C F ／ F B♭ E♭ G♭ ／ A♭ D♭ C B♭ ／ F G♭ A♭ D♭（半小節ずつ）
+  function edoSampoBgm(){
+    const STEP = 60 / 76 / 2;          // 8分音符の長さ（秒）
+    const M = n => 440 * Math.pow(2, (n - 69) / 12);
+    const NT = { Ab3:56, Bb3:58, C4:60, Db4:61, Eb4:63, F4:65, Gb4:66, Ab4:68, Bb4:70, C5:72, Db5:73, Eb5:75, F5:77, Gb5:78, Ab5:80 };
+    // コード（根音・和音の3音）
+    const CH = { Db:[49,[61,65,68]], C:[48,[60,65,68]], Gb:[54,[61,66,70]], Fm:[53,[60,65,68]], Ebm:[51,[63,66,70]], Ab:[56,[60,63,68]], Bbm:[46,[61,65,70]] };
+    // イントロ（篠笛）とサビのメロディ：8分音符ごと（'-' はのばす、'.' は休み）
+    const INTRO_CH = ['Db','Db','Gb','Gb','Fm','Fm','Ebm','Ab'];
+    const INTRO = 'Ab4 - Db5 - F5 - - - | F5 - - - Eb5 Db5 Bb4 - | Ab4 - F5 - Eb5 - - - | Eb5 - Db5 - Bb4 - Ab4 -';
+    const CHO_CH = ['Ab','Db','C','Fm', 'Fm','Bbm','Ebm','Gb', 'Ab','Db','C','Bbm', 'Fm','Gb','Ab','Db'];
+    const CHO = 'Ab4 Bb4 Db5 Eb5 | F5 - F5 Gb5 | F5 Db5 Eb5 Db5 | Ab4 - - - |'
+              + ' Ab4 C5 Eb5 Bb4 | Bb4 - Bb4 - | Eb5 - Gb4 Eb5 | Gb4 Ab4 Ab4 - |'
+              + ' Eb5 Db5 Eb5 Eb5 | F5 - F5 Eb5 | F5 - Db5 Db5 | Db5 C5 Bb4 - |'
+              + ' F5 Eb5 Eb5 Bb4 | Bb4 Gb4 F4 Eb4 | Ab4 F4 Eb5 Db5 | Db5 - - .';
+    const toks = s => s.split(/\s+/).filter(x => x && x !== '|');
+    const mel = toks(INTRO).concat(toks(CHO));          // 96 ステップ（12小節）
+    const chords = INTRO_CH.concat(CHO_CH);             // 半小節（4ステップ）ごと
+    const LEN = mel.length;
+    // メロディを「音の長さ」つきに
+    const notes = [];
+    for(let i = 0; i < LEN; i++){
+      const t = mel[i]; if(t === '-' || t === '.') continue;
+      let d = 1; while(i + d < LEN && mel[i + d] === '-') d++;
+      notes[i] = { m:NT[t], d };
+    }
+    let ctx = null, out = null, noise = null, timer = null, t0 = 0, step = 0, loop = 0;
+    function noiseBuf(){
+      if(noise) return noise;
+      const b = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate), d = b.getChannelData(0);
+      for(let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      return (noise = b);
+    }
+    function env(g, t, a, peak, dec){ g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); }
+    // 篠笛：やわらかい音＋少し遅れてかかるビブラート
+    function fue(t, m, dur, v){
+      const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), g2 = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+      o.type = 'sine'; o2.type = 'triangle'; o.frequency.value = M(m); o2.frequency.value = M(m) * 2; g2.gain.value = 0.12;
+      lfo.frequency.value = 5.2; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(M(m) * 0.006, t + Math.min(0.5, dur * 0.6));
+      lfo.connect(lg); lg.connect(o.frequency); lg.connect(o2.frequency);
+      o2.connect(g2); g2.connect(g); o.connect(g); g.connect(out);
+      const end = t + dur;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.05);
+      g.gain.setValueAtTime(v * 0.85, Math.max(t + 0.06, end - 0.08)); g.gain.exponentialRampToValueAtTime(0.0001, end + 0.06);
+      [o, o2, lfo].forEach(x => { x.start(t); x.stop(end + 0.1); });
+    }
+    // 三味線：はじく音（はじめが明るく、すぐに丸くなる）
+    function shami(t, m, v){
+      const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(M(m) * 1.012, t); o.frequency.exponentialRampToValueAtTime(M(m), t + 0.03);
+      f.type = 'lowpass'; f.Q.value = 2; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(700, t + 0.18);
+      o.connect(f); f.connect(g); g.connect(out); env(g, t, 0.004, v, 0.32);
+      o.start(t); o.stop(t + 0.4);
+    }
+    function bass(t, m, dur, v){
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = M(m);
+      o.connect(g); g.connect(out); env(g, t, 0.02, v, dur); o.start(t); o.stop(t + dur + 0.1);
+    }
+    // 太鼓：ドン（低い音が下がる）とカッ（ふちを打つ音）
+    function don(t, v){
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine';
+      o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(52, t + 0.22);
+      o.connect(g); g.connect(out); env(g, t, 0.005, v, 0.45); o.start(t); o.stop(t + 0.55);
+    }
+    function ka(t, v){
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      s.buffer = noiseBuf(); f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 3;
+      s.connect(f); f.connect(g); g.connect(out); env(g, t, 0.002, v, 0.05); s.start(t); s.stop(t + 0.08);
+    }
+    function play(i, t){
+      const s = i % LEN, half = Math.floor(s / 4), c = CH[chords[half]], inBar = s % 8, intro = s < 32;
+      // メロディ（2回目のくり返しは1オクターブ下で、少しおだやかに）
+      const n = notes[s]; if(n) fue(t, n.m - (loop % 2 ? 12 : 0), n.d * STEP * 0.96, loop % 2 ? 0.09 : 0.11);
+      // 三味線：根音→5度→オクターブ→5度（イントロは うすく）
+      const pat = [c[1][0] - 12, c[1][1] - 12, c[1][2] - 12, c[1][1] - 12];
+      shami(t, pat[s % 4] + (s % 4 === 2 ? 12 : 0), intro ? 0.035 : 0.05);
+      if(s % 2 === 0) bass(t, c[0], STEP * 1.8, 0.07);
+      if(inBar === 0) don(t, 0.32); else if(inBar === 4) don(t, 0.18);
+      if(inBar === 3 || inBar === 7) ka(t, 0.05);
+      if(s === LEN - 1) loop++;
+    }
+    function tick(){
+      if(!ctx) return;
+      const ahead = ctx.currentTime + 0.35;
+      while(t0 + step * STEP < ahead){ play(step, t0 + step * STEP); step++; }
+    }
+    return {
+      // ac：AudioContext（双六と同じもの）
+      start(ac, vol){
+        if(timer) return; ctx = ac; if(!ctx) return;
+        out = ctx.createGain(); out.gain.value = vol == null ? 0.55 : vol; out.connect(ctx.destination);
+        t0 = ctx.currentTime + 0.12; step = 0; loop = 0;
+        tick(); timer = setInterval(tick, 90);
+      },
+      stop(){
+        if(timer){ clearInterval(timer); timer = null; }
+        if(out && ctx){ const o = out; try{ o.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08); }catch(e){} setTimeout(() => { try{ o.disconnect(); }catch(e){} }, 600); }
+        out = null;
+      },
+      duck(on){ if(out && ctx){ try{ out.gain.setTargetAtTime(on ? 0.15 : 0.55, ctx.currentTime, 0.2); }catch(e){} } },
+      playing:() => !!timer,
+      // 試聴用：OfflineAudioContext に指定の小節数を書き出します
+      render(ac, bars){ ctx = ac; out = ctx.createGain(); out.gain.value = 0.55; out.connect(ctx.destination); loop = 0; for(let i = 0; i < bars * 8; i++) play(i, 0.05 + i * STEP); },
+      loopSec: LEN * STEP
+    };
+  }
+  // ==== EDO_SAMPO_BGM_END ====
+
+  const READ_BGM = edoSampoBgm();
+  const READ_VOL = 0.55 / 2;
+  let readMode = false, readAC = null;
+  const LYRIC_CARD = [
+    ['sec', '一、'],
+    ['l', '中川の 風が吹き抜く 西葛西'], ['l', '暮れかかる 左近の川に カヌー浮く'], ['l', '印度の 笑顔溢れる 街並みに'], ['l', '夕焼けが 今日も優しく 染み渡る'],
+    ['gap'],
+    ['l', '観覧車 くるり廻れば 臨海へ'], ['l', '潮の香が 連れて帰るよ 夢の跡'], ['l', '船堀の タワー仰げば 競艇の'], ['l', '水飛沫 熱い涙を 拭ってく'],
+    ['sec', '二、'],
+    ['l', '金魚の郷 水を跳ねては 紅に'], ['l', '親水の 公園通り 影ふたつ'], ['l', '故郷を 遠く離れて 暮らす今日も'], ['l', 'この街で 共に生きるの ぬくもりよ'],
+    ['gap'],
+    ['l', '観覧車 くるり廻れば 臨海へ'], ['l', '潮の香が 連れて帰るよ 夢の跡'], ['l', '船堀の タワー仰げば 競艇の'], ['l', '水しぶき 熱い涙を 拭ってく'],
+    ['last', 'あゝ 葛西の夜が更けてゆく']
+  ];
+  const lyricCardWrap = document.getElementById('lyricCardWrap');
+  const lyricCardBody = document.getElementById('lyricCardBody');
+  function buildLyricCard() {
+    if (lyricCardBody.dataset.built) return;
+    let h = '<div class="lc-title"><ruby>江戸川<rt>えどがわ</rt></ruby><ruby>歩<rt>ある</rt></ruby>けば</div>'
+          + '<div class="lc-credit"><ruby>作詞曲<rt>さくしきょく</rt></ruby>：M.Tsuda</div>';
+    for (const [k, txt] of LYRIC_CARD) {
+      if (k === 'gap') h += '<div class="lc-gap"></div>';
+      else if (k === 'sec') h += '<div class="lc-sec">' + txt + '</div>';
+      else h += '<div class="lc-line' + (k === 'last' ? ' lc-last' : '') + '">' + lyricHTML(txt) + '</div>';
+    }
+    h += '<button type="button" class="lc-back" id="lyricCardBack">トップページに戻る</button>';
+    lyricCardBody.innerHTML = h;
+    lyricCardBody.dataset.built = '1';
+    document.getElementById('lyricCardBack').addEventListener('click', closeLyricCard);
+    // 明朝体（スマホに入っていないことが多いので、歌詞に使う文字だけ 読み込みます）
+    try {
+      const chars = [...new Set(lyricCardBody.textContent.replace(/\s/g, ''))].join('');
+      const ln = document.createElement('link'); ln.rel = 'stylesheet';
+      ln.href = 'https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@700&display=swap&text=' + encodeURIComponent(chars);
+      document.head.appendChild(ln);
+    } catch (e) {}
+  }
+  // 歌詞カードの文字の大きさ：いちばん長い行が 枠に収まるように
+  function fitLyricCard() {
+    const lines = lyricCardBody.querySelectorAll('.lc-line');
+    lines.forEach(el => el.style.fontSize = '');
+    const avail = lyricCardBody.clientWidth - 44;
+    let k = 1;
+    lines.forEach(el => { const w = el.scrollWidth; if (w > avail) k = Math.min(k, avail / w); });
+    if (k < 1) lines.forEach(el => { el.style.fontSize = (parseFloat(getComputedStyle(el).fontSize) * k * 0.98).toFixed(1) + 'px'; });
+  }
+  function readBgmStart() {
+    try {
+      if (!readAC) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) readAC = new AC(); }
+      if (!readAC) return;
+      if (readAC.state === 'suspended') readAC.resume();
+      READ_BGM.start(readAC, READ_VOL);
+    } catch (e) {}
+  }
+  function readBgmStop() { try { READ_BGM.stop(); } catch (e) {} }
+  function openLyricCard() {
+    buildLyricCard();
+    readMode = true;
+    overlay.style.display = 'none';
+    lyricCardWrap.style.display = 'flex';
+    lyricCardBody.scrollTop = 0;
+    fitLyricCard();
+    readBgmStart();
+  }
+  function closeLyricCard() {
+    readMode = false;
+    readBgmStop();
+    lyricCardWrap.style.display = 'none';
+    setButtons('start');
+    overlay.style.display = 'flex';
+  }
+  readBtn.addEventListener('click', openLyricCard);
+  document.getElementById('lyricCardClose').addEventListener('click', closeLyricCard);
+  window.addEventListener('resize', () => { if (readMode) fitLyricCard(); });
+  document.addEventListener('visibilitychange', () => { if (!readMode) return; if (document.hidden) readBgmStop(); else readBgmStart(); });
+  window.__EDO_READ = { open: openLyricCard, close: closeLyricCard, on: () => readMode, bgm: () => READ_BGM.playing() };
 
   // 江戸川双六にもどる（得点を知らせてから閉じます）
   backBtn.addEventListener('click', () => {
@@ -3020,7 +3274,8 @@
     placeLyrics();
   }
   const songDuration = () => (audio.duration && isFinite(audio.duration)) ? audio.duration : 180;
-  const fmtTime = t => { t = Math.max(0, Math.floor(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  const SONG_END_SEC = 180;   // 表示は 3:00 で おしまい
+  const fmtTime = t => { t = Math.min(SONG_END_SEC, Math.max(0, Math.floor(t))); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
   let seeking = false;
   // 再生バー・時間の表示（毎フレーム）
   function paintPlayerbar() {
@@ -3766,7 +4021,7 @@
   function animate(now) {
     const dtReal = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
-    const frozen = isPlaying && isPaused;
+    const frozen = (isPlaying && isPaused) || readMode;
     const dt = frozen ? 0 : dtReal;
     if (!frozen) sceneMs += dtReal * 1000;
     const sn = sceneMs;
