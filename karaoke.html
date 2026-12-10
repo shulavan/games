@@ -306,6 +306,23 @@
     box-shadow: 0 4px 16px rgba(197, 139, 42, 0.45);
   }
   .btn-group .action-btn { padding: 12px 20px; font-size: 16px; }
+  /* はじめのメニュー：2×2 の 正方形の角丸ボタン（上：歌あり等・まん中：大きい絵文字・下：ことば） */
+  #menuGrid { display: contents; }
+  #menuGrid.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: min(300px, 100%); margin: 0 auto; }
+  .btn-group .action-btn.sq {
+    aspect-ratio: 1 / 1; width: 100%; padding: 8px 6px; border-radius: 22px;
+    display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    line-height: 1.2; white-space: nowrap;
+  }
+  .btn-group .action-btn.sq[style*="display: none"], .btn-group .action-btn.sq[style*="display:none"] { display: none !important; }
+  .action-btn.sq .sq-sub { font-size: 12.5px; font-weight: 800; opacity: 0.92; letter-spacing: 0.08em; padding: 1px 10px; border-radius: 999px; background: rgba(0, 0, 0, 0.18); }
+  .action-btn.sq .sq-ic { font-size: 46px; line-height: 1.15; }
+  .action-btn.sq .sq-lb { font-size: 16px; font-weight: 900; }
+  @media (max-height: 560px) {
+    #menuGrid.grid { grid-template-columns: repeat(4, 1fr); width: min(560px, 92vw); align-self: flex-start; margin-left: 50%; transform: translateX(-50%); }   /* 横1列：ボタンの枠より広いので まん中にそろえます */
+    .action-btn.sq .sq-ic { font-size: 36px; }
+    .action-btn.sq .sq-lb { font-size: 14px; }
+  }
   .action-btn .ml { display: inline-grid; grid-template-columns: 1.75em 6.1em auto; align-items: center; text-align: left; white-space: nowrap; }
   .action-btn .ml-ic { white-space: pre; }
   /* 歌詞カード（「歌詞を読む」）：止まった背景の上に、半透明の枠つきカード */
@@ -511,10 +528,12 @@
   </div>
   <div class="btn-group">
     <button id="resumeBtn" class="action-btn secondary" style="display:none;">ゲーム再開</button>
-    <button id="listenBtn" class="action-btn listen" style="display:none;"><span class="ml"><span class="ml-ic">🎧 </span><span class="ml-lb">じっくり聴く</span><span class="ml-pr">（歌あり）</span></span></button>
-    <button id="startBtn" class="action-btn"><span class="ml"><span class="ml-ic">🎮 </span><span class="ml-lb">音ゲーで遊ぶ</span><span class="ml-pr">（歌あり）</span></span></button>
-    <button id="karaokeBtn" class="action-btn karaoke" style="display:none;">🎤 カラオケする（曲だけ）</button>
-    <button id="readBtn" class="action-btn read" style="display:none;">📖 歌詞を読む（曲なし）</button>
+    <div id="menuGrid" class="grid">
+    <button id="listenBtn" class="action-btn listen sq" style="display:none;"><span class="sq-sub">歌あり</span><span class="sq-ic">🎧</span><span class="sq-lb">じっくり聴く</span></button>
+    <button id="startBtn" class="action-btn sq"><span class="sq-sub">歌あり</span><span class="sq-ic">🎮</span><span class="sq-lb">音ゲーで遊ぶ</span></button>
+    <button id="karaokeBtn" class="action-btn karaoke sq" style="display:none;"><span class="sq-sub">曲だけ</span><span class="sq-ic">🎤</span><span class="sq-lb">カラオケする</span></button>
+    <button id="readBtn" class="action-btn read sq" style="display:none;"><span class="sq-sub">曲なし</span><span class="sq-ic">📖</span><span class="sq-lb">歌詞を読む</span></button>
+    </div>
     <label id="installRow" class="install-row" style="display:none;"><input type="checkbox" id="installChk" checked> アプリをインストールする</label>
     <button id="menuBackBtn" class="action-btn back" style="display:none;">← 選びなおす</button>
     <button id="topBtn" class="action-btn back" style="display:none;">トップページに戻る</button>
@@ -756,15 +775,17 @@
   }
 
   // はじめのメニューの文字：絵文字・ことば・カッコの位置を 4つのボタンでそろえます
-  function menuLabel(ic, lb, pr) {
-    return '<span class="ml"><span class="ml-ic">' + ic + ' </span><span class="ml-lb">' + lb + '</span><span class="ml-pr">' + pr + '</span></span>';
+  function menuLabel(ic, lb, sub) {
+    return '<span class="sq-sub">' + sub + '</span><span class="sq-ic">' + ic + '</span><span class="sq-lb">' + lb + '</span>';
   }
+  const menuGrid = document.getElementById('menuGrid');
   // ボタンの出し方：start（はじめ）・finish（おわり）・pause（一時停止）・line（LINEブラウザ）
   function setButtons(state) {
     const show = (el, on) => { el.style.display = on ? (el === installRow ? 'flex' : 'inline-block') : 'none'; };
     show(menuBackBtn, false);
     show(topBtn, false);
     show(readBtn, false);
+    menuGrid.classList.remove('grid');
     if (state === 'line') {
       show(resumeBtn, false); show(listenBtn, false); show(karaokeBtn, false); show(installRow, false); show(backBtn, false);
       show(startBtn, true); startBtn.textContent = '標準ブラウザで起動'; startBtn.className = 'action-btn external';
@@ -798,10 +819,11 @@
     overlayMode = state;
     if (state === 'start') { overlayDesc.className = 'lead-desc'; overlayDesc.innerHTML = LEAD_TOP; ruleBox.style.display = 'none'; }
     show(resumeBtn, false);
-    show(listenBtn, true); listenBtn.innerHTML = menuLabel('🎧', 'じっくり聴く', '（歌あり）');
-    show(startBtn, true); startBtn.innerHTML = menuLabel('🎮', '音ゲーで遊ぶ', '（歌あり）'); startBtn.className = 'action-btn';
-    show(karaokeBtn, true); karaokeBtn.innerHTML = menuLabel('🎤', 'カラオケする', '（曲だけ）');
-    readBtn.innerHTML = menuLabel('📖', '歌詞を読む', '（曲なし）');
+    menuGrid.classList.add('grid');
+    show(listenBtn, true); listenBtn.innerHTML = menuLabel('🎧', 'じっくり聴く', '歌あり');
+    show(startBtn, true); startBtn.innerHTML = menuLabel('🎮', '音ゲーで遊ぶ', '歌あり'); startBtn.className = 'action-btn sq';
+    show(karaokeBtn, true); karaokeBtn.innerHTML = menuLabel('🎤', 'カラオケする', '曲だけ');
+    readBtn.innerHTML = menuLabel('📖', '歌詞を読む', '曲なし');
     show(readBtn, true);
     show(installRow, installOffered());
     show(backBtn, EMBED); backBtn.textContent = '江戸川双六にもどる';
