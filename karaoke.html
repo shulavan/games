@@ -148,10 +148,6 @@
   }
   #lyric-fill rt { color: #fff2a8; }
   #lyric-next rt { font-size: 0.55em; -webkit-text-stroke: 0.4px #fff; }
-  #album-art {
-    position: fixed; left: 14px; top: 14px; width: 44px; height: 44px;
-    object-fit: cover; z-index: 7; display: none; pointer-events: none;
-  }
   /* 右上メニューボタン（常に最前面） */
   #menuBtn {
     position: fixed;
@@ -323,8 +319,6 @@
     .action-btn.sq .sq-ic { font-size: 36px; }
     .action-btn.sq .sq-lb { font-size: 14px; }
   }
-  .action-btn .ml { display: inline-grid; grid-template-columns: 1.75em 6.1em auto; align-items: center; text-align: left; white-space: nowrap; }
-  .action-btn .ml-ic { white-space: pre; }
   /* 歌詞カード（「歌詞を読む」）：止まった背景の上に、半透明の枠つきカード */
   #lyricCardWrap {
     position: fixed; inset: 0; z-index: 60; display: none;
@@ -496,9 +490,8 @@
 
 <div id="webgl-container"></div>
 <canvas id="hudCanvas"></canvas>
-<img id="album-art" alt="ジャケット画像">
 
-<div id="lyric-header">
+<div id="lyric-header" style="visibility:hidden">
   <div id="lyric-current-wrap">
     <span id="lyric-base">♪ 江戸川歩けば / M.Tsuda</span>
     <span id="lyric-fill">♪ 江戸川歩けば / M.Tsuda</span>
@@ -514,8 +507,8 @@
   <h1 id="overlayTitle">江戸川歩けば</h1>
   <div class="credit" id="overlayCredit">作詞・作曲：M.Tsuda</div>
   <div class="release-date" id="overlayRelease">（2026.12.11 リリース）</div>
-  <p id="overlayDesc" class="lead-desc">歴史ある江戸川の街並みを駆け抜けるリズムゲームです！<br>道路4車線に流れてくるリズムをタップして演奏しよう！</p>
-  <div id="ruleBox" class="rule-box">
+  <p id="overlayDesc" class="lead-desc">江戸川の街並みを歩きながら、新曲を楽しもう！<br>じっくり聴く・音ゲー・カラオケから選べます</p>
+  <div id="ruleBox" class="rule-box" style="display:none;">
     <div class="rule-box-title">【ルール＆得点ガイド】</div>
     <ul class="rule-list">
       <li>判定ラインに重なる瞬間に4車線をタップ!<br>(長押しバーは終点までホールド)</li>
@@ -529,10 +522,10 @@
   <div class="btn-group">
     <button id="resumeBtn" class="action-btn secondary" style="display:none;">ゲーム再開</button>
     <div id="menuGrid" class="grid">
-    <button id="listenBtn" class="action-btn listen sq" style="display:none;"><span class="sq-sub">歌あり</span><span class="sq-ic">🎧</span><span class="sq-lb">じっくり聴く</span></button>
+    <button id="listenBtn" class="action-btn listen sq"><span class="sq-sub">歌あり</span><span class="sq-ic">🎧</span><span class="sq-lb">じっくり聴く</span></button>
     <button id="startBtn" class="action-btn sq"><span class="sq-sub">歌あり</span><span class="sq-ic">🎮</span><span class="sq-lb">音ゲーで遊ぶ</span></button>
-    <button id="karaokeBtn" class="action-btn karaoke sq" style="display:none;"><span class="sq-sub">曲だけ</span><span class="sq-ic">🎤</span><span class="sq-lb">カラオケする</span></button>
-    <button id="readBtn" class="action-btn read sq" style="display:none;"><span class="sq-sub">曲なし</span><span class="sq-ic">📖</span><span class="sq-lb">歌詞を読む</span></button>
+    <button id="karaokeBtn" class="action-btn karaoke sq"><span class="sq-sub">曲だけ</span><span class="sq-ic">🎤</span><span class="sq-lb">カラオケする</span></button>
+    <button id="readBtn" class="action-btn read sq"><span class="sq-sub">曲なし</span><span class="sq-ic">📖</span><span class="sq-lb">歌詞を読む</span></button>
     </div>
     <label id="installRow" class="install-row" style="display:none;"><input type="checkbox" id="installChk" checked> アプリをインストールする</label>
     <button id="menuBackBtn" class="action-btn back" style="display:none;">← 選びなおす</button>
@@ -540,6 +533,20 @@
     <button id="backBtn" class="action-btn back" style="display:none;">江戸川双六にもどる</button>
   </div>
 </div>
+<script>
+  // 3Dの準備（three.js の読み込み）を待たずに、はじめの画面を すぐ正しい形に（LINEブラウザ・双六の中から）
+  (function () {
+    var emb = new URLSearchParams(location.search).get('embed') === 'sugoroku' && window.parent !== window;
+    if (emb) document.getElementById('backBtn').style.display = 'inline-block';
+    if (emb || !/\bLine\//i.test(navigator.userAgent)) return;
+    var d = document.getElementById('overlayDesc');
+    d.className = 'line-notice';
+    d.innerHTML = 'LINEブラウザでは音付き再生や全画面表示などが<br>制限されるため、標準ブラウザ(Safari / Chrome)の<br>スタート画面へ移動します。';
+    ['listenBtn', 'karaokeBtn', 'readBtn'].forEach(function (id) { document.getElementById(id).style.display = 'none'; });
+    document.getElementById('menuGrid').classList.remove('grid');
+    var b = document.getElementById('startBtn'); b.textContent = '標準ブラウザで起動'; b.className = 'action-btn external';
+  })();
+</script>
 
 <!-- 「歌詞を読む」の歌詞カード -->
 <div id="lyricCardWrap" role="dialog" aria-label="歌詞カード「江戸川歩けば」">
@@ -596,77 +603,6 @@
 </div>
 
 
-<script>
-/* MP3 ID3v2タグを読み取り、ジャケット・曲名・アーティストを反映 */
-(async function loadMp3Metadata() {
-  const audioEl = document.getElementById('bgmAudio');
-  const url = audioEl.currentSrc || audioEl.src;
-  const decodeText = (bytes, encoding) => {
-    try {
-      if (encoding === 0) return new TextDecoder('iso-8859-1').decode(bytes).replace(/\0/g,'').trim();
-      if (encoding === 3) return new TextDecoder('utf-8').decode(bytes).replace(/\0/g,'').trim();
-      if (encoding === 1) return new TextDecoder('utf-16').decode(bytes).replace(/\0/g,'').trim();
-      if (encoding === 2) return new TextDecoder('utf-16be').decode(bytes).replace(/\0/g,'').trim();
-    } catch(e) {}
-    return '';
-  };
-  const syncSafe = b => ((b[0]&127)<<21)|((b[1]&127)<<14)|((b[2]&127)<<7)|(b[3]&127);
-  try {
-    const response = await fetch(url, { mode: 'cors', cache: 'force-cache' });
-    if (!response.ok) throw new Error('MP3取得失敗');
-    const buf = await response.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    if (bytes.length < 10 || String.fromCharCode(...bytes.slice(0,3)) !== 'ID3') throw new Error('ID3なし');
-    const version = bytes[3], tagEnd = Math.min(bytes.length, 10 + syncSafe(bytes.slice(6,10)));
-    let pos = 10, title = '', artist = '', coverUrl = '';
-    while (pos + 10 <= tagEnd) {
-      const id = String.fromCharCode(...bytes.slice(pos,pos+4));
-      if (!id.trim() || id.charCodeAt(0) === 0) break;
-      let size = version === 4 ? syncSafe(bytes.slice(pos+4,pos+8)) :
-        ((bytes[pos+4]<<24)|(bytes[pos+5]<<16)|(bytes[pos+6]<<8)|bytes[pos+7]);
-      if (size <= 0 || pos + 10 + size > tagEnd) break;
-      const frame = bytes.slice(pos+10,pos+10+size);
-      if (id === 'TIT2' || id === 'TPE1') {
-        const value = decodeText(frame.slice(1), frame[0]);
-        if (id === 'TIT2') title = value;
-        else artist = value;
-      } else if (id === 'APIC' && frame.length > 5) {
-        const enc = frame[0];
-        let i = 1;
-        while (i < frame.length && frame[i] !== 0) i++;
-        const mime = new TextDecoder('ascii').decode(frame.slice(1,i)) || 'image/jpeg';
-        i++;
-        i += (enc === 1 || enc === 2) ? 2 : 1;
-        if (enc === 1 || enc === 2) {
-          while (i+1 < frame.length && !(frame[i] === 0 && frame[i+1] === 0)) i += 2;
-          i += 2;
-        } else {
-          while (i < frame.length && frame[i] !== 0) i++;
-          i++;
-        }
-        if (i < frame.length) {
-          const imageBytes = frame.slice(i);
-          coverUrl = URL.createObjectURL(new Blob([imageBytes], {type:mime}));
-        }
-      }
-      pos += 10 + size;
-    }
-    if (title) {
-      document.getElementById('overlayTitle').textContent = title;
-      document.getElementById('lyric-base').textContent = title + (artist ? ' / ' + artist : '');
-      document.getElementById('lyric-fill').textContent = title + (artist ? ' / ' + artist : '');
-      window.__songTitle = title;
-    }
-    if (artist) window.__artistName = artist;
-    if (coverUrl) {
-      const img = document.getElementById('album-art');
-      img.onload = () => { img.style.display = 'none'; };   // 曲のファイルの画像（江戸川双六のロゴ）は出しません（左上は「江戸川歩けば」のロゴ）
-      img.onerror = () => { img.style.display = 'none'; };
-      img.src = coverUrl;
-    }
-  } catch (e) {}
-})();
-</script>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -746,10 +682,6 @@
   let songTitle = '江戸川歩けば';
   let artistName = 'M.Tsuda';
   const releaseLabel = '（2026.12.11 リリース）';
-  setTimeout(() => {
-    if (window.__songTitle) songTitle = window.__songTitle;
-    if (window.__artistName) artistName = window.__artistName;
-  }, 0);
 
   function getStartScreenUrl() {
     const u = new URL(window.location.href);
@@ -1152,10 +1084,101 @@
   camera.position.set(0, 5.2, 13.5);
   camera.lookAt(0, 0.8, -16);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  // 古い・非力な端末（Android 9 以下・iOS 14 以下・メモリ 2GB 以下・CPU 2コア以下）は、
+  // なめらかさ（アンチエイリアス）を切り、画面のきめ細かさを 1倍にします
+  const LOW_SPEC = (() => {
+    const ua = navigator.userAgent;
+    const and = /Android (\d+)/.exec(ua), ios = /(?:iPhone|iPad).*? OS (\d+)_/.exec(ua);
+    if (and && +and[1] <= 9) return true;
+    if (ios && +ios[1] <= 14) return true;
+    if (navigator.deviceMemory && navigator.deviceMemory <= 2) return true;
+    if (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) return true;
+    return false;
+  })();
+  let pixelCap = LOW_SPEC ? 1 : 2;
+  const renderer = new THREE.WebGLRenderer({ antialias: !LOW_SPEC, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelCap));
+  // 動きが重いとき（平均 1コマ 40ms 以上が 2秒つづく）は、画面のきめ細かさを 一段 下げます（下げるだけ）
+  const perf = { t0: 0, frames: 0, sum: 0 };
+  function watchPerf(now, dtMs) {
+    if (pixelCap <= 1 || document.hidden || dtMs > 250) return;
+    if (!perf.t0) perf.t0 = now;
+    perf.frames++; perf.sum += dtMs;
+    if (now - perf.t0 < 2000) return;
+    const avg = perf.sum / perf.frames;
+    perf.t0 = now; perf.frames = 0; perf.sum = 0;
+    if (avg > 40) {
+      pixelCap = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap) - 0.5);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelCap));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+  }
   renderer.setSize(window.innerWidth, window.innerHeight);
   container.appendChild(renderer.domElement);
+
+  // ==========================================
+  // 軽くするための しくみ
+  //   ・bakeGroup：動かない部品（色だけのもの）を まとめて 1つの形に（描く回数を へらします）
+  //     動く部品には userData.dyn = true を付けておくと、まとめません
+  //   ・track（Map：部品 → 記録）を渡すと、まとめたあとの 位置（頂点の範囲）を記録します（夜に窓の色を変えるため）
+  // ==========================================
+  const BAKE_MAT = {
+    L: new THREE.MeshLambertMaterial({ vertexColors: true }),
+    B: new THREE.MeshBasicMaterial({ vertexColors: true })
+  };
+  const _m4 = new THREE.Matrix4();
+  function bakeGroup(root, track) {
+    root.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    const buckets = { L: [], B: [] };
+    root.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || !o.visible) return;
+      for (let q = o; q && q !== root; q = q.parent) if (q.userData.dyn) return;
+      const m = o.material;
+      if (Array.isArray(m) || m.map || m.transparent || m.side !== THREE.FrontSide || m.fog === false) return;
+      if (m.isMeshLambertMaterial && m.emissive && m.emissive.getHex() === 0) buckets.L.push(o);
+      else if (m.isMeshBasicMaterial) buckets.B.push(o);
+    });
+    for (const key of ['L', 'B']) {
+      const list = buckets[key];
+      if (list.length < 2) continue;
+      const geos = list.map(o => {
+        const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+        g.applyMatrix4(_m4.multiplyMatrices(inv, o.matrixWorld));
+        return g;
+      });
+      const total = geos.reduce((a, g) => a + g.attributes.position.count, 0);
+      const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
+      let off = 0;
+      list.forEach((o, i) => {
+        const g = geos[i], n = g.attributes.position.count, c = o.material.color;
+        pos.set(g.attributes.position.array, off * 3);
+        if (g.attributes.normal) nor.set(g.attributes.normal.array, off * 3);
+        if (o.material.vertexColors && g.attributes.color) col.set(g.attributes.color.array, off * 3);   // すでに まとめた形
+        else for (let k = 0; k < n; k++) { col[(off + k) * 3] = c.r; col[(off + k) * 3 + 1] = c.g; col[(off + k) * 3 + 2] = c.b; }
+        if (track && track.has(o)) Object.assign(track.get(o), { start: off, count: n });
+        off += n;
+        g.dispose();
+        o.parent.remove(o);
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.computeBoundingSphere();
+      const merged = new THREE.Mesh(geo, BAKE_MAT[key]);
+      root.add(merged);
+      if (track) list.forEach(o => { if (track.has(o)) track.get(o).geo = geo; });
+    }
+    return root;
+  }
+  // まとめた形の一部（窓など）の色を変えます
+  function paintRange(rec, color) {
+    if (!rec.geo) return;
+    const a = rec.geo.attributes.color, arr = a.array;
+    for (let k = rec.start; k < rec.start + rec.count; k++) { arr[k * 3] = color.r; arr[k * 3 + 1] = color.g; arr[k * 3 + 2] = color.b; }
+    a.needsUpdate = true;
+  }
 
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
@@ -1233,7 +1256,6 @@
   const moonTex = new THREE.CanvasTexture(moonCanvas);
   const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTex, transparent: true, depthWrite: false, fog: false }));
   moon.scale.set(18, 18, 1); moon.visible = false; scene.add(moon);
-  const moonGlow = { material: { opacity: 0 }, position: new THREE.Vector3(), visible: false };   // （前の丸い光の代わり：使いません）
   let moonDrawn = -1;
   // 光っている形（右から満ちていきます）の道すじ
   function moonPath(g2, c, r, k) {
@@ -1286,31 +1308,37 @@
     const W = LIGHTUP.wheel;
     if (W) {
       const L = lit01(n, 0.08, 0.75);
-      const pat = Math.floor(T / 6) % 3, N = W.spokeMats.length;
-      for (let i = 0; i < N; i++) {
-        const li = seg(L, (i % 3) * 0.17, 0.12);
-        let h;
-        if (pat === 0) h = (i / N + T * 0.08) % 1;                       // 虹色がまわる
-        else if (pat === 1) h = (T * 0.12) % 1;                          // ぜんぶ同じ色で うつり変わる
-        else h = (i % 2 ? 0.58 : 0.9) + (Math.sin(T * 3 + i) > 0 ? 0 : 0.17);   // 2色で ちかちか
-        tmpC.setHSL(h % 1, 0.95, 0.6);
-        W.spokeMats[i].color.copy(W.spokeDay).lerp(tmpC, li);
+      if (L > 0 || W.lastL !== 0) {
+        W.lastL = L;
+        const pat = Math.floor(T / 6) % 3, N = W.NS;
+        for (let i = 0; i < N; i++) {
+          const li = seg(L, (i % 3) * 0.17, 0.12);
+          let h;
+          if (pat === 0) h = (i / N + T * 0.08) % 1;                       // 虹色がまわる
+          else if (pat === 1) h = (T * 0.12) % 1;                          // ぜんぶ同じ色で うつり変わる
+          else h = (i % 2 ? 0.58 : 0.9) + (Math.sin(T * 3 + i) > 0 ? 0 : 0.17);   // 2色で ちかちか
+          tmpC.setHSL(h % 1, 0.95, 0.6);
+          tmpC2.copy(W.spokeDay).lerp(tmpC, li);
+          W.spokes.setColorAt(i, tmpC2); W.spokes.setColorAt(i + N, tmpC2);
+        }
+        W.spokes.instanceColor.needsUpdate = true;
+        tmpC2.set(0xffa04a);
+        for (let i = 0; i < W.NL; i++) {
+          const li = seg(L, 0.15 + 0.4 * (i / W.NL), 0.05);
+          if (li > 0) { W.leds.getColorAt(i, tmpC); tmpC.lerp(tmpC2, li * (0.85 + 0.15 * Math.sin(T * 5))); W.leds.setColorAt(i, tmpC); }
+        }
+        W.leds.instanceColor.needsUpdate = true;
+        let anyStar = false;
+        for (let i = 0; i < N; i++) {
+          const li = seg(L, 0.6 + 0.3 * (i / N), 0.06);
+          const h = (pat === 1 ? (T * 0.12 + 0.5) : (1 - i / N + T * 0.06)) % 1;
+          tmpC.setHSL(h, 0.95, 0.62).multiplyScalar(0.95 * li);
+          W.star.setColorAt(i, tmpC); if (li > 0.01) anyStar = true;
+        }
+        W.star.instanceColor.needsUpdate = true;
+        W.star.visible = anyStar;
+        setFog(W.fogMats, L < 0.05);
       }
-      tmpC2.set(0xffa04a);
-      const NL = W.leds.length;
-      for (let i = 0; i < NL; i++) {
-        const li = seg(L, 0.15 + 0.4 * (i / NL), 0.05);
-        if (li > 0) W.leds[i].material.color.lerp(tmpC2, li * (0.85 + 0.15 * Math.sin(T * 5)));
-      }
-      let anyStar = false;
-      for (let i = 0; i < W.starMats.length; i++) {
-        const li = seg(L, 0.6 + 0.3 * (i / W.starMats.length), 0.06);
-        const h = (pat === 1 ? (T * 0.12 + 0.5) : (1 - i / W.starMats.length + T * 0.06)) % 1;
-        W.starMats[i].color.setHSL(h, 0.95, 0.62);
-        W.starMats[i].opacity = 0.95 * li; if (li > 0.01) anyStar = true;
-      }
-      W.star.visible = anyStar;
-      setFog(W.fogMats, L < 0.05);
     }
     // 船堀タワー：展望台の帯が点き → 光が 下から上へ のぼっていき → まわりが ぼんやり光る
     //             点ききったら 赤 → 白 → 青 と ゆっくり色が変わります
@@ -1357,7 +1385,7 @@
       ambBase = 0.82 - 0.42 * n; ambientLight.color.copy(ambDay).lerp(ambNight, n);
       sunLight.intensity = 1.15 * (1 - 0.88 * n);
       scene.fog.color.copy(fogDay).lerp(fogNight, n);
-      for (const w of NIGHT_WINS) w.mesh.material = n >= w.th ? NIGHT_LIT_MAT : w.day;
+      for (const w of NIGHT_WINS) { const lit = n >= w.th; if (lit !== w.lit) { w.lit = lit; paintRange(w, lit ? NIGHT_LIT_COLOR : w.day.color); } }
       for (const h of NIGHT_LAMPS) h.material.opacity = 0.85 * n;
     }
     nightN = n;
@@ -1458,7 +1486,7 @@
     return Math.min(0.7, flash);
   }
   window.__EDO_FW = { shots: FW_SHOTS, end: FW_END, state: () => FW.map(F => ({ vis: F.pts.visible, boom: F.boom })) };
-  const NIGHT_LIT_MAT = new THREE.MeshBasicMaterial({ color: 0xffd46b });
+  const NIGHT_LIT_COLOR = new THREE.Color(0xffd46b);
   window.__EDO_NIGHT = { update: (t) => updateNight(t, performance.now()), wins: NIGHT_WINS, lamps: NIGHT_LAMPS, moon };
 
   // アスファルトテクスチャ生成
@@ -1548,46 +1576,49 @@
   const riverFenceMat = new THREE.MeshLambertMaterial({ color: 0x56636b });
   const roadGuardMat = new THREE.MeshLambertMaterial({ color: 0xc4cbd0 });
 
+  const riverFence = new THREE.Group();
   for (const y of [0.48, 0.86]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 170), riverFenceMat);
     rail.position.set(-5.72, y, -60);
-    scene.add(rail);
+    riverFence.add(rail);
   }
   for (let z = -144; z <= 24; z += 3.5) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.95, 0.12), riverFenceMat);
     post.position.set(-5.72, 0.43, z);
-    scene.add(post);
+    riverFence.add(post);
   }
+  scene.add(bakeGroup(riverFence));
 
   // ==========================================
   // 道路側のガードレール（セグメント化して横断歩道箇所を自動で空けられるようにする）
   // ==========================================
   const GUARD_SEG_LEN = 2.0;
   const GUARD_SEG_COUNT = 84;
-  const guardSegments = [];
-  for (let i = 0; i < GUARD_SEG_COUNT; i++) {
-    const segGroup = new THREE.Group();
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, GUARD_SEG_LEN), roadGuardMat);
-    topRail.position.y = 0.62;
-    const midRail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.09, GUARD_SEG_LEN), roadGuardMat);
-    midRail.position.y = 0.34;
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.72, 0.14), roadGuardMat);
-    post.position.y = 0.36;
-    segGroup.add(topRail, midRail, post);
-    segGroup.position.set(-4.28, 0, -144 + i * GUARD_SEG_LEN);
-    scene.add(segGroup);
-    guardSegments.push(segGroup);
-  }
-
+  // 84区間 × 3本（上の手すり・中の手すり・柱）を InstancedMesh で（描くのは3回だけ）
+  const guardParts = [
+    [new THREE.BoxGeometry(0.14, 0.16, GUARD_SEG_LEN), 0.62],
+    [new THREE.BoxGeometry(0.10, 0.09, GUARD_SEG_LEN), 0.34],
+    [new THREE.BoxGeometry(0.12, 0.72, 0.14), 0.36]
+  ].map(([geo, y]) => { const im = new THREE.InstancedMesh(geo, roadGuardMat, GUARD_SEG_COUNT); im.userData.y = y; scene.add(im); return im; });
+  const guardZ = i => -144 + i * GUARD_SEG_LEN;
+  let guardHidden = '';
   function updateGuardrailForCrosswalk(cwVisible, cwZ = 0) {
-    for (const seg of guardSegments) {
-      if (cwVisible && Math.abs(seg.position.z - cwZ) < 3.4) {
-        seg.visible = false;
-      } else {
-        seg.visible = true;
+    // 横断歩道のところだけ 空けます（空ける区間が変わったときだけ 作りなおします）
+    const hide = [];
+    for (let i = 0; i < GUARD_SEG_COUNT; i++) if (cwVisible && Math.abs(guardZ(i) - cwZ) < 3.4) hide.push(i);
+    const key = hide.join(',');
+    if (key === guardHidden) return;
+    guardHidden = key;
+    for (const im of guardParts) {
+      for (let i = 0; i < GUARD_SEG_COUNT; i++) {
+        _m4.makeTranslation(-4.28, im.userData.y, guardZ(i));
+        if (hide.includes(i)) _m4.scale(new THREE.Vector3(0, 0, 0));
+        im.setMatrixAt(i, _m4);
       }
+      im.instanceMatrix.needsUpdate = true;
     }
   }
+  guardHidden = '-'; updateGuardrailForCrosswalk(false);
 
   // ==========================================
   // 間奏用：交差点（横断歩道・信号・横断歩道の標識・渡る人と自転車）
@@ -1855,133 +1886,101 @@
   // ==========================================
   // 遠景ランドマーク（観覧車＆船堀タワー）
   // ==========================================
+  // 観覧車：同じ形の部品（電球72個・柱32本・星形の線16本・ゴンドラ16台）は InstancedMesh で まとめて描きます
   function createFerrisWheel() {
     const root = new THREE.Group();
-    const wheelCenterY = 17;
+    const CY = 17, R = 12.5, NS = 16, NL = 72;
 
+    // 動かない土台（台・脚・軸）
     const baseMat = new THREE.MeshLambertMaterial({ color: 0x576574 });
     const basePlatform = new THREE.Mesh(new THREE.BoxGeometry(14, 1.5, 6), baseMat);
     basePlatform.position.set(0, 0.75, 0);
     root.add(basePlatform);
-
     const legGeo = new THREE.CylinderGeometry(0.35, 0.55, 18.5, 8);
-    const legOffsets = [
-      [-4.2, 8.8,  1.6, -0.24],
-      [ 4.2, 8.8,  1.6,  0.24],
-      [-4.2, 8.8, -1.6, -0.24],
-      [ 4.2, 8.8, -1.6,  0.24]
-    ];
-    for (const [lx, ly, lz, rotZ] of legOffsets) {
+    for (const [lx, lz, rz] of [[-4.2, 1.6, -0.24], [4.2, 1.6, 0.24], [-4.2, -1.6, -0.24], [4.2, -1.6, 0.24]]) {
       const leg = new THREE.Mesh(legGeo, baseMat);
-      leg.position.set(lx, ly, lz);
-      leg.rotation.z = rotZ;
+      leg.position.set(lx, 8.8, lz); leg.rotation.z = rz;
       root.add(leg);
     }
-
-    const hub = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.1, 1.1, 4.0, 16),
-      new THREE.MeshBasicMaterial({ color: 0xff9f43 })
-    );
-    hub.rotation.x = Math.PI / 2;
-    hub.position.set(0, wheelCenterY, 0);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 4.0, 16), new THREE.MeshBasicMaterial({ color: 0xff9f43 }));
+    hub.rotation.x = Math.PI / 2; hub.position.set(0, CY, 0);
     root.add(hub);
+    bakeGroup(root);
 
+    // 回る部分
     const wheelSpinner = new THREE.Group();
-    wheelSpinner.position.set(0, wheelCenterY, 0);
+    wheelSpinner.position.set(0, CY, 0);
     root.add(wheelSpinner);
-
-    const radius = 12.5;
     const rimMat = new THREE.MeshBasicMaterial({ color: 0xffd98a });
-    const wheelLeds = [];
-    const ledPalette = [0xff2d55, 0xffb52e, 0x39d5ff, 0x8cff5a, 0xc46bff, 0xffffff];
-    const rimFront = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.25, 8, 40), rimMat);
-    rimFront.position.z = 0.8;
-    const rimBack = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.25, 8, 40), rimMat);
-    rimBack.position.z = -0.8;
-    wheelSpinner.add(rimFront, rimBack);
-    for (let i = 0; i < 72; i++) {
-      const a = (i / 72) * Math.PI * 2;
-      const led = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), new THREE.MeshBasicMaterial({ color: ledPalette[i % ledPalette.length] }));
-      led.position.set(Math.cos(a) * radius, Math.sin(a) * radius, 1.05);
-      wheelSpinner.add(led);
-      wheelLeds.push(led);
+    for (const z of [0.8, -0.8]) {
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.25, 8, 40), rimMat);
+      rim.position.z = z; wheelSpinner.add(rim);
     }
-
-    const spokeCount = 16;
-    const gondolas = [];
-    const spokeMats = [];
-    // 夜だけ浮かぶ 星の形の光の線
-    const star = new THREE.Group(); star.visible = false; wheelSpinner.add(star);
-    const starMats = [];
-    for (let i = 0; i < spokeCount; i++) {
-      const a1 = (i / spokeCount) * Math.PI * 2, a2 = ((i + 6) / spokeCount) * Math.PI * 2;
-      const x1 = Math.cos(a1) * radius * 0.97, y1 = Math.sin(a1) * radius * 0.97, x2 = Math.cos(a2) * radius * 0.97, y2 = Math.sin(a2) * radius * 0.97;
-      const sm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
-      const line = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(x2 - x1, y2 - y1), 0.28, 0.28), sm);
-      line.position.set((x1 + x2) / 2, (y1 + y2) / 2, 1.0); line.rotation.z = Math.atan2(y2 - y1, x2 - x1);
-      star.add(line); starMats.push(sm);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), zAx = new THREE.Vector3(0, 0, 1);
+    const place = (im, k, x, y, z, rotZ, sx) => {
+      q.setFromAxisAngle(zAx, rotZ || 0); v.set(x, y, z);
+      m4.compose(v, q, sx ? new THREE.Vector3(sx, 1, 1) : one); im.setMatrixAt(k, m4);
+    };
+    const white = new THREE.Color(0xffffff);
+    // まわりの電球
+    const leds = new THREE.InstancedMesh(new THREE.SphereGeometry(0.24, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), NL);
+    for (let i = 0; i < NL; i++) { const a = i / NL * Math.PI * 2; place(leds, i, Math.cos(a) * R, Math.sin(a) * R, 1.05); leds.setColorAt(i, white); }
+    wheelSpinner.add(leds);
+    // 柱（前16本・うしろ16本）
+    const spokes = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.11, R * 2, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), NS * 2);
+    const spokeDay = new THREE.Color(0xffd98a);
+    for (let i = 0; i < NS; i++) for (const [k, z] of [[i, 0.8], [i + NS, -0.8]]) { place(spokes, k, 0, 0, z, i / NS * Math.PI * 2); spokes.setColorAt(k, spokeDay); }
+    wheelSpinner.add(spokes);
+    // 夜だけの 星形の光の線（黒＝見えない：足し算の光で描きます）
+    const starMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const star = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.28, 0.28), starMat, NS);
+    for (let i = 0; i < NS; i++) {
+      const a1 = i / NS * Math.PI * 2, a2 = (i + 6) / NS * Math.PI * 2, r = R * 0.97;
+      const x1 = Math.cos(a1) * r, y1 = Math.sin(a1) * r, x2 = Math.cos(a2) * r, y2 = Math.sin(a2) * r;
+      place(star, i, (x1 + x2) / 2, (y1 + y2) / 2, 1.0, Math.atan2(y2 - y1, x2 - x1), Math.hypot(x2 - x1, y2 - y1));
+      star.setColorAt(i, new THREE.Color(0));
     }
+    star.visible = false;
+    wheelSpinner.add(star);
+    // ゴンドラの軸
+    const axles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.1, 1.8, 6), rimMat, NS);
+    const gPos = [];
+    for (let i = 0; i < NS; i++) {
+      const a = (i + 0.5) / NS * Math.PI * 2, gx = Math.cos(a) * R, gy = Math.sin(a) * R;
+      gPos.push([gx, gy]);
+      q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2); v.set(gx, gy, 0); m4.compose(v, q, one); axles.setMatrixAt(i, m4);
+    }
+    wheelSpinner.add(axles);
+    // ゴンドラ（つり棒・かご・窓）：いつも まっすぐ下がるように、回るたびに向きを なおします
     const gondolaColors = [0xff5252, 0xffd32a, 0x34ace0, 0x33d9b2, 0xff793f];
-
-    for (let i = 0; i < spokeCount; i++) {
-      const angle = (i / spokeCount) * Math.PI * 2;
-      const spMat = new THREE.MeshBasicMaterial({ color: 0xffd98a }); spokeMats.push(spMat);
-      for (const zOff of [0.8, -0.8]) {
-        const spoke = new THREE.Mesh(
-          new THREE.CylinderGeometry(zOff > 0 ? 0.13 : 0.08, zOff > 0 ? 0.13 : 0.08, radius * 2, 6),
-          spMat
-        );
-        spoke.rotation.z = angle;
-        spoke.position.z = zOff;
-        wheelSpinner.add(spoke);
+    const gParts = [
+      [new THREE.BoxGeometry(0.14, 0.7, 0.14), 0xffffff, -0.35],
+      [new THREE.BoxGeometry(1.15, 0.95, 1.15), null, -0.95],
+      [new THREE.BoxGeometry(1.2, 0.35, 0.8), 0xfff2cc, -0.85]
+    ].map(([geo, col, dy]) => {
+      const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff }), NS);
+      for (let i = 0; i < NS; i++) im.setColorAt(i, new THREE.Color(col == null ? gondolaColors[i % gondolaColors.length] : col));
+      im.userData.dy = dy; wheelSpinner.add(im); return im;
+    });
+    function spin(dt, sn) {
+      wheelSpinner.rotation.z += dt * 0.14;
+      const th = -wheelSpinner.rotation.z, c = Math.cos(th), sN = Math.sin(th);
+      for (const im of gParts) {
+        const dy = im.userData.dy;
+        for (let i = 0; i < NS; i++) {
+          q.setFromAxisAngle(zAx, th); v.set(gPos[i][0] - sN * dy, gPos[i][1] + c * dy, 0);
+          m4.compose(v, q, one); im.setMatrixAt(i, m4);
+        }
+        im.instanceMatrix.needsUpdate = true;
       }
-
-      const midAngle = angle + (Math.PI / spokeCount);
-      const gx = Math.cos(midAngle) * radius;
-      const gy = Math.sin(midAngle) * radius;
-
-      const axle = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.1, 0.1, 1.8, 6),
-        rimMat
-      );
-      axle.rotation.x = Math.PI / 2;
-      axle.position.set(gx, gy, 0);
-      wheelSpinner.add(axle);
-
-      const gondolaPivot = new THREE.Group();
-      gondolaPivot.position.set(gx, gy, 0);
-
-      const hanger = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, 0.7, 0.14),
-        new THREE.MeshBasicMaterial({ color: 0xffffff })
-      );
-      hanger.position.set(0, -0.35, 0);
-      gondolaPivot.add(hanger);
-
-      const cabin = new THREE.Mesh(
-        new THREE.BoxGeometry(1.15, 0.95, 1.15),
-        new THREE.MeshBasicMaterial({ color: gondolaColors[i % gondolaColors.length] })
-      );
-      cabin.position.set(0, -0.95, 0);
-      gondolaPivot.add(cabin);
-
-      const win = new THREE.Mesh(
-        new THREE.BoxGeometry(1.2, 0.35, 0.8),
-        new THREE.MeshBasicMaterial({ color: 0xfff2cc })
-      );
-      win.position.set(0, -0.85, 0);
-      gondolaPivot.add(win);
-
-      wheelSpinner.add(gondolaPivot);
-      gondolas.push(gondolaPivot);
+      // 昼の電球：虹色が ゆっくり まわります（夜は ライトアップで 上書き）
+      for (let i = 0; i < NL; i++) { tmpC.setHSL(((sn * 0.00008) + i / NL) % 1, 0.95, 0.62); leds.setColorAt(i, tmpC); }
+      leds.instanceColor.needsUpdate = true;
     }
-
     root.position.set(-28, 0, -108);
     scene.add(root);
-    const fogMats = [rimMat, ...spokeMats, ...starMats, ...wheelLeds.map(l => l.material)];
-    gondolas.forEach(gp => gp.children.forEach(c => fogMats.push(c.material)));
-    LIGHTUP.wheel = { spokeMats, spokeDay: new THREE.Color(0xffd98a), star, starMats, leds: wheelLeds, fogMats: [...new Set(fogMats)] };
-    return { wheelSpinner, gondolas, wheelLeds };
+    LIGHTUP.wheel = { spokes, spokeDay, star, leds, NS, NL, lastL: -1, fogMats: [rimMat, leds.material, spokes.material, starMat, ...gParts.map(im => im.material)] };
+    return { wheelSpinner, spin };
   }
   const ferrisWheel = createFerrisWheel();
 
@@ -2253,7 +2252,7 @@
           new THREE.BoxGeometry(0.10, 0.76, 1.05),
           isLit ? litWinMat : dimWinMat
         );
-        if (!isLit) NIGHT_WINS.push({ mesh: win, th: 0.12 + Math.random() * 0.8, day: dimWinMat });
+        if (!isLit) NIGHT_WINS.push({ mesh: win, th: 0.12 + Math.random() * 0.8, day: dimWinMat, lit: false });
         win.position.set(-0.03, fy, fz);
         g.add(win);
 
@@ -2323,7 +2322,7 @@
     vendGlow.position.set(-0.72, 1.05, -2.55);
     g.add(vending, vendGlow);
 
-    return g;
+    return bakeGroup(g, new Map(NIGHT_WINS.filter(w => !w.geo).map(w => [w.mesh, w])));
   }
 
   function createTempleBlock() {
@@ -2352,7 +2351,7 @@
     roof.position.set(5.2, 4.6, 0);
     g.add(roof);
 
-    return g;
+    return bakeGroup(g);
   }
 
   function createTreeAndLamp(withLamp) {
@@ -2388,7 +2387,7 @@
       g.add(halo);
       NIGHT_LAMPS.push(halo);
     }
-    return g;
+    return bakeGroup(g);
   }
 
   function createCanoe(colorHex) {
@@ -2419,7 +2418,7 @@
     paddle.rotation.z = 0.25;
 
     g.add(paddler, head, paddle);
-    return g;
+    return bakeGroup(g);
   }
 
   function createFishingBoat() {
@@ -2474,7 +2473,7 @@
     lamp.position.set(0, 2.75, 0.5);
     g.add(mast, lamp);
 
-    return g;
+    return bakeGroup(g);
   }
 
   // ==========================================
@@ -2522,6 +2521,8 @@
       g.add(cane);
     }
 
+    leftLeg.userData.dyn = rightLeg.userData.dyn = true;   // 足は 歩くときに動かします
+    bakeGroup(g);
     g.scale.setScalar(scale);
     return { group: g, leftLeg, rightLeg };
   }
@@ -2568,6 +2569,7 @@
 
     rider.group.position.set(0, 0.45, -0.05);
     g.add(frontWheel, rearWheel, frameBar, basket, rider.group, skirt, ribbon, longHair);
+    bakeGroup(g);
     return { group: g, leftLeg: rider.leftLeg, rightLeg: rider.rightLeg, isCyclist: true };
   }
 
@@ -2640,7 +2642,6 @@
         if (spec[3]) { g.font = 'bold 22px sans-serif'; g.textAlign = 'left'; g.fillText(spec[3], 30, 38); y0 = h * 0.5; }
         g.textAlign = 'center';
         g.font = 'bold 60px sans-serif';
-        const tw = Math.min(w - 150, g.measureText(spec[0]).width);
         g.fillText(spec[0], w / 2 + 34, y0, w - 150);
         g.font = 'bold 26px sans-serif';
         g.fillText(spec[1], w / 2 + 34, y0 + 52, w - 150);
@@ -2659,7 +2660,7 @@
     plate.position.set(0, 2.15, 0.05);
     gr.add(plate);
     gr.rotation.y = kind === 'brown' ? -0.35 : 0.35;     // 道路のほうへ少し向けます
-    return gr;
+    return bakeGroup(gr);
   }
 
   const PROP_COUNT = 12;
@@ -3975,8 +3976,6 @@
 
     const safeTop = 10;
     ctx.save();
-    songTitle = window.__songTitle || songTitle;
-    artistName = window.__artistName || artistName;
     ctx.font = 'bold 24px sans-serif';
     const titleWidth = ctx.measureText(songTitle).width;
     ctx.font = 'bold 11px sans-serif';
@@ -4059,6 +4058,7 @@
   let sceneMs = performance.now();
   window.__EDO_SCENE = () => ({ sceneMs, wheel: ferrisWheel.wheelSpinner.rotation.z, train: railBridge.train.position.x });
   function animate(now) {
+    watchPerf(now, now - lastFrame);
     const dtReal = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
     const frozen = (isPlaying && isPaused) || readMode;
@@ -4082,8 +4082,7 @@
     if (postSongSilenceStart !== null) {
       // 曲が終わったあとも 花火が消えるまで 夜景を見せます
       const vt = songDuration() + (now - postSongSilenceStart) / 1000;
-      ferrisWheel.wheelSpinner.rotation.z += dt * 0.14;
-      for (const gondola of ferrisWheel.gondolas) gondola.rotation.z = -ferrisWheel.wheelSpinner.rotation.z;
+      ferrisWheel.spin(dt, sn);
       updateTrain(sn);
       updateNight(vt, sn);
       const holdMs = songDuration() >= FW_SHOTS[0].launch ? Math.min(6000, Math.max(3000, (FW_END - songDuration()) * 1000)) : 3000;
@@ -4115,15 +4114,7 @@
 
     const currentTime = isCountingDown ? 0 : (audio.currentTime || 0);
 
-    const wheelSpeed = dt * 0.14;
-    ferrisWheel.wheelSpinner.rotation.z += wheelSpeed;
-    for (let i = 0; i < ferrisWheel.wheelLeds.length; i++) {
-      const hue = ((sn * 0.00008) + i / ferrisWheel.wheelLeds.length) % 1;
-      ferrisWheel.wheelLeds[i].material.color.setHSL(hue, 0.95, 0.62);
-    }
-    for (const gondola of ferrisWheel.gondolas) {
-      gondola.rotation.z = -ferrisWheel.wheelSpinner.rotation.z;
-    }
+    ferrisWheel.spin(dt, sn);
 
     updateTrain(sn);
     singTick(now);
