@@ -18,6 +18,28 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="karaoke.webmanifest">
+<!-- Google アナリティクス（GA4）：江戸川双六と同じ測定ID -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-LFEX859EVC"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag() { dataLayer.push(arguments); }
+  gtag('js', new Date());
+  (function () {
+    // 開き方：sugoroku（双六の中から）／app（インストールしたアプリ）／line（LINEブラウザ）／standalone（ふつうに単独で）
+    var q = new URLSearchParams(location.search), ua = navigator.userAgent, how = 'standalone';
+    try {
+      if (q.get('embed') === 'sugoroku' && window.parent !== window) how = 'sugoroku';
+      else if (/\bLine\//i.test(ua)) how = 'line';
+      else if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) how = 'app';
+    } catch (e) {}
+    window.__EDO_LAUNCH = how;
+    gtag('config', 'G-LFEX859EVC', { page_title: '江戸川歩けば', launch_type: how, from_line: q.get('openExternalBrowser') === '1' ? 'yes' : 'no' });
+  })();
+  // 操作の記録（GA が読み込めなくても 何も起きないように）
+  function edoTrack(name, params) {
+    try { gtag('event', name, Object.assign({ launch_type: window.__EDO_LAUNCH || 'standalone' }, params || {})); } catch (e) {}
+  }
+</script>
 <script>
   // アプリとしてインストールできるように（江戸川双六と同じ Service Worker：games/sw.js）
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
@@ -754,6 +776,7 @@
   const menuGrid = document.getElementById('menuGrid');
   const sugorokuLink = document.getElementById('sugorokuLink');
   const shareBtn = document.getElementById('shareBtn');
+  sugorokuLink.addEventListener('click', () => edoTrack('open_sugoroku', { transport_type: 'beacon' }));
   // 友達にシェア：スマホの共有メニュー → だめなら URL をコピーして LINE の送信画面
   const SHARE = {
     title: '江戸川歩けば',
@@ -766,8 +789,9 @@
     clearTimeout(shareToast.t); shareToast.t = setTimeout(() => { el.style.display = 'none'; }, 3200);
   }
   shareBtn.addEventListener('click', async () => {
-    try { if (navigator.share) { await navigator.share(SHARE); return; } }
-    catch (e) { if (e && e.name === 'AbortError') return; }
+    try { if (navigator.share) { await navigator.share(SHARE); edoTrack('share', { method: 'web_share', content_type: 'karaoke_page' }); return; } }
+    catch (e) { if (e && e.name === 'AbortError') { edoTrack('share_cancel'); return; } }
+    edoTrack('share', { method: 'line_or_copy', content_type: 'karaoke_page' });
     try { await navigator.clipboard.writeText(SHARE.text + '\n' + SHARE.url); } catch (e) {}
     const w = window.open('https://line.me/R/msg/text/?' + encodeURIComponent(SHARE.text + '\n' + SHARE.url), '_blank', 'noopener');
     if (!w) shareToast('🔗 URLをコピーしました。LINEなどに貼りつけて送ってください。');
@@ -864,6 +888,7 @@
     if (overlayMode === 'start' || overlayMode === 'finish') installRow.style.display = installOffered() ? 'flex' : 'none';
   });
   window.addEventListener('appinstalled', () => {
+    edoTrack('app_install');
     lsSet(INSTALLED_KEY, '1');
     deferredInstall = null;
     installRow.style.display = 'none';
@@ -905,8 +930,11 @@
     } catch (e) { audio.muted = false; }
   }
 
+  // GA のモード名：listen（じっくり聴く）／game（音ゲー）／karaoke（カラオケ）
+  const gaMode = m => (m === 'play' ? 'game' : m);
   async function launch(mode) {
-    if (isLineBrowser) { openInExternalBrowser(); return; }
+    if (isLineBrowser) { edoTrack('open_external_browser'); openInExternalBrowser(); return; }
+    edoTrack('select_mode', { mode: gaMode(mode) });
     primeAudio(mode);
     // カラオケ：マイクで採点（使えないときは採点なしで歌えます）
     if (mode === 'karaoke') await micStart(); else micStop();
@@ -3027,6 +3055,7 @@
   }
 
   function startCountdownAndMusic(mode) {
+    edoTrack('song_start', { mode: gaMode(mode) });
     commitScore();
     songMode = mode === 'listen' || mode === 'karaoke' ? mode : 'play';
     listenMode = songMode !== 'play';
@@ -3283,6 +3312,7 @@
   }
   function readBgmStop() { try { READ_BGM.stop(); } catch (e) {} }
   function openLyricCard() {
+    edoTrack('select_mode', { mode: 'read' });
     buildLyricCard();
     readMode = true;
     overlay.style.display = 'none';
@@ -3349,6 +3379,7 @@
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) { lcSpeak.textContent = 'この端末では読み上げできません'; lcSpeak.disabled = true; return; }
     const script = ttsScript();
     if (TTS.idx >= script.length) TTS.idx = 0;
+    edoTrack('lyrics_tts', { action: TTS.idx === 0 ? 'start' : 'resume' });
     const token = ++TTS.token, voice = jaFemaleVoice();
     speechSynthesis.cancel();
     TTS.on = true; setSpeakBtn(true);
@@ -3358,11 +3389,12 @@
       u.lang = 'ja-JP'; if (voice) u.voice = voice;
       u.rate = 0.92; u.pitch = voice && /Kyoko|O-?ren|Nanami|Haruka|Ayumi|Sayaka|Mizuki|female|女性/i.test(voice.name) ? 1.05 : 1.2;
       u.onstart = () => { if (token !== TTS.token) return; TTS.idx = i; if (script[i].line >= 0) markReading(script[i].line); };
-      if (i === script.length - 1) u.onend = () => { if (token !== TTS.token) return; TTS.on = false; TTS.idx = 0; setSpeakBtn(false); markReading(-1); };
+      if (i === script.length - 1) u.onend = () => { if (token !== TTS.token) return; edoTrack('lyrics_tts', { action: 'complete' }); TTS.on = false; TTS.idx = 0; setSpeakBtn(false); markReading(-1); };
       speechSynthesis.speak(u);
     }
   }
   function ttsPause() {
+    if (TTS.on) edoTrack('lyrics_tts', { action: 'pause', line: TTS.idx });
     TTS.token++; TTS.on = false;
     try { speechSynthesis.cancel(); } catch (e) {}
     setSpeakBtn(false);
@@ -3380,6 +3412,8 @@
 
   // 江戸川双六にもどる（得点を知らせてから閉じます）
   backBtn.addEventListener('click', () => {
+    trackQuit('sugoroku');
+    edoTrack('back_to_sugoroku');
     micStop();
     commitScore();
     runPlayed = false;
@@ -3399,7 +3433,13 @@
   function showPauseButtons() { setButtons('pause'); }
 
   // 一時停止のメニュー「トップページに戻る」：曲を止めて、はじめの選択の画面へ
+  // 曲の途中でやめたとき：どのモードで 何秒あたりか
+  function trackQuit(where) {
+    if (!isPlaying) return;
+    edoTrack('song_quit', { mode: gaMode(songMode), position_sec: Math.floor(isCountingDown ? 0 : (audio.currentTime || 0)), to: where });
+  }
   function goToTop() {
+    trackQuit('top');
     commitScore();
     runPlayed = false;
     isPlaying = false; isPaused = false; isCountingDown = false;
@@ -3914,6 +3954,12 @@
       SING_RESULT = r;
       if (r.full) singBest = Math.max(singBest, r.score);
       showSingResult(r);
+    }
+    if (isPlaying) {
+      const ev = { mode: gaMode(songMode) };
+      if (songMode === 'play') { ev.score = score; ev.max_combo = maxCombo; }
+      if (songMode === 'karaoke') { if (SING.on && SING_RESULT) { ev.score = Math.round(SING_RESULT.score); ev.full = SING_RESULT.full ? 'yes' : 'no'; } else ev.mic = 'no'; }
+      edoTrack('song_complete', ev);
     }
     commitScore();
     runPlayed = false;
