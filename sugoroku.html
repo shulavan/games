@@ -3571,6 +3571,50 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const goal = c.cps[c.cps.length - 1]; const d = Math.abs(((bearing(c.start, goal) - want) + 540) % 360 - 180);
     return d <= 22.5;
   }
+  // コースえらび：現在地から その目的地への方角が ラッキー方角なら ⭐️（完走すると ＋￥100,000 のコース）
+  function luckyDirTo(dest){
+    try{ const f = fortune(); if(!f || !POS || !dest) return false; const want = DIR_DEG[String(f.dir || '').trim()]; if(want == null) return false;
+      return Math.abs(((bearing(POS, dest) - want) + 540) % 360 - 180) <= 22.5; }catch(e){ return false; }
+  }
+  // ---------- 【ver1.7.0】散歩の占い：文言は散歩向けに。ラッキーアイテムは 記念の品（1日1回） ----------
+  const SP_GIFT_KEY = 'edogawa_sampo_fortune_gift_v1';
+  const SP_LUCKY_KINEN = { '🚲':'clover', '🚗':'acorn', '🚃':'leaf', '🚅':'bone', '🚁':'ball', '🎒':'stone' };
+  const ZEN = n => String(n).replace(/[0-9]/g, d => String.fromCharCode(d.charCodeAt(0) + 0xFEE0));
+  function sampoKinenOf(f){ const id = f && SP_LUCKY_KINEN[f.item]; return KINEN.find(k => k.id === id) || null; }
+  function patchFortune(){
+    const el = g('edo-fortune'), f = fortune(); if(!el || !f || !el.querySelector('.ft-box') || el.__sp === el.innerHTML.length) return;
+    const cn = el.querySelector('.ft-cnote'); if(cn) cn.textContent = '今日この色を使うと賞金３倍です';
+    const rows = el.querySelectorAll('.ft-row');
+    rows.forEach(r => {
+      const k = (r.querySelector('.ft-k') || {}).textContent || '', v = r.querySelector('.ft-v'); if(!v) return;
+      if(/ナンバー/.test(k)){ const sm = v.querySelector('small'); if(sm) sm.textContent = ZEN(f.num) + '番目のスタンプはいいこと起きるかも？'; }
+      if(/アイテム/.test(k)){ const kn = sampoKinenOf(f); if(kn) v.innerHTML = '<span class="ft-item">' + kn.ic + '</span>' + esc(kn.n) + '<small style="display:block;font-size:11px;opacity:.85">（記念の品に入ります）</small>'; }
+    });
+    el.classList.add('edo-sp-ft'); el.__sp = el.innerHTML.length;
+  }
+  function giveSampoLucky(){
+    const f = fortune(), kn = sampoKinenOf(f); if(!kn) return;
+    const today = ymdLocal(new Date()); if(ld(SP_GIFT_KEY, '') === today) return;
+    sv(SP_GIFT_KEY, today);
+    PET.found = PET.found || {}; PET.found[kn.id] = (PET.found[kn.id] | 0) + 1; savePet();
+    snack(kn.ic, '<strong>ラッキーアイテム！</strong><br>「' + esc(kn.n) + '」を手に入れました（記念の品に入りました）', 4200);
+  }
+  // 散歩の画面で占いを開いたとき：文言を散歩向けに。閉じたら（その日はじめてなら）ラッキーアイテム
+  (function(){
+    const of = app.openFortune; if(typeof of !== 'function') return;
+    app.openFortune = function(){
+      const r = of.apply(this, arguments);
+      if(document.body.classList.contains('edo-sampo-on')){
+        let n = 0, seen = false;
+        const t = setInterval(() => {
+          const el = g('edo-fortune'), on = !!(el && el.classList.contains('show'));
+          if(on){ seen = true; patchFortune(); }
+          if((seen && !on) || ++n > 600){ clearInterval(t); if(seen && !on) giveSampoLucky(); }
+        }, 100);
+      }
+      return r;
+    };
+  })();
   function luckCheck(hit, all){
     const f = fortune(), out = []; if(!f) return out;
     const today = ymdLocal(new Date()), st = ld(LUCK_KEY, {});
@@ -3719,6 +3763,21 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   function themeKey(){ try{ return localStorage.getItem('edogawa_theme_v1') || 'black'; }catch(e){ return 'black'; } }
   function routeColor(){ return ROUTE_COLOR[themeKey()] || '#e11d48'; }
   function paintRoute(){ try{ if(MAP && MAP.getLayer('route')) MAP.setPaintProperty('route', 'line-color', routeColor()); }catch(e){} }
+  // 【ver1.7.0】背景色（テーマ）を変えたら、散歩の地図も すぐに同じ色に（地図の色・3D建物の色・ルートの色）
+  function paintMapTheme(){
+    if(!MAP) return;
+    try{ if(MAP.getLayer('b') && app.__edoBldgColor) MAP.setPaintProperty('b', 'fill-extrusion-color', app.__edoBldgColor()); }catch(e){}
+    try{
+      const src = MAP.getSource('base'), url = app.__edoBasemapUrl ? app.__edoBasemapUrl() : null;
+      if(src && url && (!src.tiles || src.tiles[0] !== url)){
+        if(typeof src.setTiles === 'function') src.setTiles([url]);
+        else{ const before = MAP.getStyle().layers[1] ? MAP.getStyle().layers[1].id : undefined; MAP.removeLayer('base'); MAP.removeSource('base'); MAP.addSource('base', { type:'raster', tiles:[url], tileSize:256, maxzoom:18 }); MAP.addLayer({ id:'base', type:'raster', source:'base' }, before); }
+      }
+    }catch(e){}
+    paintRoute();
+  }
+  try{ new MutationObserver(() => setTimeout(paintMapTheme, 30)).observe(document.body, { attributes:true, attributeFilter:['data-edo-theme', 'class'] }); }catch(e){}
+  (function(){ const oc = app.chooseTheme; if(typeof oc === 'function') app.chooseTheme = function(){ const r = oc.apply(this, arguments); setTimeout(paintMapTheme, 30); setTimeout(paintMapTheme, 400); return r; }; })();
   function buildMap(){
     if(MAP || !window.maplibregl) return;
     const base = app.__edoBasemapUrl ? app.__edoBasemapUrl() : 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png';
@@ -3939,7 +3998,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     el.className = 'sp-panel list';
     el.innerHTML = '<div class="sp-lh"><button type="button" class="sp-back">‹ もどる</button><b>' + mode.ic + ' ' + esc(mode.name) + '</b><span>半径約' + fmtM(maxM) + '</span></div>' +
       (list.length ? '<div class="sp-sub">目的地を選んでください（公共施設が先に並びます）</div><div class="sp-list">' + list.map((f, i) =>
-        '<button type="button" class="sp-fac" data-i="' + i + '"><span class="ic">' + esc(f.emoji) + '</span><span class="nm">' + esc(f.name) + '</span><span class="d">' + fmtM(f.d) + '</span></button>').join('') + '</div>'
+        '<button type="button" class="sp-fac" data-i="' + i + '"><span class="ic">' + esc(f.emoji) + '</span><span class="nm">' + esc(f.name) + '</span><span class="d">' + (luckyDirTo(f) ? '<i class="sp-lucky" title="ラッキー方角">⭐️</i>' : '') + fmtM(f.d) + '</span></button>').join('') + '</div>'
         : '<div class="sp-wait">この範囲に施設が見つかりませんでした（施設のデータを読み込み中かもしれません）</div>');
     el.querySelector('.sp-back').onclick = () => paintPanel();
     el.querySelectorAll('.sp-fac').forEach(b => b.onclick = () => makeCourse(mode, list[+b.dataset.i]));
@@ -3967,7 +4026,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     el.className = 'sp-panel list';
     el.innerHTML = head + '<div class="sp-sub">現在地から近い順（開催中・これから開催）</div><div class="sp-list">' + near.map((e, i) =>
       '<button type="button" class="sp-fac sp-evrow" data-i="' + i + '"><span class="ic">🎪</span><span class="nm"><b>' + esc(e.title) + '</b><small>' +
-      (e.now ? '<i class="on">開催中</i>' : '<i>' + esc(e.time) + '〜</i>') + esc(e.venue || '') + '</small></span><span class="d">' + fmtM(e.d) + '</span></button>').join('') + '</div>';
+      (e.now ? '<i class="on">開催中</i>' : '<i>' + esc(e.time) + '〜</i>') + esc(e.venue || '') + '</small></span><span class="d">' + (luckyDirTo(e) ? '<i class="sp-lucky" title="ラッキー方角">⭐️</i>' : '') + fmtM(e.d) + '</span></button>').join('') + '</div>';
     el.querySelector('.sp-back').onclick = () => paintPanel();
     el.querySelectorAll('.sp-evrow').forEach(b => b.onclick = () => goEvent(near[+b.dataset.i]));
   }
@@ -6394,6 +6453,7 @@ body.edo-sampo-on #edo-rank-modal{z-index:2147483300 !important}
 #edo-sampo-petlog .pl-h span{font-size:12px;font-weight:800;color:#cbd5e1}
 #edo-sampo-my .mp-box{height:92vh}
 #edo-sampo-my .mp-sc{flex:1;overflow-y:auto;min-height:0;padding-top:4px}
+#edo-sampo .sp-lucky{font-style:normal;font-size:.95em;margin-right:3px}
 #edo-sampo-my .mp-ft-pill{flex:0 1 auto;min-width:0;margin-right:auto;padding:6px 14px;border-radius:999px;border:2px solid #e2e8f0;background:#1e293b;color:#f1f5f9;font-size:13.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #edo-sampo-my .mp-ft-pill.on{border-color:#fbbf24;color:#fde68a}
 body.edo-sampo-on #edo-fortune{z-index:2147483300 !important}
