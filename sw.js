@@ -11,7 +11,7 @@
  * アプリを更新した時は、下の CACHE_VERSION の数字を1つ上げてアップロードしてください。
  * 次回起動時に古いキャッシュを破棄して新しいHTMLを取り込みます。
  */
-const CACHE_VERSION = 'v7';   // ver1.7.0（古いデータファイルのキャッシュを捨てる版。場所のデータは edogawa-places.json の1つ）
+const CACHE_VERSION = 'v8';   // ver1.8.0（江戸川歩けば・シェアボタン・散歩の占い／⭐️・3Dボートレースの版）
 const CACHE_NAME = `edogawa-sugoroku-${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
