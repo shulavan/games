@@ -95,7 +95,11 @@
     }
     return json(build(m, f));
   };
-  window.__EDO_PLACES = { master:master, build:build };
+  // 【ver1.7.0】場所IDから位置・名前・住所を引けるように（イベントの場所IDの位置は、iCal の GEO よりマスタを優先します）
+  var BYID = null;
+  function byId(id){ return (BYID && id) ? (BYID[id] || null) : null; }
+  function loadIds(){ return master().then(function(m){ if(m && !BYID){ BYID = {}; m.places.forEach(function(p){ if(p && p.id) BYID[p.id] = p; }); } return BYID; }); }
+  window.__EDO_PLACES = { master:master, build:build, byId:byId, loadIds:loadIds };
 })();
 </script>
 
@@ -1218,7 +1222,25 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
     const p = jstParts(Date.now());
     const r = await fetch(ICS_URL + '?d=' + key(p.y, p.m, p.d) + String(p.hh).padStart(2, '0'), { cache:'no-store' });
     if(!r.ok) throw new Error('ics ' + r.status);
-    EV = parseICS(await r.text()); EV_AT = Date.now(); EV_ERR = false; return EV;
+    EV = parseICS(await r.text()); EV_AT = Date.now(); EV_ERR = false; placeFix(EV); return EV;
+  }
+  // 【ver1.7.0】場所IDのあるイベントは、場所マスタ（data/edogawa-places.json）の位置・名前・住所を使います
+  //   （iCal の GEO が住所の代表点＝同じ建物の別の店の位置になっていることがあるため：アリオ葛西 → デニーズ葛西店 など）
+  function placeFix(list){
+    const P = window.__EDO_PLACES;
+    if(!P || !P.byId || !list) return;
+    const apply = () => {
+      let n = 0;
+      list.forEach(e => {
+        const p = e && e.placeId ? P.byId(e.placeId) : null;
+        if(!p || !isFinite(+p.lat) || !isFinite(+p.lng)) return;
+        if(!e.geo || e.geo.lat !== +p.lat || e.geo.lng !== +p.lng){ e.geo = { lat:+p.lat, lng:+p.lng }; n++; }
+        e.placeName = p.name || ''; e.placeAddr = p.address || '';
+      });
+      return n;
+    };
+    apply();
+    P.loadIds().then(() => { if(apply()){ EV_LAYER_KEY = ''; try{ syncMapEvents(); }catch(e){} } }).catch(() => {});
   }
 
   // ---------- 表示 ----------
@@ -1846,7 +1868,24 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   function facKey(name, ll){ return norm(name) + '@' + (+ll.lat).toFixed(5) + ',' + (+ll.lng).toFixed(5); }
   function nameMatch(fname, g){
     const f = norm(fname); if(f.length < 2) return false;
-    return g.evs.some(e => { const loc = norm(e.location) + '|' + norm(venueName(e)); const v = norm(venueName(e)); return loc.indexOf(f) >= 0 || (v.length >= 3 && f.indexOf(v) >= 0); });
+    return g.evs.some(e => {
+      const loc = norm(e.location) + '|' + norm(venueName(e)), v = norm(venueName(e));
+      if(loc.indexOf(f) >= 0) return true;
+      if(v.length < 3 || f.indexOf(v) < 0) return false;
+      // 「サイゼリヤ アリオ葛西店」「デニーズ 葛西店」のような、会場の中のお店（店名＋会場名＋店）は会場そのものではありません
+      if(/店$/.test(f) && f.endsWith(v + '店') && f.length > v.length + 1) return false;
+      return true;
+    });
+  }
+  // 場所IDのイベントを 名前のちがう近くの施設に付けてよいか：
+  //   場所マスタで その場所IDの名前（元データでの名前も）が 施設の名前と同じなら付けます（同じ場所の別名）。
+  //   マスタに無い場所IDのときは、これまでどおり付けます。
+  function shareName(fname, g){
+    const P = window.__EDO_PLACES, p = P && P.byId ? P.byId(g.pid) : null;
+    if(!p) return true;
+    const f = norm(fname);
+    const names = [p.name].concat((p.refs || []).map(r => r && r.name)).map(norm).filter(x => x.length >= 2);
+    return names.some(n => n === f || n.indexOf(f) >= 0 || f.indexOf(n) >= 0 && !(/店$/.test(f) && f.endsWith(n + '店') && f.length > n.length + 1));
   }
   function assignFacilities(markers){
     const byM = new Map();
@@ -1854,7 +1893,8 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
       let best = null, bd = Infinity;
       markers.forEach(m => { const d = distM(g.ll, m.getLatLng()); if(d <= 200 && d < bd && nameMatch(facName(m), g)){ bd = d; best = m; } });
       // 名前が一致しない近くの施設には、場所IDのあるイベント（施設として登録済みの会場）だけを付けます（BUSHBASH が近くのクリニックに付いていた問題）
-      if(!best && g.pid) markers.forEach(m => { const d = distM(g.ll, m.getLatLng()); if(d <= 25 && d < bd){ bd = d; best = m; } });
+      //   ただし場所マスタでその場所の名前とちがう施設（同じ建物の別のお店など）には付けません（アリオ葛西のイベントがデニーズ葛西店に付いていた問題）
+      if(!best && g.pid) markers.forEach(m => { const d = distM(g.ll, m.getLatLng()); if(d <= 25 && d < bd && shareName(facName(m), g)){ bd = d; best = m; } });
       if(best){ if(!byM.has(best)) byM.set(best, []); byM.get(best).push(g); }
     });
     return byM;
@@ -1901,12 +1941,14 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
           const evs = c.evs.sort((a, b) => (keyOfFirst(a) - keyOfFirst(b)) || (timeSort(a) - timeSort(b)));
           const ll = { lat:evs[0].geo.lat, lng:evs[0].geo.lng };
           let label = '';
-          try{ label = app._facilityLabelHtml ? app._facilityLabelHtml({ name:venueName(evs[0]) || 'イベント' }, '🏛️') : ''; }catch(e){}
+          const vname = (c.pid && evs[0].placeName) || venueName(evs[0]) || 'イベント';
+          try{ label = app._facilityLabelHtml ? app._facilityLabelHtml({ name:vname }, '🏛️') : ''; }catch(e){}
           const html = '<div class="facility-poi-wrap edo-ev-poi"><div class="facility-poi">📅' + (evs.length > 1 ? '<b class="edo-ev-badge">' + evs.length + '</b>' : '') + '</div>' + label + '</div>';
           const mk = L.marker([ll.lat, ll.lng], { icon:L.divIcon({ className:'facility-poi-icon', html, iconSize:[78, 78], iconAnchor:[39, 39] }), zIndexOffset:-90, keyboard:false, title:evs.map(e => e.summary).join(' / ') });
-          mk.on('click', ev => { try{ if(ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent); }catch(_){} openGroup(evs); });
+          // 場所IDのある会場（アリオ葛西など）は、施設と同じ「施設情報」の画面に 会場名・住所・イベントの一覧を出します
+          mk.on('click', ev => { try{ if(ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent); }catch(_){} if(c.pid && app.showFacilityDetail) venueDetail(vname, evs, ll); else openGroup(evs); });
           EV_LAYER.addLayer(mk);
-          return { ll, pid:c.pid, evs, mk };
+          return { ll, pid:c.pid, evs, mk, vname };
         });
         EV_LAYER.addTo(app.map);
       }
@@ -1930,6 +1972,12 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   const orf = app.renderFacilityMarkers && app.renderFacilityMarkers.bind(app);
   if(orf){ app.renderFacilityMarkers = function(...a){ const r = orf(...a); try{ setTimeout(syncMapEvents, 0); }catch(e){} return r; }; }
   function openGroup(evs){ if(evs.length === 1) showDetail(evs[0]); else showList(evs); }
+  function venueEmoji(name){ return /アリオ|イオン|ヨーカドー|モール|ショッピング|百貨店|デパート/.test(name) ? '🏬' : '🏛️'; }
+  function venueDetail(name, evs, ll){
+    const addr = String(evs[0].placeAddr || '').replace(/^東京都江戸川区/, '') || String(evs[0].location || '').trim();
+    ASSIGN.set(facKey(name, ll), evs);
+    try{ app.showFacilityDetail({ name, address:addr, lat:ll.lat, lng:ll.lng, emoji:venueEmoji(name) }); }catch(e){ openGroup(evs); }
+  }
   // 施設の詳細：近くにイベントがあれば、1件ならイベントの詳細、2件以上なら住所の下にイベントの一覧を入れます
   const osf = app.showFacilityDetail && app.showFacilityDetail.bind(app);
   if(osf){
@@ -2218,7 +2266,7 @@ class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sla
   setInterval(() => { const el = document.getElementById('edo-today-ev'); if(el && el.classList.contains('show')) renderToday(); }, 60000);
 
   // 点検用
-  window.__EDOGAWA_CAL = { isPlaceholderImg, googleCalUrl, gcalAppIntent, androidIntent, occurrence, _setEV:t => { EV = parseICS(t); EV_AT = Date.now(); syncMapEvents(); }, groups:() => GROUPS, luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
+  window.__EDOGAWA_CAL = { isPlaceholderImg, googleCalUrl, gcalAppIntent, androidIntent, occurrence, _setEV:t => { EV = parseICS(t); EV_AT = Date.now(); placeFix(EV); syncMapEvents(); }, groups:() => GROUPS, luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
 })();
 </script>
 <style id="edogawa-v213-css">
