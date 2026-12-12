@@ -3618,8 +3618,36 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const box = m.querySelector('.mp-ev'); if(!box) return;
     if(!list || !list.length){ box.innerHTML = '<div class="mp-none">' + (list ? '今日のイベントはありません' : '読み込めませんでした') + '</div>'; return; }
     const ls = list.map(e => Object.assign({ d:POS ? dist(POS, e) : 0 }, e)).sort((a, b) => a.d - b.d);
-    box.innerHTML = ls.slice(0, 6).map((e, i) => '<button type="button" class="mp-evr" data-i="' + i + '"><b>' + esc(e.title) + '</b><small>' + (e.now ? '<i class="on">開催中</i>' : '<i>' + esc(e.time) + '〜</i>') + esc(e.venue || '') + (POS ? '・' + fmtM(e.d) : '') + '</small></button>').join('') + (ls.length > 6 ? '<div class="mp-none">ほか ' + (ls.length - 6) + '件（「イベントへGo！」で一覧）</div>' : '');
-    box.querySelectorAll('.mp-evr').forEach(b => b.onclick = () => { const e = ls[+b.dataset.i]; try{ app.__edoShowEventDetail(e.ev); }catch(x){} });
+    // 【ver1.7.0】今日のイベントは ぜんぶ出します（マイページの中で縦にスクロール）
+    box.innerHTML = ls.map((e, i) => '<button type="button" class="mp-evr" data-i="' + i + '"><b>' + esc(e.title) + '</b><small>' + (e.now ? '<i class="on">開催中</i>' : '<i>' + esc(e.time) + '〜</i>') + esc(e.venue || '') + (POS ? '・' + fmtM(e.d) : '') + '</small></button>').join('');
+    // タップ：「イベントへGo！」と同じく、その会場へのコース（「戻る」でこのマイページへ）
+    box.querySelectorAll('.mp-evr').forEach(b => b.onclick = () => evGoFromMy(ls[+b.dataset.i]));
+  }
+  // 【ver1.7.0】マイページの「今日のイベント」から イベントへGo！
+  //   ・歩いているコースがあっても、そのまま「イベントへGo！」のコースを作ります（いまのコースは「決定」するまで残します）
+  //   ・「戻る」：もとのコース（あれば）にもどして、マイページを開きなおします
+  //   ・「決定」：歩いているコースがあれば 変更してよいか確かめてから、イベントへGo！のコースに変えます
+  let MY_EV = null;
+  function evGoFromMy(e){
+    if(!e) return;
+    if(!POS){ toast('現在地がわかってから、もう一度お試しください', 3000); return; }
+    if(!inWard(e)){ toast('この会場は地図にのせられないため、コースを作れません', 3200); return; }
+    g('edo-sampo-my')?.classList.remove('show');
+    const old = COURSE && !COURSE.preview ? COURSE : null;
+    MY_EV = { old };
+    const ev = MODES.find(m => m.ev);
+    CUR_MODE = ev; paintTitle();
+    hideInfo();
+    goEvent(Object.assign({ d:dist(POS, e) }, e));
+  }
+  function myEvBack(){
+    const st = MY_EV; MY_EV = null;
+    g('edo-sampo-pv')?.classList.remove('show');
+    hideEventDetail();
+    COURSE = st && st.old ? st.old : null;
+    if(COURSE){ const md = MODES.find(m => m.k === COURSE.mode); if(md) CUR_MODE = md; drawCourse(); paintCourse(); paintTitle(); paintFoot(); paintDock(); setFollow(true); center(true); }
+    else{ drawCourse(); paintFoot(); paintDock(); paintPanel(); paintTitle(); setFollow(true); center(true); }
+    setTimeout(() => { try{ openMyPage(); }catch(x){} }, 120);
   }
   // ペット実績：拾ってきたもののログ
   function openPetLog(){
@@ -3959,7 +3987,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const ft = m.querySelector('.ft');
     if(ft && !ft.querySelector('.sp-evclose')){ const b = document.createElement('button'); b.type = 'button'; b.className = 'sp-evclose'; b.textContent = '閉じる'; ft.appendChild(b); }
     const done = () => { m.classList.remove('show'); setTimeout(() => { if(PREVIEW()) drawCourse(true); }, 50); };
-    m.querySelector('.sp-evclose').onclick = done;
+    const ec = m.querySelector('.sp-evclose'); if(ec) ec.onclick = done;
     const cl = m.querySelector('.cl'); if(cl) cl.onclick = done;
     setTimeout(() => { try{ const h = m.querySelector('.bx').getBoundingClientRect().height; if(PREVIEW()) drawCourse(true, h + 30); }catch(e){} }, 120);
   }
@@ -4091,6 +4119,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     paintDock();
   }
   function previewBack(){
+    if(MY_EV){ myEvBack(); return; }   // マイページの「今日のイベント」から来たときは、マイページへ
     g('edo-sampo-pv')?.classList.remove('show');
     const mode = MODES.find(m => m.k === (COURSE && COURSE.mode)) || CUR_MODE;
     COURSE = null; drawCourse(); paintFoot(); paintDock();
@@ -4098,8 +4127,14 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     hideEventDetail();
     if(mode && mode.ev) pickEvent(); else if(mode && !mode.free) pickMode(mode); else paintPanel();
   }
-  function previewGo(){
+  async function previewGo(){
     if(!COURSE) return;
+    if(MY_EV){
+      const old = MY_EV.old;
+      if(old && old.cps && old.cps.some(c => !c.got) && !(await ask('コースを変更しますか？', 'いま歩いているコースを中止して、「イベントへGo！」のコースにします（もらったスタンプと宝くじは、そのまま残ります）。', '変更する', 'もどる'))) return;
+      MY_EV = null;
+      if(old){ try{ mgClearAll(); }catch(e){} }
+    }
     g('edo-sampo-pv')?.classList.remove('show'); g('edo-sampo-toast')?.classList.remove('show'); hideEventDetail();
     delete COURSE.preview; delete COURSE.__fewer; COURSE.at = Date.now(); COURSE.walked = 0; COURSE.mgN = 0; MG_WALK = 0;
     saveCourse(); saveBook();
