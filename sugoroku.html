@@ -4212,7 +4212,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     setTimeout(() => { if(COURSE && !PREVIEW()) showInfo(); }, 1600);   // スタートのあと5秒、チェックポイントの枠
     keepAwake(true);
     checkStamp();
-    if(MP.want === 'host' && !MP.role) mpHost();   // 【ver1.7.0】マルチプレイ散歩：コースを決めたらホストになります
+    if(!MP.role && (MP.want === 'host' || spRelease())) mpHost(MP.want !== 'host');   // コースを決めたら（ひとりのときは自動で）ホスト＝参加の受付に
     else if(MP.role === 'guest') mpSendSt(true);
   }
 
@@ -5486,9 +5486,13 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   //   ・参加：検証用メニューで歩いている人がいれば一覧から飛び入り参加（何人でも）。ホストと同じコースを歩きます
   //   ・歩きゲージは、参加している人のアイコン（自分がいちばん前、そのあとは参加した順）。「トークを送信」でメッセージ（双六と同じ）
   //   ・CPUはいません。通信は Supabase の Realtime（双六のマルチプレイの中継と同じしくみ）
-  const MP = { want:null, role:null, room:null, ch:null, lobby:null, members:new Map(), beatT:0, beatN:0, joinedAt:0, hostUid:null, uid:'u' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4) };
+  //   【ver1.8.0】ひとりで歩いている人は、だれでも自動でホスト（参加の受付）になります。参加したい人はトップページの「みんなでマルチプレイ」から。
+  //   ホストの画面に「参加希望」の確認が出て、OKすると参加できます（双六のマルチプレイと同じ。人数の制限はありません）。
+  //   散歩の部屋のチャンネル名には、OKされた人だけに伝える合言葉（key）を付けます（OK前の人には、コース・現在地は届きません）
+  const MP = { want:null, role:null, room:null, key:null, ch:null, lobby:null, req:null, auto:false, askQ:[], asking:false, okAt:new Map(), autoFailAt:0, members:new Map(), beatT:0, beatN:0, joinedAt:0, hostUid:null, uid:'u' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4) };
   const mpSleep = ms => new Promise(r => setTimeout(r, ms));
   const mpOn = () => MP.role === 'host' || MP.role === 'guest';
+  const mpWith = () => mpOn() && MP.members.size > 1;   // ほかの人といっしょに歩いているとき（ひとりで受付中のときは、ふだんの表示）
   function mpMe(){
     let av = '🙂', name = 'プレーヤー';
     try{ const p = app._userProfile || (app.getUserProfile && app.getUserProfile()) || {}; av = p.avatar || app.selectedAvatar || av; name = p.nickname || name; }catch(e){}
@@ -5515,7 +5519,9 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const ready = new Promise(res => { let ok = false; const t = setTimeout(() => res(false), 8000); ch.subscribe(st => { if(st === 'SUBSCRIBED' && !ok){ ok = true; clearTimeout(t); res(true); } else if((st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') && !ok){ clearTimeout(t); res(false); } }); });
     return { ready, send:p => { try{ ch.send({ type:'broadcast', event:'m', payload:p }); }catch(e){} }, leave:() => { try{ cl.removeChannel(ch); }catch(e){} } };
   }
-  const roomCh = room => 'edo-sampo-r-' + room;
+  const roomCh = (room, key) => 'edo-sampo-r-' + room + (key ? '-' + key : '');
+  const MP_ASK_MS = 10000, MP_OK_KEEP = 30 * 60 * 1000, MP_JOIN_MS = 60000;
+  const mpJoinMs = () => +window.__EDOGAWA_SP_JOIN_MS || MP_JOIN_MS;   // テストでは短く
   // 歩いている人（ホスト）をさがします
   async function mpRooms(ms){
     const found = new Map();
@@ -5537,16 +5543,16 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const rooms = await mpRooms(2500);
     spWaitHide();
     if(rooms === null){ snack('⚠️', 'マルチプレイの通信ができませんでした。通信の状態をご確認ください', 4200); return; }
-    if(!rooms.length){ mpAsHost(); return; }
+    SPL.rooms = rooms; SPL.at = Date.now(); try{ spLobbyPaint(); }catch(e){}
+    if(!rooms.length){ snack('👥', 'いま参加できる散歩はありません。散歩を始めると、ほかの人があなたの散歩に参加できるようになります', 4600); return; }
     let m = g('edo-sp-rooms');
     if(!m){ m = document.createElement('div'); m.id = 'edo-sp-rooms'; m.setAttribute('data-edo-norc', '1'); document.body.appendChild(m); }
     const mode = r => { const x = MODES.find(y => y.k === r.mode); return x ? x.ic + ' ' + x.name : '👣 散歩'; };
     m.innerHTML = '<div class="spr-box"><div class="spr-h">👥 マルチプレイ散歩</div><div class="spr-s">いま歩いている人の散歩に、飛び入りで参加できます</div><div class="spr-list">' +
-      rooms.map((r, i) => '<button type="button" class="spr-row" data-i="' + i + '"><b>' + esc(r.host || 'ホスト') + 'さんの散歩 <small>' + esc(r.room) + '</small></b><span>' + mode(r) + '・目的地：' + esc(r.dest || '-') + '</span><span>' + (r.n || 1) + '人で歩いています</span></button>').join('') +
-      '</div><div class="spr-btns"><button type="button" class="spr-host">🚶 自分で始める</button><button type="button" class="spr-x">キャンセル</button></div></div>';
+      rooms.map((r, i) => '<button type="button" class="spr-row" data-i="' + i + '"><b>' + esc(r.host || 'ホスト') + 'さんの散歩 <small>' + esc(r.room) + '</small></b><span>' + mode(r) + '</span><span>' + (r.n || 1) + '人で歩いています</span></button>').join('') +
+      '</div><div class="spr-s" style="margin:10px 0 0">参加をお願いすると、ホストの人の画面に確認が出ます。OKされると参加できます</div><div class="spr-btns"><button type="button" class="spr-x">キャンセル</button></div></div>';
     m.classList.add('show');
     m.querySelectorAll('.spr-row').forEach(b => b.onclick = () => { m.classList.remove('show'); const r = rooms[+b.dataset.i]; mpJoin(r.room, r.host); });
-    m.querySelector('.spr-host').onclick = () => { m.classList.remove('show'); mpAsHost(); };
     m.querySelector('.spr-x').onclick = () => m.classList.remove('show');
   }
   function mpAsHost(){
@@ -5554,33 +5560,105 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     open();
     setTimeout(() => snack('👥', 'コースを決めると、マルチプレイ散歩のホストになります', 4200), 900);
   }
-  async function mpHost(){
+  const mpKey = () => Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 8);
+  function mpLobbyMsg(m){
+    if(!m || MP.role !== 'host') return;
+    if(m.t === 'who') mpBeacon();
+    else if(m.t === 'req' && String(m.room) === MP.room && m.uid && m.uid !== MP.uid) mpAskPush(m);
+  }
+  async function mpHost(auto){
     if(MP.role || !COURSE) return;
-    MP.role = 'host'; MP.room = String(Math.floor(1000 + Math.random() * 9000)); MP.joinedAt = Date.now(); MP.hostUid = MP.uid;
+    MP.role = 'host'; MP.auto = !!auto; MP.room = String(Math.floor(1000 + Math.random() * 9000)); MP.key = mpKey(); MP.joinedAt = Date.now(); MP.hostUid = MP.uid;
+    MP.askQ = []; MP.asking = false;
     MP.members.clear(); MP.members.set(MP.uid, Object.assign(mpMe(), { pc:MY_PC, joinedAt:MP.joinedAt, seen:Date.now() }));
-    MP.ch = await rtChannel(roomCh(MP.room), mpOnMsg);
-    MP.lobby = await rtChannel('edo-sampo-lobby', m => { if(m && m.t === 'who') mpBeacon(); });
-    if(!MP.ch){ MP.role = null; snack('⚠️', 'マルチプレイの通信ができませんでした。ひとりで歩けます', 4200); return; }
-    await MP.ch.ready; if(MP.lobby) await MP.lobby.ready;
+    const room = MP.room;
+    const ch = await rtChannel(roomCh(MP.room, MP.key), mpOnMsg);
+    const lobby = ch ? await rtChannel('edo-sampo-lobby', mpLobbyMsg) : null;
+    if(MP.role !== 'host' || MP.room !== room){ ch && ch.leave(); lobby && lobby.leave(); return; }   // 待っているあいだに終えたとき
+    MP.ch = ch; MP.lobby = lobby;
+    if(!MP.ch || !MP.lobby){ MP.ch && MP.ch.leave(); MP.lobby && MP.lobby.leave(); MP.ch = MP.lobby = null; MP.role = null; MP.room = null; MP.autoFailAt = Date.now(); if(!auto) snack('⚠️', 'マルチプレイの通信ができませんでした。ひとりで歩けます', 4200); return; }
+    await MP.ch.ready; await MP.lobby.ready;
     mpBeacon(); mpBeat(); paintMp();
-    snack('👥', 'マルチプレイ散歩 <b>' + MP.room + '</b> を始めました。シェアボタンで友だちをさそえます', 4600);
+    if(!auto) snack('👥', 'マルチプレイ散歩 <b>' + MP.room + '</b> を始めました。シェアボタンで友だちをさそえます', 4600);
+  }
+  // ひとりで歩いているときは、自動でホスト（参加の受付）に
+  function mpAutoHost(){
+    if(MP.role || !COURSE || PREVIEW() || !spRelease()) return;
+    if(!g('edo-sampo')?.classList.contains('show')) return;
+    if(Date.now() - MP.autoFailAt < 60000) return;
+    mpHost(MP.want !== 'host');
+  }
+  setInterval(() => { try{ mpAutoHost(); }catch(e){} }, 3000);
+  // 参加希望の確認（ホストの画面の上に。10秒で答えが無ければNG）
+  function mpAskPush(m){
+    const uid = String(m.uid);
+    if(MP.members.has(uid) || (MP.okAt.get(uid) && Date.now() - MP.okAt.get(uid) < MP_OK_KEEP)){ mpAnswer(m, true); return; }   // 一度OKした人（つなぎ直し）はそのまま
+    if(MP.askQ.some(x => x.uid === uid) || (MP.asking && MP.asking.uid === uid)) return;
+    MP.askQ.push({ uid, name:String(m.name || 'プレーヤー').slice(0, 12), av:m.av || '🙂' });
+    mpAskNext();
+  }
+  function mpAnswer(m, ok){
+    if(!MP.lobby || MP.role !== 'host') return;
+    if(ok){ MP.okAt.set(String(m.uid), Date.now()); MP.lobby.send({ t:'ok', to:m.uid, room:MP.room, key:MP.key, uid:MP.uid }); }
+    else MP.lobby.send({ t:'ng', to:m.uid, room:MP.room, uid:MP.uid });
+  }
+  function mpAskNext(){
+    if(MP.asking || MP.role !== 'host') return;
+    if(document.hidden) return;   // 画面を見ていないときは、見たときに確認します
+    const it = MP.askQ.shift(); if(!it) return;
+    MP.asking = it;
+    let el = g('edo-sp-join-ask');
+    if(!el){ el = document.createElement('div'); el.id = 'edo-sp-join-ask'; el.setAttribute('data-edo-norc', '1'); document.body.appendChild(el); }
+    el.innerHTML = '<div class="ja-box"><div class="ja-row"><div class="ja-av">' + mpAv(it.av) + '</div><div class="ja-t">この散歩に<strong>' + esc(it.name) + '</strong>さんが参加希望しています' +
+      '<small>OKすると、いっしょに歩く人どうしで ニックネーム・アイコン・進み具合・現在地が表示されます</small></div></div>' +
+      '<div class="ja-bar"><i style="animation-duration:' + MP_ASK_MS + 'ms"></i></div><div class="ja-btns"><button type="button" class="ja-ng">NGする</button><button type="button" class="ja-ok">OKする</button></div></div>';
+    el.classList.add('show');
+    let done = false;
+    const fin = ok => { if(done) return; done = true; clearTimeout(tm); el.classList.remove('show'); el.innerHTML = ''; MP.asking = false; try{ mpAnswer(it, ok); }catch(e){} setTimeout(mpAskNext, 300); };
+    const tm = setTimeout(() => fin(false), MP_ASK_MS);
+    el.querySelector('.ja-ok').onclick = ev => { ev.stopPropagation(); fin(true); };
+    el.querySelector('.ja-ng').onclick = ev => { ev.stopPropagation(); fin(false); };
+  }
+  document.addEventListener('visibilitychange', () => { if(!document.hidden) try{ mpAskNext(); }catch(e){} });
+  function mpAskClear(){
+    MP.askQ = []; MP.asking = false;
+    const el = g('edo-sp-join-ask'); if(el){ el.classList.remove('show'); el.innerHTML = ''; }
   }
   function mpBeacon(){
     if(MP.role !== 'host' || !MP.lobby || !COURSE || PREVIEW()) return;
-    MP.lobby.send({ t:'room', room:MP.room, host:mpMe().name, dest:COURSE.dest, mode:COURSE.mode, n:MP.members.size, at:Date.now() });
+    MP.lobby.send({ t:'room', room:MP.room, host:mpMe().name, mode:COURSE.mode, n:MP.members.size, at:Date.now() });   // 目的地・現在地は、OKされた人にだけ
   }
   function mpJoin(room, hostName){
     mpLeave(true);
-    MP.role = 'joining'; MP.room = String(room); MP.members.clear();
+    MP.role = 'joining'; MP.room = String(room); MP.key = null; MP.members.clear();
     const title = (hostName ? hostName + 'さんの' : '') + '散歩 ' + MP.room + ' に参加をお願いしています';
-    MP.onWelcome = m => { clearInterval(MP.helloT); spWaitHide(); mpBecomeGuest(m); };
-    const run = async () => {
-      if(MP.role !== 'joining') return;
-      spWait(title, 'ホストの人の画面につないでいます。<br>つながると、ホストの人と同じコースが出ます', 10000, () => run(), () => mpLeave(true));
-      if(!MP.ch){ MP.ch = await rtChannel(roomCh(MP.room), mpOnMsg); if(!MP.ch){ spWaitHide(); MP.role = null; snack('⚠️', 'マルチプレイの通信ができませんでした', 4200); return; } await MP.ch.ready; }
+    MP.onWelcome = m => { clearInterval(MP.helloT); spWaitHide(); if(MP.req){ const L = MP.req; MP.req = null; setTimeout(() => L.leave(), 300); } mpBecomeGuest(m); };
+    // ホストのOK：合言葉つきの散歩の部屋につないで、コースを受け取ります
+    const onLobby = async m => {
+      if(!m || m.to !== MP.uid || String(m.room) !== MP.room || MP.role !== 'joining') return;
+      if(m.t === 'ng'){
+        clearInterval(MP.reqT); spWaitHide(); mpLeave(true);
+        snack('👥', (hostName ? '<strong>' + esc(hostName) + '</strong>さんの' : '') + '散歩には参加できませんでした', 4200); return;
+      }
+      if(m.t !== 'ok' || !m.key || MP.key) return;
+      clearInterval(MP.reqT); MP.key = String(m.key);
+      spWait(title, 'OKされました。ホストの人の画面につないでいます…', 10000, () => run(), () => mpLeave(true));
+      const ch = await rtChannel(roomCh(MP.room, MP.key), mpOnMsg);
+      if(!ch || MP.role !== 'joining'){ ch && ch.leave(); if(MP.role === 'joining'){ spWaitHide(); mpLeave(true); snack('⚠️', 'マルチプレイの通信ができませんでした', 4200); } return; }
+      MP.ch = ch; await MP.ch.ready;
       const hello = Object.assign({ t:'hello' }, mpMe()); let n = 0;
       clearInterval(MP.helloT); MP.ch.send(hello);
-      MP.helloT = setInterval(() => { if(MP.role !== 'joining' || ++n > 4){ clearInterval(MP.helloT); return; } MP.ch.send(hello); }, 2000);
+      MP.helloT = setInterval(() => { if(MP.role !== 'joining' || ++n > 4){ clearInterval(MP.helloT); return; } MP.ch && MP.ch.send(hello); }, 2000);
+    };
+    const run = async () => {
+      if(MP.role !== 'joining') return;
+      if(MP.key){ MP.key = null; if(MP.ch){ const c = MP.ch; MP.ch = null; c.leave(); } }
+      spWait(title, 'ホストの人の画面に「参加希望」の確認が出ます。<br>OKされると、ホストの人と同じコースが出ます', mpJoinMs(), () => run(), () => mpLeave(true));
+      if(!MP.req){ const L = await rtChannel('edo-sampo-lobby', onLobby); if(MP.role !== 'joining'){ L && L.leave(); return; } if(!L){ spWaitHide(); MP.role = null; snack('⚠️', 'マルチプレイの通信ができませんでした', 4200); return; } MP.req = L; await L.ready; }
+      if(MP.role !== 'joining') return;
+      const req = Object.assign({ t:'req', room:MP.room }, mpMe()); const t0 = Date.now();
+      clearInterval(MP.reqT); MP.req.send(req);
+      MP.reqT = setInterval(() => { if(MP.role !== 'joining' || MP.key || Date.now() - t0 > mpJoinMs()){ clearInterval(MP.reqT); return; } MP.req && MP.req.send(req); }, 3000);
     };
     run();
   }
@@ -5602,6 +5680,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if(!m || !m.t || m.uid === MP.uid) return;
     if(m.t === 'hello' && MP.role === 'host'){
       const ja = Date.now(), had = MP.members.has(m.uid);
+      if(!had && !MP.okAt.has(String(m.uid))) return;   // OKしていない人は入れません
       MP.members.set(m.uid, { uid:m.uid, name:String(m.name || 'プレーヤー').slice(0, 12), av:m.av || '🙂', pc:0, joinedAt:(MP.members.get(m.uid) || {}).joinedAt || ja, seen:ja });
       MP.ch.send({ t:'welcome', to:m.uid, uid:MP.uid, joinedAt:MP.members.get(m.uid).joinedAt, course:mpCourse(), members:[...MP.members.values()].map(mpPub) });
       MP.ch.send({ t:'roster', uid:MP.uid, members:[...MP.members.values()].map(mpPub) });
@@ -5642,7 +5721,8 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     MP.hostUid = next.uid;
     if(next.uid === MP.uid){
       MP.role = 'host';
-      rtChannel('edo-sampo-lobby', m => { if(m && m.t === 'who') mpBeacon(); }).then(L => { if(MP.role !== 'host'){ L && L.leave(); return; } MP.lobby = L; if(L) L.ready.then(() => mpBeacon()); });
+      MP.members.forEach((x, uid) => MP.okAt.set(String(uid), Date.now()));   // いっしょに歩いている人は、OKずみ
+      rtChannel('edo-sampo-lobby', mpLobbyMsg).then(L => { if(MP.role !== 'host'){ L && L.leave(); return; } MP.lobby = L; if(L) L.ready.then(() => mpBeacon()); });
       MP.ch.send({ t:'host', uid:MP.uid });
       MP.ch.send({ t:'roster', uid:MP.uid, members:[...MP.members.values()].map(mpPub) });
       snack('👥', 'ホストが散歩を終えたので、<b>あなたがホスト</b>を引き継ぎました。シェアボタンで友だちをさそえます', 4600);
@@ -5694,11 +5774,12 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     }, 4000);
   }
   function mpLeave(silent){
-    clearInterval(MP.beatT); clearInterval(MP.helloT);
+    clearInterval(MP.beatT); clearInterval(MP.helloT); clearInterval(MP.reqT); mpAskClear();
+    if(MP.req){ const L = MP.req; MP.req = null; setTimeout(() => L.leave(), 300); }
     if(MP.ch){ try{ if(mpOn()) MP.ch.send({ t:'bye', uid:MP.uid }); }catch(e){} const ch = MP.ch; setTimeout(() => ch.leave(), 300); }
     if(MP.lobby){ const L = MP.lobby; setTimeout(() => L.leave(), 300); }
     const was = mpOn();
-    MP.ch = null; MP.lobby = null; MP.role = null; MP.room = null; MP.hostUid = null; MP.members.clear(); MP.onWelcome = null;
+    MP.ch = null; MP.lobby = null; MP.role = null; MP.room = null; MP.key = null; MP.auto = false; MP.hostUid = null; MP.members.clear(); MP.onWelcome = null;
     spWaitHide(); talkClose();
     if(was && !silent) snack('👥', 'マルチプレイ散歩を終えました');
     paintMp();
@@ -5727,7 +5808,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     el = el || g('edo-sampo-foot'); if(!el) return;
     const bar = el.querySelector('.sf-bar'); if(!bar) return;
     let box = bar.querySelector('.sf-pls');
-    const on = mpOn() && !PREVIEW();
+    const on = mpWith() && !PREVIEW();
     el.classList.toggle('sp-mp', on);
     if(!on){ if(box) box.remove(); return; }
     if(!box){ box = document.createElement('div'); box.className = 'sf-pls'; bar.appendChild(box); }
@@ -5750,7 +5831,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     try{ mpGauge(); }catch(e){}
     try{ mpMarks(); }catch(e){}
     const st = document.querySelector('#edo-sampo .sd-st');
-    if(st){ const t = mpOn() ? 'マルチ散歩中（' + MP.members.size + '人）' : MP.role === 'joining' ? '参加をお願いしています…' : (SP_TOP ? '👤 マイページ' : '現在散歩中です'); if(st.textContent !== t) st.textContent = t; }
+    if(st){ const t = mpWith() ? 'マルチ散歩中（' + MP.members.size + '人）' : MP.role === 'joining' ? '参加をお願いしています…' : (SP_TOP ? '👤 マイページ' : '現在散歩中です'); if(st.textContent !== t) st.textContent = t; }
     talkPaint();
   }
   setInterval(() => { if(mpOn()) paintMp(); }, 1500);
@@ -6167,7 +6248,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     const gb = g('edo-game-menu-tool');
     if(gb && !gb.__spSwap){ gb.__spSwap = true; gb.textContent = '🚶 江戸川さんぽ'; gb.onclick = ev => { ev.stopPropagation(); spToSampo(); }; }
     const st = document.querySelector('#edo-sampo .sd-st');   // 「現在散歩中です」→「👤 マイページ」（枠をタップでマイページ）
-    if(st && !mpOn() && MP.role !== 'joining' && st.textContent !== '👤 マイページ') st.textContent = '👤 マイページ';
+    if(st && !mpWith() && MP.role !== 'joining' && st.textContent !== '👤 マイページ') st.textContent = '👤 マイページ';
     const sb = document.querySelector('#edo-sampo .sd-my');
     if(sb && !sb.__spSwap){ sb.__spSwap = true; sb.textContent = '🎲 江戸川すごろく'; sb.onclick = ev => { ev.stopPropagation(); spToGame(); }; }
   }
@@ -6182,7 +6263,7 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     box.innerHTML = '<div class="grid grid-cols-2 gap-3 pt-1"><div class="spl-col">' +
       '<button type="button" class="spl-b ev">🎪 イベントへGo！</button><button type="button" class="spl-b free">🧭 おでかけフリー探索</button><button type="button" class="spl-b mode">🚶 江戸川さんぽモード</button></div>' +
       '<div class="spl-mp ' + (mp ? mp.className.replace(/\bedo-mp-\S+/g, '') : '') + '"><span class="text-[11px] font-bold text-slate-300">みんなでマルチプレイ</span>' +
-      '<button type="button" class="spl-rb ' + (rb ? rb.className : '') + '"><span class="text-lg">👥</span><span class="spl-rl text-[9px] font-extrabold leading-tight px-1">読み込み中...</span></button>' +
+      '<button type="button" class="spl-rb ' + (rb ? rb.className : '') + '" disabled tabindex="-1"><span class="text-lg">👥</span><span class="spl-rl text-[9px] font-extrabold leading-tight px-1">読み込み中</span></button>' +
       '<p class="edo-mp-note spl-note">散歩している人をさがしています</p></div></div>';
     game.insertAdjacentElement('afterend', box);
     // それぞれの枠の上に見出し「江戸川すごろく」「江戸川さんぽ」
@@ -6191,8 +6272,8 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     box.querySelector('.spl-b.ev').onclick = () => spLaunch('ev');
     box.querySelector('.spl-b.free').onclick = () => spLaunch('free');
     box.querySelector('.spl-b.mode').onclick = spSelect;
-    box.querySelector('.spl-rb').onclick = () => { DEV_GPS = false; if(SPL.rooms && SPL.rooms.length) mpStart(); else (async () => { if(await mpConfirm()) mpAsHost(); })(); };
-    spLobbyProbe();
+    box.querySelector('.spl-rb').onclick = () => { if(!(SPL.rooms && SPL.rooms.length)) return; DEV_GPS = false; mpStart(); };
+    spLobbyPaint(); spLobbyProbe();
   }
   const SPL = { rooms:null, at:0, busy:false };
   async function spLobbyProbe(){
@@ -6200,14 +6281,23 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
     if(!box || SPL.busy || !lob || lob.classList.contains('hidden') || mpOn()) return;
     SPL.busy = true;
     let rooms = null; try{ rooms = await mpRooms(2500); }catch(e){}
-    SPL.busy = false; SPL.rooms = rooms || []; SPL.at = Date.now();
-    const lb = box.querySelector('.spl-rl'), nt = box.querySelector('.spl-note');
-    const n = SPL.rooms.length;
-    if(lb) lb.innerHTML = rooms === null ? '通信できません' : n ? '散歩ルームに<br>参加する' : '自分で<br>はじめる';
-    if(nt) nt.textContent = n ? '歩いている人の散歩に参加できます（' + n + '件）' : '歩いている人がいると、ここから参加できます';
-    box.querySelector('.spl-mp').classList.toggle('spl-live', n > 0);
+    SPL.busy = false; SPL.rooms = rooms || []; SPL.err = rooms === null; SPL.at = Date.now();
+    spLobbyPaint();
   }
-  setInterval(() => { try{ spLobby(); spSwapButtons(); if(SP_TOP && Date.now() - SPL.at > 30000) spLobbyProbe(); }catch(e){} }, 1000);
+  // 「みんなでマルチプレイ」：ふだんはグレー（募集なし）。ひとりで歩いている人がいると、参加できるように（双六と同じ）
+  function spLobbyPaint(){
+    const box = g('edo-sp-lobby'); if(!box) return;
+    const mp = box.querySelector('.spl-mp'), rb = box.querySelector('.spl-rb'), lb = box.querySelector('.spl-rl'), nt = box.querySelector('.spl-note');
+    const loading = !SPL.at, n = (SPL.rooms || []).length, on = !loading && n > 0;
+    mp.classList.toggle('edo-mp-off', !on); mp.classList.toggle('spl-live', on);
+    if(on){ mp.removeAttribute('aria-disabled'); rb.disabled = false; rb.removeAttribute('tabindex'); }
+    else{ mp.setAttribute('aria-disabled', 'true'); rb.disabled = true; rb.setAttribute('tabindex', '-1'); }
+    const L = loading ? '読み込み中' : on ? '散歩に<br>参加する' : SPL.err ? '通信<br>できません' : '募集なし';
+    const T = loading ? '散歩している人をさがしています' : on ? '歩いている人の散歩に参加できます（' + n + '件）' : '歩いている人がいると、ここから参加できます';
+    if(lb && lb.innerHTML !== L) lb.innerHTML = L;
+    if(nt && nt.textContent !== T) nt.textContent = T;
+  }
+  setInterval(() => { try{ spLobby(); spSwapButtons(); if(SP_TOP && Date.now() - SPL.at > 15000) spLobbyProbe(); }catch(e){} }, 1000);
 
   // ---------- 【ver1.7.0】フッターのボタンはいつも見えるように固定 ----------
   //   プログレスバーが無い（自動で閉じない）モーダルで、いちばん下にボタンの列があるときは、
@@ -6738,7 +6828,9 @@ body:not(.edo-sampo-top) #lobby-screen>.relative.z-10.max-w-3xl.mt-4{margin-top:
 /* 【v1.8.0】トップページの「江戸川さんぽ」メニュー */
 body.edo-sampo-top #lobby-screen>#edo-sp-lobby{margin-top:4px !important}
 body.edo-sampo-top #lobby-screen>.relative.z-10.max-w-3xl.mt-8{margin-top:4px !important}
-#lobby-screen>.spl-head{position:relative;z-index:10;width:100%;max-width:48rem;margin:6px auto 0;padding:0 6px;box-sizing:border-box;font-size:19px;font-weight:1000;line-height:1.2;color:var(--t-text,#f8fafc);letter-spacing:.02em}
+#lobby-screen>.spl-head{position:relative;z-index:11;width:100%;max-width:48rem;margin:2px auto -15px;padding:0 6px;box-sizing:border-box;font-family:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",serif;font-size:26px;font-weight:800;line-height:30px;height:30px;color:var(--t-text,#f8fafc);letter-spacing:.04em;pointer-events:none}
+#lobby-screen>.spl-head+*{margin-top:0 !important}
+#lobby-screen>.spl-head+*{padding-top:22px !important}
 body[data-edo-theme="black"] #lobby-screen>.spl-head,body:not([data-edo-theme]) #lobby-screen>.spl-head{color:#f8fafc}
 body.edo-sampo-top #lobby-screen>.relative.z-10.max-w-3xl.mt-4{margin-top:10px !important}
 #edo-sp-lobby .spl-col{display:flex;flex-direction:column;gap:6px;min-height:0}
@@ -6810,6 +6902,21 @@ body #lobby-screen>.relative.z-10.max-w-3xl.mt-8{margin-top:10px !important}
 .sp-mpm .nm{margin-top:2px;padding:1px 6px;border-radius:999px;background:rgba(2,6,23,.85);color:#fff;font-size:10px;font-weight:900;white-space:nowrap;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif}
 #edo-sp-talk-btn{pointer-events:auto}
 #edo-sp-talk{z-index:2147483300 !important}
+#edo-sp-join-ask{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 64px);z-index:2147483400;display:none;justify-content:center;pointer-events:none}
+#edo-sp-join-ask.show{display:flex}
+#edo-sp-join-ask .ja-box{pointer-events:auto;width:min(420px,100%);background:var(--t-surf,#0f172a);color:var(--t-text,#f8fafc);border:2px solid #f59e0b;border-radius:18px;padding:12px 14px 12px;box-shadow:0 18px 48px rgba(0,0,0,.5);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif}
+#edo-sp-join-ask .ja-row{display:flex;align-items:center;gap:10px}
+#edo-sp-join-ask .ja-av{width:46px;height:46px;flex:0 0 46px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:28px;background:rgba(148,163,184,.25);border:2px solid #fff}
+#edo-sp-join-ask .ja-av img{width:100%;height:100%;object-fit:cover}
+#edo-sp-join-ask .ja-t{font-size:14px;font-weight:900;line-height:1.5}
+#edo-sp-join-ask .ja-t small{display:block;font-size:11px;font-weight:700;opacity:.8;line-height:1.45;margin-top:2px}
+#edo-sp-join-ask .ja-bar{height:6px;border-radius:99px;background:rgba(148,163,184,.3);overflow:hidden;margin:10px 0 8px}
+#edo-sp-join-ask .ja-bar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#fbbf24,#f59e0b);transform-origin:left center;animation:edo-ja-run linear forwards}
+#edo-sp-join-ask .ja-btns{display:flex;gap:10px}
+#edo-sp-join-ask .ja-btns button{flex:1 1 0;padding:11px;border-radius:12px;font-size:14px;font-weight:900;border:0}
+#edo-sp-join-ask .ja-ng{background:var(--t-surf2,#1e293b);color:var(--t-text,#e2e8f0)}
+#edo-sp-join-ask .ja-ok{background:linear-gradient(180deg,#22c55e,#16a34a);color:#fff}
+@keyframes edo-ja-run{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 #edo-sp-rooms{position:fixed;inset:0;z-index:2147483300;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,.55)}
 #edo-sp-rooms.show{display:flex}
 #edo-sp-rooms .spr-box{width:min(400px,94vw);max-height:86vh;display:flex;flex-direction:column;background:var(--t-surf,#0f172a);color:var(--t-text,#f8fafc);border:2px solid rgba(251,191,36,.5);border-radius:20px;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,.5);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif}
