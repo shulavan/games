@@ -3563,18 +3563,20 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   //   ラッキーカラー＝背景色のとき、ミニゲームの賞金3倍／ラッキーナンバーの数だけ今日スタンプを押したら ＋￥50,000／
   //   ラッキー方角に向かうコースを完走したら ＋￥100,000
   const LUCK_KEY = 'edogawa_sampo_luck_v1';
+  // ラッキー方角の幅：その方角の前後45°（「東」なら 北東〜南東のあいだ）。コースえらびの⭐️と 完走の ＋￥100,000 で同じ幅
+  const LUCKY_DEG = 45;
   const DIR_DEG = { '北':0, '北東':45, '東北':45, '東':90, '南東':135, '東南':135, '南':180, '南西':225, '西南':225, '西':270, '北西':315, '西北':315 };
   const fortune = () => { try{ return app.todayFortune ? app.todayFortune() : null; }catch(e){ return null; } };
   function bearing(a, b){ const y = Math.sin((b.lng - a.lng) * rad) * Math.cos(b.lat * rad), x = Math.cos(a.lat * rad) * Math.sin(b.lat * rad) - Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos((b.lng - a.lng) * rad); return (Math.atan2(y, x) / rad + 360) % 360; }
   function courseDirOk(c, dir){
     const want = DIR_DEG[String(dir || '').trim()]; if(want == null || !c || !c.start) return false;
     const goal = c.cps[c.cps.length - 1]; const d = Math.abs(((bearing(c.start, goal) - want) + 540) % 360 - 180);
-    return d <= 22.5;
+    return d <= LUCKY_DEG;
   }
   // コースえらび：現在地から その目的地への方角が ラッキー方角なら ⭐️（完走すると ＋￥100,000 のコース）
   function luckyDirTo(dest){
     try{ const f = fortune(); if(!f || !POS || !dest) return false; const want = DIR_DEG[String(f.dir || '').trim()]; if(want == null) return false;
-      return Math.abs(((bearing(POS, dest) - want) + 540) % 360 - 180) <= 22.5; }catch(e){ return false; }
+      return Math.abs(((bearing(POS, dest) - want) + 540) % 360 - 180) <= LUCKY_DEG; }catch(e){ return false; }
   }
   // ---------- 【ver1.7.0】散歩の占い：文言は散歩向けに。ラッキーアイテムは 記念の品（1日1回） ----------
   const SP_GIFT_KEY = 'edogawa_sampo_fortune_gift_v1';
@@ -3992,13 +3994,17 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
   function pickMode(mode){
     const el = g('edo-sampo-panel'); if(!el || !POS) return;
     const maxM = mode.km * 1000 * STRAIGHT, minM = Math.min(maxM * 0.35, 600);
-    const list = facilities().map(f => Object.assign({ d:dist(POS, f) }, f)).filter(f => f.d <= maxM && f.d >= minM)
-      .sort((a, b) => (a.tier - b.tier) || (b.d - a.d)).slice(0, 80);
+    // ⭐️ラッキー方角の目的地を先に（そのあと 公共施設 → 遠い順）
+    //   ⭐️は先頭に 最大10か所。そのほかは これまでの並び（ほかの方角も選べるように）
+    const all = facilities().map(f => Object.assign({ d:dist(POS, f) }, f)).filter(f => f.d <= maxM && f.d >= minM)
+      .map(f => Object.assign(f, { lk:luckyDirTo(f) ? 0 : 1 })).sort((a, b) => (a.tier - b.tier) || (b.d - a.d));
+    const top = all.filter(f => !f.lk).slice(0, 10);
+    const list = top.concat(all.filter(f => !top.includes(f))).slice(0, 80);
     CUR_MODE = mode; paintTitle();
     el.className = 'sp-panel list';
     el.innerHTML = '<div class="sp-lh"><button type="button" class="sp-back">‹ もどる</button><b>' + mode.ic + ' ' + esc(mode.name) + '</b><span>半径約' + fmtM(maxM) + '</span></div>' +
-      (list.length ? '<div class="sp-sub">目的地を選んでください（公共施設が先に並びます）</div><div class="sp-list">' + list.map((f, i) =>
-        '<button type="button" class="sp-fac" data-i="' + i + '"><span class="ic">' + esc(f.emoji) + '</span><span class="nm">' + esc(f.name) + '</span><span class="d">' + (luckyDirTo(f) ? '<i class="sp-lucky" title="ラッキー方角">⭐️</i>' : '') + fmtM(f.d) + '</span></button>').join('') + '</div>'
+      (list.length ? '<div class="sp-sub">目的地を選んでください（' + (list.some(f => !f.lk) ? '⭐️ラッキー方角・' : '') + '公共施設が先に並びます）</div><div class="sp-list">' + list.map((f, i) =>
+        '<button type="button" class="sp-fac" data-i="' + i + '"><span class="ic">' + esc(f.emoji) + '</span><span class="nm">' + esc(f.name) + '</span><span class="d">' + (!f.lk ? '<i class="sp-lucky" title="ラッキー方角">⭐️</i>' : '') + fmtM(f.d) + '</span></button>').join('') + '</div>'
         : '<div class="sp-wait">この範囲に施設が見つかりませんでした（施設のデータを読み込み中かもしれません）</div>');
     el.querySelector('.sp-back').onclick = () => paintPanel();
     el.querySelectorAll('.sp-fac').forEach(b => b.onclick = () => makeCourse(mode, list[+b.dataset.i]));
