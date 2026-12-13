@@ -6063,10 +6063,46 @@ body:has(#edo-ev-modal.show) .edo-hand,body:has(#edo-today-ev.show) .edo-hand{di
         const a = document.createElement('a'); a.id = 'lobby-karaoke-banner'; a.href = 'karaoke.html';
         a.className = line.className.replace(/bg-\[#06C755\]|hover:bg-\[#05b34c\]|shadow-\[#06C755\]\/20/g, '');
         a.innerHTML = '<img src="' + KARAOKE_ICON + '" alt="" width="34" height="34"><span>江戸川歩けば</span>';
+        a.onclick = ev => { ev.preventDefault(); leaveToKaraoke(a.href); };
         line.replaceWith(a);
       }
     }
   }
+  // 「江戸川歩けば」へ：双六の音（BGM・効果音・読み上げ）をぜんぶ止めてから、双六を閉じて（履歴に残さず）「江戸川歩けば」を開きます。
+  //   ホーム画面のアプリなどで、双六のページが裏に残る開き方になっても、BGMが重ならないように、もどってくるまで双六の音は止めたまま
+  const LEAVE = { on:false, at:0, play:null };
+  function leaveMute(){
+    LEAVE.on = true; LEAVE.at = Date.now();
+    window.__EDOGAWA_BGM_HOLD = { game:'karaoke', resume:null };
+    const snd = sbgmSound();
+    if(snd){
+      if(!LEAVE.play){ LEAVE.play = snd.playBGM; snd.playBGM = function(t){ this.currentBgmType = t; }; }   // 止めているあいだは鳴らさない（もどったときの曲だけ覚えておく）
+      try{ snd.stopBGM(); }catch(e){}
+      try{ snd.ctx && snd.ctx.state === 'running' && snd.ctx.suspend(); }catch(e){}
+    }
+    try{ bgmStopAll(); }catch(e){}
+    try{ speechSynthesis.cancel(); }catch(e){}
+    document.querySelectorAll('audio,video').forEach(m => { try{ if(!m.muted) m.pause(); }catch(e){} });
+  }
+  function leaveBack(){
+    if(!LEAVE.on) return;
+    LEAVE.on = false;
+    if(window.__EDOGAWA_BGM_HOLD && window.__EDOGAWA_BGM_HOLD.game === 'karaoke') window.__EDOGAWA_BGM_HOLD = null;
+    const snd = sbgmSound(); if(!snd) return;
+    if(LEAVE.play){ snd.playBGM = LEAVE.play; LEAVE.play = null; }
+    try{ snd.ctx && snd.ctx.state === 'suspended' && snd.ctx.resume(); }catch(e){}
+    try{ if(!snd.isMuted && snd.currentBgmType) snd.playBGM(snd.currentBgmType); }catch(e){}
+  }
+  function leaveToKaraoke(href){
+    leaveMute();
+    try{ app.saveGameState && app.saveGameState(); }catch(e){}
+    setTimeout(() => { try{ location.replace(href || 'karaoke.html'); }catch(e){ location.href = href || 'karaoke.html'; } }, 150);
+  }
+  // もどってきたら（履歴からもどる・裏から表に出る・画面をタップ）、双六の音を元にもどします
+  addEventListener('pageshow', ev => { if(ev.persisted) leaveBack(); });
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && LEAVE.on && Date.now() - LEAVE.at > 1500) leaveBack(); });
+  document.addEventListener('pointerdown', () => { if(LEAVE.on && Date.now() - LEAVE.at > 1500) leaveBack(); }, true);
+  app.__edoLeaveToKaraoke = leaveToKaraoke; app.__edoLeave = { mute:leaveMute, back:leaveBack, on:() => LEAVE.on };
   setInterval(() => { try{ paintLobbyExtras(); }catch(e){} }, 1000);
   try{ paintLobbyExtras(); }catch(e){}
   // 解放のターン：メトロセブン全線開通と新庁舎の建設開始の、ちょうど間

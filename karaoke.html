@@ -20,6 +20,7 @@
 <link rel="manifest" href="karaoke.webmanifest">
 <!-- Google アナリティクス（GA4）：江戸川双六と同じ測定ID -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-LFEX859EVC"></script>
+<script>(function(){['AudioContext','webkitAudioContext'].forEach(function(k){var C=window[k];if(!C||C.__edoTrack)return;var W=function(){var ac=new (Function.prototype.bind.apply(C,[null].concat([].slice.call(arguments))))();(window.__EDO_ACS=window.__EDO_ACS||[]).push(ac);return ac};W.prototype=C.prototype;W.__edoTrack=true;try{window[k]=W}catch(e){}});})();</script>
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag() { dataLayer.push(arguments); }
@@ -780,7 +781,18 @@
   const menuGrid = document.getElementById('menuGrid');
   const sugorokuLink = document.getElementById('sugorokuLink');
   const shareBtn = document.getElementById('shareBtn');
-  sugorokuLink.addEventListener('click', () => edoTrack('open_sugoroku', { transport_type: 'beacon' }));
+  // 江戸川双六へ：この曲の音（曲・読み上げ・BGM）をぜんぶ止め、このページを閉じて（履歴に残さず）双六を開きます（音が重ならないように）
+  sugorokuLink.addEventListener('click', ev => {
+    ev.preventDefault();
+    edoTrack('open_sugoroku', { transport_type: 'beacon' });
+    try { speechSynthesis.cancel(); } catch (e) {}
+    document.querySelectorAll('audio,video').forEach(m => { try { m.pause(); } catch (e) {} });
+    (window.__EDO_ACS || []).forEach(ac => { try { if (ac.state === 'running') ac.suspend(); } catch (e) {} });
+    const href = sugorokuLink.href;
+    setTimeout(() => { try { location.replace(href); } catch (e) { location.href = href; } }, 150);
+  });
+  // もどってきたら（履歴からもどったとき）、止めていた音を元にもどせるように
+  addEventListener('pageshow', ev => { if (ev.persisted) (window.__EDO_ACS || []).forEach(ac => { try { if (ac.state === 'suspended') ac.resume(); } catch (e) {} }); });
   // 友達にシェア：スマホの共有メニュー → だめなら URL をコピーして LINE の送信画面
   const SHARE = {
     title: '江戸川歩けば',
