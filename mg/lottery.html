@@ -1,0 +1,2250 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"lottery",d2:false};</script><script src="mg/mg-common.js?v=1.8.1"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>江戸川ジャンボ宝くじ</title>
+    <link rel="stylesheet" href="mg/mg-common.css?v=1.8.1">
+    <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Sawarabi+Gothic:wght@400;700;900&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Sawarabi Gothic', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            background-color: #060911;
+            color: #ffffff;
+            touch-action: manipulation;
+        }
+
+        .dq-font {
+            font-family: 'DotGothic16', sans-serif;
+        }
+
+        /* 紅白幕背景パターン */
+        .kohaku-bg {
+            background: repeating-linear-gradient(
+                90deg,
+                #cc1111 0px,
+                #cc1111 32px,
+                #ffffff 32px,
+                #ffffff 64px
+            ) !important;
+            box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.5);
+        }
+
+        /* レトロゲーム風（黒背景＋白太枠） */
+        .dq-box {
+            background-color: #000000;
+            border: 3px solid #ffffff;
+            border-radius: 12px;
+            color: #ffffff;
+        }
+
+        /* 等級別のアニメーションと背景色設定 */
+        @keyframes blink {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.35; transform: scale(0.96); }
+        }
+
+        /* 各等級のカラー定義 (6等:紫, 5等:緑, 4等:青, 3等:銅, 2等:銀, 1等:金) */
+        .blink-1 { animation: blink 0.8s infinite; background-color: #a855f7; color: #ffffff; font-weight: bold; }
+        .blink-2 { animation: blink 0.7s infinite; background-color: #10b981; color: #ffffff; font-weight: bold; }
+        .blink-3 { animation: blink 0.6s infinite; background-color: #3b82f6; color: #ffffff; font-weight: bold; }
+        .blink-4 { animation: blink 0.5s infinite; background-color: #b45309; color: #ffffff; font-weight: bold; }
+        .blink-5 { animation: blink 0.4s infinite; background-color: #e2e8f0; color: #0f172a; font-weight: bold; }
+        .blink-6 { animation: blink 0.3s infinite; background-color: #f59e0b; color: #0f172a; font-weight: bold; box-shadow: 0 0 12px #f59e0b; }
+
+        /* スポットライト効果 */
+        .spotlight-container {
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(255, 255, 200, 0.22) 0%, transparent 32%, rgba(6, 9, 17, 0.85) 80%);
+            pointer-events: none;
+            z-index: 20;
+            transition: opacity 0.8s ease;
+        }
+
+        /* 吹き出しスタイル */
+        .speech-bubble {
+            position: relative;
+            background: #ffffff;
+            border: 2px solid #000000;
+            border-radius: 14px;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+        }
+        .speech-bubble::before {
+            content: '';
+            position: absolute;
+            bottom: -11px;
+            left: 50%;
+            transform: translateX(-50%);
+            border-width: 10px 10px 0;
+            border-style: solid;
+            border-color: #000000 transparent;
+            display: block;
+            width: 0;
+            z-index: 1;
+        }
+        .speech-bubble::after {
+            content: '';
+            position: absolute;
+            bottom: -8px;
+            left: 50%;
+            transform: translateX(-50%);
+            border-width: 8px 8px 0;
+            border-style: solid;
+            border-color: #ffffff transparent;
+            display: block;
+            width: 0;
+            z-index: 2;
+        }
+
+        /* 回転する的 (290px) */
+        .target-board {
+            width: 290px;
+            height: 290px;
+            border-radius: 50%;
+            position: relative;
+            border: 6px solid #fbbf24;
+            box-shadow: 0 0 25px rgba(251, 191, 36, 0.7);
+            overflow: hidden;
+        }
+
+        .custom-scroll::-webkit-scrollbar {
+            width: 4px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: #111827;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: #374151;
+            border-radius: 2px;
+        }
+    </style>
+<script>
+/* 【ver1.6.1】背景色（黒以外）のとき：枚数の枠・当せん金の一覧を、背景色に合わせた色にします（受付の女性の目はそのまま）
+   双六本体の色合わせ（あとから色を置きかえる処理）に頼らず、ここで決めた色にします（端末によって黒いまま残っていたため） */
+(function(){ try{ var k = localStorage.getItem('edogawa_theme_v1') || 'black'; if(k !== 'black') document.documentElement.setAttribute('data-lot-th', k); }catch(e){} })();
+</script>
+<style>
+  html[data-lot-th] .lot-cnt{ background:var(--lt-box) !important; color:var(--lt-text) !important; border-color:var(--lt-line) !important; }
+  html[data-lot-th] .lot-cnt *{ color:var(--lt-text) !important; }
+  html[data-lot-th] .lot-prize{ background:var(--lt-box) !important; border-color:var(--lt-line) !important; }
+  html[data-lot-th] .lot-prize > div:nth-child(1){ color:var(--lt-p1) !important; }
+  html[data-lot-th] .lot-prize > div:nth-child(2){ color:var(--lt-p2) !important; }
+  html[data-lot-th] .lot-prize > div:nth-child(3){ color:var(--lt-p3) !important; }
+  html[data-lot-th] .lot-prize > div:nth-child(4){ color:var(--lt-p4) !important; }
+  html[data-lot-th] .lot-prize > div:nth-child(5){ color:var(--lt-p5) !important; }
+  html[data-lot-th] .lot-prize > div:nth-child(6){ color:var(--lt-p6) !important; }
+  html[data-lot-th] .lot-prize > div:nth-child(7){ color:var(--lt-p7) !important; }
+  html[data-lot-th] .lot-prize > div *{ color:inherit !important; }
+  /* 明るい背景色（黄・白）：枠は白っぽく、文字は濃い色 */
+  html[data-lot-th="yellow"]{ --lt-box:#fffaf0; --lt-text:#1f2937; --lt-line:rgba(60,40,0,.28);
+    --lt-p1:#b91c1c; --lt-p2:#b45309; --lt-p3:#374151; --lt-p4:#8a4b16; --lt-p5:#1d4ed8; --lt-p6:#047857; --lt-p7:#7e22ce; }
+  html[data-lot-th="white"]{ --lt-box:#ffffff; --lt-text:#0f172a; --lt-line:#cbd5e1;
+    --lt-p1:#b91c1c; --lt-p2:#b45309; --lt-p3:#374151; --lt-p4:#8a4b16; --lt-p5:#1d4ed8; --lt-p6:#047857; --lt-p7:#7e22ce; }
+  /* 色のある背景色（青・赤・緑）：枠は濃い色、文字は明るい色 */
+  html[data-lot-th="blue"]{ --lt-box:#1f4fae; --lt-text:#ffffff; --lt-line:rgba(255,255,255,.35);
+    --lt-p1:#fecaca; --lt-p2:#fde68a; --lt-p3:#f1f5f9; --lt-p4:#fbd5a5; --lt-p5:#bfdbfe; --lt-p6:#a7f3d0; --lt-p7:#e9d5ff; }
+  html[data-lot-th="red"]{ --lt-box:#8f1f16; --lt-text:#ffffff; --lt-line:rgba(255,255,255,.35);
+    --lt-p1:#fecaca; --lt-p2:#fde68a; --lt-p3:#f1f5f9; --lt-p4:#fbd5a5; --lt-p5:#bfdbfe; --lt-p6:#a7f3d0; --lt-p7:#e9d5ff; }
+  html[data-lot-th="green"]{ --lt-box:#1d7337; --lt-text:#ffffff; --lt-line:rgba(255,255,255,.35);
+    --lt-p1:#fecaca; --lt-p2:#fde68a; --lt-p3:#f1f5f9; --lt-p4:#fbd5a5; --lt-p5:#bfdbfe; --lt-p6:#a7f3d0; --lt-p7:#e9d5ff; }
+</style>
+</head>
+<body class="flex flex-col h-[100dvh] overflow-hidden max-w-md mx-auto relative shadow-2xl bg-[#060911]">
+
+    <!-- ヘッダー -->
+    <header class="bg-[#060911] pt-3 px-3 pb-1 flex justify-between items-center z-30 shrink-0">
+        <button onclick="openHistoryModal()" class="bg-[#121b2d] hover:bg-[#1e2d4a] active:bg-[#0f1728] border border-[#3b82f6]/50 text-[#60a5fa] font-bold px-3 py-1.5 rounded-lg text-xs shadow-md transition flex items-center space-x-1 cursor-pointer">
+            <span>🏆</span>
+            <span>当選実績</span>
+        </button>
+
+        <div class="bg-[#121b2d] border border-[#23324d] px-3 py-1.5 rounded-lg text-xs font-bold shadow-md">
+            <span class="text-slate-200">所持金 </span>
+            <span class="text-[#51b8de] font-mono text-sm tracking-wide" id="header-wallet">￥100,000</span>
+        </div>
+    </header>
+
+    <main class="flex-1 relative flex flex-col overflow-hidden bg-[#060911] min-h-0 px-3">
+
+        <!-- 画面1: 宝くじ売り場 (SHOP) -->
+        <div id="view-shop" class="flex-1 flex flex-col justify-center items-center relative overflow-y-auto min-h-0 py-1 kohaku-bg">
+            <div class="w-full max-w-[340px] flex flex-col items-center my-auto space-y-2.5">
+                
+                <!-- 受付女性吹き出し -->
+                <div id="shop-bubble" class="speech-bubble relative z-30 bg-white text-slate-900 px-4 py-2 font-bold text-xs shadow-xl text-center w-full leading-relaxed flex flex-col justify-center items-center min-h-[46px]">
+                    <div>いらっしゃいませ！</div>
+                    <div>何枚お求めですか？</div>
+                </div>
+
+                <!-- 宝くじ売り場 グラフィック -->
+                <div class="w-full rounded-2xl border-2 border-slate-700/60 shadow-2xl flex flex-col items-center overflow-hidden bg-slate-900">
+                    
+                    <!-- 1. 最上段：10億円看板 -->
+                    <div class="w-full bg-[#fcd34d] p-1.5 border-b-2 border-slate-950 relative flex items-center justify-end space-x-2 pr-4 overflow-hidden shadow-md">
+                        <div class="flex flex-col justify-center items-center bg-[#dc2626] text-white px-2 py-0.5 rounded border border-yellow-200 shadow-sm z-10 shrink-0">
+                            <span class="text-[7px] font-bold leading-none text-yellow-200">1等 前後賞</span>
+                            <span class="text-[8px] font-black leading-none mt-0.5">合わせて</span>
+                        </div>
+                        <div class="flex items-baseline space-x-0.5 z-10">
+                            <span class="text-3xl font-black text-slate-900 tracking-tighter italic drop-shadow-[0_1px_0px_rgba(255,255,255,0.8)]">10</span>
+                            <span class="text-lg font-black text-slate-900">億円</span>
+                        </div>
+                    </div>
+
+                    <!-- 2. 中段看板 -->
+                    <div class="w-full bg-[#ef4444] py-1.5 px-3 border-b-2 border-blue-950 flex items-center justify-center relative shadow-inner">
+                        <div class="text-xs font-bold text-white tracking-wider transform -rotate-2 bg-[#dc2626] px-2 py-0.5 rounded-md border border-white/60 shadow shrink-0">
+                            江戸川ジャンボ
+                        </div>
+                        <div class="text-2xl font-black text-white tracking-[0.2em] drop-shadow-[0_2px_2px_rgba(0,0,0,0.5)] ml-4">
+                            宝くじ
+                        </div>
+                    </div>
+
+                    <!-- 3. 庇 -->
+                    <div class="w-full h-2.5 bg-[#1e3a8a] border-b-2 border-blue-950 shadow-md relative z-20"></div>
+
+                    <!-- 4. ブース＆スタッフ -->
+                    <div class="w-full h-24 bg-gradient-to-b from-[#1e293b] via-[#0f172a] to-[#020617] border-x-8 border-[#1e293b] relative flex justify-center items-end overflow-visible shadow-inner">
+                        
+                        <div class="absolute inset-y-1 left-3 flex flex-col justify-between items-center z-20 pointer-events-none">
+                            <span class="text-3xl leading-none drop-shadow-md pt-0.5">🕣</span>
+                            <div class="bg-amber-100 text-red-700 font-black text-[8px] px-1.5 py-0.5 rounded border border-amber-600 shadow-md flex items-center space-x-0.5 shrink-0 pointer-events-auto">
+                                <span class="text-amber-600 text-[7px]">❖</span>
+                                <span>大安吉日</span>
+                                <span class="text-amber-600 text-[7px]">❖</span>
+                            </div>
+                        </div>
+
+                        <!-- 受付女性スタッフ -->
+                        <div class="relative flex flex-col items-center justify-end z-10 mx-auto" data-edo-norc="1">
+                            <div class="w-14 h-10 bg-[#78350f] rounded-t-full absolute -top-2"></div>
+                            <div class="w-10 h-10 bg-[#fde68a] rounded-full border-2 border-amber-300 relative z-10 flex flex-col items-center justify-center shadow">
+                                <div class="absolute top-0 w-full h-2.5 bg-[#78350f] rounded-t-full"></div>
+                                <div class="flex space-x-2 mt-1.5">
+                                    <div class="w-1.5 h-1.5 bg-slate-900 rounded-full"></div>
+                                    <div class="w-1.5 h-1.5 bg-slate-900 rounded-full"></div>
+                                </div>
+                                <div class="flex space-x-2.5 mt-0.5">
+                                    <div class="w-1 h-0.5 bg-pink-400 rounded-full"></div>
+                                    <div class="w-1 h-0.5 bg-pink-400 rounded-full"></div>
+                                </div>
+                                <div class="w-2 h-0.5 border-b-2 border-pink-600 rounded-b-full mt-0.5"></div>
+                            </div>
+                            <div class="w-12 h-8 bg-[#ec4899] border-t-2 border-white rounded-t-2xl z-10 flex justify-center pt-1 shadow">
+                                <div class="w-2 h-3 bg-white rounded-b"></div>
+                            </div>
+                        </div>
+
+                        <!-- のぼり旗 -->
+                        <div class="absolute -bottom-4 right-[50px] z-20 flex items-start origin-bottom transform rotate-[2deg]">
+                            <div class="w-1.5 h-32 bg-slate-300 border-x border-slate-500 rounded-t-full shadow-lg shrink-0"></div>
+                            <div class="bg-[#dc2626] border-2 border-amber-200 text-white font-serif font-bold text-xs px-1.5 py-2 rounded-sm shadow-xl [writing-mode:vertical-rl] tracking-widest leading-none flex items-center justify-center shrink-0">
+                                本日最終日
+                            </div>
+                        </div>
+
+                        <div class="absolute inset-0 bg-gradient-to-tr from-transparent via-white/5 to-white/10 pointer-events-none z-15"></div>
+                    </div>
+
+                    <!-- 5. 下部カウンター -->
+                    <div class="w-full bg-[#f97316] border-t-4 border-slate-300 py-1 flex items-center justify-center px-3 shadow-lg relative z-20">
+                        <div class="w-2/3 h-1 bg-amber-700/30 rounded-full mx-auto"></div>
+                    </div>
+
+                </div>
+
+            </div>
+        </div>
+
+        <!-- 画面2: 宝くじ抽選会場 (STAGE) -->
+        <div id="view-stage" data-edo-norc="1" class="hidden absolute inset-0 flex flex-col justify-between p-3 z-10 kohaku-bg overflow-hidden">
+            <div id="spotlight-layer" class="spotlight-container"></div>
+
+            <div class="flex-1 flex flex-col items-center justify-between relative z-10 h-full overflow-hidden">
+                <!-- MCアナウンス -->
+                <div id="mc-bubble" class="bg-yellow-300 text-slate-900 px-3 py-2 rounded-xl font-bold text-xs shadow-2xl text-center w-[95%] max-w-[340px] border-2 border-slate-900 z-30 leading-tight shrink-0 min-h-[56px] flex flex-col justify-center items-center">
+                    <div>Ladies and gentlemen</div>
+                    <div>Welcome to the Edogawa Jumbo Lottery show！</div>
+                </div>
+
+                <div class="w-full bg-gradient-to-r from-red-600 via-white via-red-600 via-white to-red-600 bg-[length:40px_100%] rounded-t-xl border-2 border-amber-500 p-1 shadow-2xl flex flex-col items-center shrink-0 my-1">
+                    <div class="w-full bg-black border-2 border-amber-400 rounded-lg p-1.5 shadow-inner flex flex-col items-center">
+                        <div class="text-[9px] text-amber-400 font-bold tracking-widest mb-1">EDOGAWA LOTTERY BOARD</div>
+                        <div class="flex space-x-1.5 justify-center w-full">
+                            <div class="flex flex-col items-center">
+                                <div class="w-7 h-9 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-lg text-yellow-400 shadow-inner" id="digit-5">-</div>
+                                <span class="text-[7px] text-slate-400 mt-0.5">6桁目</span>
+                            </div>
+                            <div class="flex flex-col items-center">
+                                <div class="w-7 h-9 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-lg text-yellow-400 shadow-inner" id="digit-4">-</div>
+                                <span class="text-[7px] text-slate-400 mt-0.5">5桁目</span>
+                            </div>
+                            <div class="flex flex-col items-center">
+                                <div class="w-7 h-9 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-lg text-yellow-400 shadow-inner" id="digit-3">-</div>
+                                <span class="text-[7px] text-slate-400 mt-0.5">4桁目</span>
+                            </div>
+                            <div class="flex flex-col items-center">
+                                <div class="w-7 h-9 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-lg text-yellow-400 shadow-inner" id="digit-2">-</div>
+                                <span class="text-[7px] text-slate-400 mt-0.5">3桁目</span>
+                            </div>
+                            <div class="flex flex-col items-center">
+                                <div class="w-7 h-9 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-lg text-yellow-400 shadow-inner" id="digit-1">-</div>
+                                <span class="text-[7px] text-slate-400 mt-0.5">2桁目</span>
+                            </div>
+                            <div class="flex flex-col items-center">
+                                <div class="w-7 h-9 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-lg text-yellow-400 shadow-inner" id="digit-0">-</div>
+                                <span class="text-[7px] text-amber-300 font-bold mt-0.5">1桁目</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 宝くじ一覧 -->
+                <div class="w-full flex-1 min-h-0 bg-slate-950/90 border-2 border-amber-500/50 rounded-xl p-1 shadow-2xl flex flex-col justify-between my-0.5">
+                    <div class="text-[10px] text-amber-300 font-bold flex justify-between items-center border-b border-slate-800 pb-1 px-1 shrink-0">
+                        <span id="ticket-list-title">🎫 購入した宝くじ一覧</span>
+                        <span class="text-[8px] text-slate-400">（数字確定ごとに当選候補を先頭へ自動移動）</span>
+                    </div>
+                    <div id="ticket-list-grid" class="grid grid-cols-3 gap-1 h-full overflow-y-auto custom-scroll py-1">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 画面3: 的当てミニゲーム (TARGET_SHOOT) -->
+        <div id="view-target" data-edo-norc="1" class="hidden absolute inset-0 flex flex-col items-center justify-between p-3 py-3 z-20 kohaku-bg overflow-hidden">
+            <!-- 6桁確定番号ディスプレイ -->
+            <div class="w-full bg-gradient-to-r from-red-600 via-white via-red-600 via-white to-red-600 bg-[length:40px_100%] rounded-t-xl border-2 border-amber-500 p-1 shadow-2xl flex flex-col items-center shrink-0 my-0.5">
+                <div class="w-full bg-black border-2 border-amber-400 rounded-lg p-1.5 shadow-inner flex flex-col items-center">
+                    <div class="text-[9px] text-amber-400 font-bold tracking-widest mb-0.5">EDOGAWA LOTTERY BOARD</div>
+                    <div class="flex space-x-1.5 justify-center w-full">
+                        <div class="flex flex-col items-center">
+                            <div class="w-7 h-9 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-lg text-yellow-400 shadow-inner" id="target-digit-5">-</div>
+                            <span class="text-[7px] text-slate-400 mt-0.5">6桁目</span>
+                        </div>
+                        <div class="flex flex-col items-center">
+                            <div class="w-7 h-9 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-lg text-yellow-400 shadow-inner" id="target-digit-4">-</div>
+                            <span class="text-[7px] text-slate-400 mt-0.5">5桁目</span>
+                        </div>
+                        <div class="flex flex-col items-center">
+                            <div class="w-7 h-9 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-lg text-yellow-400 shadow-inner" id="target-digit-3">-</div>
+                            <span class="text-[7px] text-slate-400 mt-0.5">4桁目</span>
+                        </div>
+                        <div class="flex flex-col items-center">
+                            <div class="w-7 h-9 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-lg text-yellow-400 shadow-inner" id="target-digit-2">-</div>
+                            <span class="text-[7px] text-slate-400 mt-0.5">3桁目</span>
+                        </div>
+                        <div class="flex flex-col items-center">
+                            <div class="w-7 h-9 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-lg text-yellow-400 shadow-inner" id="target-digit-1">-</div>
+                            <span class="text-[7px] text-slate-400 mt-0.5">2桁目</span>
+                        </div>
+                        <div class="flex flex-col items-center">
+                            <div class="w-7 h-9 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-lg text-yellow-400 shadow-inner" id="target-digit-0">-</div>
+                            <span class="text-[7px] text-amber-300 font-bold mt-0.5">1桁目</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 的 (290px) -->
+            <div class="relative flex-1 flex flex-col items-center justify-center w-full my-auto overflow-hidden">
+                <div id="target-board" class="target-board flex items-center justify-center shrink-0">
+                    <canvas id="target-canvas" width="290" height="290"></canvas>
+                </div>
+
+                <!-- 矢 -->
+                <div id="arrow-container" class="absolute inset-x-0 bottom-0 flex justify-center z-30 pointer-events-none">
+                    <div id="arrow-graphic" class="transition-transform duration-300 ease-out filter drop-shadow-xl flex flex-col items-center" style="transform: translateY(280px);">
+                        <svg width="32" height="75" viewBox="0 0 28 75" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <polygon points="14,0 4,22 11,20 11,52 17,52 17,20 24,22" fill="#dc2626" stroke="#ffffff" stroke-width="1.5"/>
+                            <rect x="12" y="20" width="4" height="42" fill="#e2e8f0"/>
+                            <polygon points="12,50 2,64 12,60" fill="#fbbf24"/>
+                            <polygon points="16,50 26,64 16,60" fill="#fbbf24"/>
+                            <polygon points="12,60 2,74 12,70" fill="#ef4444"/>
+                            <polygon points="16,60 26,74 16,70" fill="#ef4444"/>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 発射ボタン -->
+            <button id="btn-shoot" onclick="onShootArrow()" class="w-11/12 max-w-xs py-3 bg-gradient-to-r from-red-600 to-amber-600 active:from-red-700 active:to-amber-700 text-white font-bold text-base rounded-full border-2 border-amber-300 shadow-2xl flex items-center justify-center space-x-2 cursor-pointer mb-2 shrink-0 z-40">
+                <span>🎯</span>
+                <span id="btn-shoot-label">矢を発射！ (3s)</span>
+            </button>
+        </div>
+    </main>
+
+    <!-- フッター -->
+    <footer id="main-footer" class="p-3 pb-6 bg-[#060911] z-30 shrink-0">
+        <div class="dq-box p-3 font-mono flex flex-col justify-between relative shadow-2xl space-y-2.5">
+            <div id="footer-shop-ui" class="flex flex-col space-y-2 text-xs">
+                <!-- 連番選択 -->
+                <div class="flex items-center justify-between">
+                    <span class="text-white font-sans text-sm tracking-wider">連番</span>
+                    <div class="flex items-center space-x-2">
+                        <button onmousedown="startAutoChange('renban', -10)" onmouseup="stopAutoChange()" onmouseleave="stopAutoChange()" ontouchstart="startAutoChange('renban', -10, event)" ontouchend="stopAutoChange()" ontouchcancel="stopAutoChange()" class="w-8 h-8 bg-[#f59e0b] active:bg-amber-600 text-white font-bold rounded-lg flex items-center justify-center text-xs shadow cursor-pointer select-none">
+                            ▼
+                        </button>
+                        <div class="lot-cnt w-16 bg-black border border-slate-700 rounded-md py-1 text-center font-bold text-white text-sm" data-edo-norc="1">
+                            <span id="renban-val">0</span>枚
+                        </div>
+                        <button onmousedown="startAutoChange('renban', 10)" onmouseup="stopAutoChange()" onmouseleave="stopAutoChange()" ontouchstart="startAutoChange('renban', 10, event)" ontouchend="stopAutoChange()" ontouchcancel="stopAutoChange()" class="w-8 h-8 bg-[#f59e0b] active:bg-amber-600 text-white font-bold rounded-lg flex items-center justify-center text-xs shadow cursor-pointer select-none">
+                            ▲
+                        </button>
+                    </div>
+                    <span class="w-20 text-right text-[#51b8de] font-bold text-sm" id="renban-price">￥0</span>
+                </div>
+
+                <!-- バラ選択 -->
+                <div class="flex items-center justify-between">
+                    <span class="text-white font-sans text-sm tracking-wider">バラ</span>
+                    <div class="flex items-center space-x-2">
+                        <button onmousedown="startAutoChange('bara', -10)" onmouseup="stopAutoChange()" onmouseleave="stopAutoChange()" ontouchstart="startAutoChange('bara', -10, event)" ontouchend="stopAutoChange()" ontouchcancel="stopAutoChange()" class="w-8 h-8 bg-[#f59e0b] active:bg-amber-600 text-white font-bold rounded-lg flex items-center justify-center text-xs shadow cursor-pointer select-none">
+                            ▼
+                        </button>
+                        <div class="lot-cnt w-16 bg-black border border-slate-700 rounded-md py-1 text-center font-bold text-white text-sm" data-edo-norc="1">
+                            <span id="bara-val">0</span>枚
+                        </div>
+                        <button onmousedown="startAutoChange('bara', 10)" onmouseup="stopAutoChange()" onmouseleave="stopAutoChange()" ontouchstart="startAutoChange('bara', 10, event)" ontouchend="stopAutoChange()" ontouchcancel="stopAutoChange()" class="w-8 h-8 bg-[#f59e0b] active:bg-amber-600 text-white font-bold rounded-lg flex items-center justify-center text-xs shadow cursor-pointer select-none">
+                            ▲
+                        </button>
+                    </div>
+                    <span class="w-20 text-right text-[#51b8de] font-bold text-sm" id="bara-price">￥0</span>
+                </div>
+
+                <!-- 当せん金一覧（バラの真下） ＆ 合計・購入ボタンエリア -->
+                <div class="flex items-center justify-between space-x-2 pt-1 border-t border-slate-800 mt-1">
+                    <!-- 左側：当せん金一覧（「１等前後賞」「￥1,000,000,000」の横幅基準で枠サイズ固定＆各等級指定カラー） -->
+                    <div class="w-[168px] shrink-0 space-y-0.5 text-[9px] font-mono bg-[#0a0f1d] p-1.5 rounded-lg border border-[#3b2d13] lot-prize" data-edo-norc="1">
+                        <div class="flex justify-between items-center px-0.5 text-red-500 font-bold">
+                            <span class="font-sans shrink-0">１等前後賞</span>
+                            <span class="text-right font-mono">￥1,000,000,000</span>
+                        </div>
+                        <div class="flex justify-between items-center px-0.5 text-amber-400 font-bold">
+                            <span class="font-sans shrink-0">１等(全６桁)</span>
+                            <span class="text-right font-mono">￥500,000,000</span>
+                        </div>
+                        <div class="flex justify-between items-center px-0.5 text-slate-300 font-bold">
+                            <span class="font-sans shrink-0">２等(下５桁)</span>
+                            <span class="text-right font-mono">￥50,000,000</span>
+                        </div>
+                        <div class="flex justify-between items-center px-0.5 text-[#cd7f32] font-bold">
+                            <span class="font-sans shrink-0">３等(下４桁)</span>
+                            <span class="text-right font-mono">￥500,000</span>
+                        </div>
+                        <div class="flex justify-between items-center px-0.5 text-blue-400 font-bold">
+                            <span class="font-sans shrink-0">４等(下３桁)</span>
+                            <span class="text-right font-mono">￥50,000</span>
+                        </div>
+                        <div class="flex justify-between items-center px-0.5 text-emerald-400 font-bold">
+                            <span class="font-sans shrink-0">５等(下２桁)</span>
+                            <span class="text-right font-mono">￥3,000</span>
+                        </div>
+                        <div class="flex justify-between items-center px-0.5 text-purple-400 font-bold">
+                            <span class="font-sans shrink-0">６等(下１桁)</span>
+                            <span class="text-right font-mono">￥300</span>
+                        </div>
+                    </div>
+
+                    <!-- 右側：合計 ＆ 購入ボタン（位置固定＆ボタンサイズ1.5倍化） -->
+                    <div class="w-[128px] flex flex-col items-center justify-between self-stretch py-0.5 shrink-0 space-y-1">
+                        <div class="w-full flex flex-col items-end font-sans px-0.5">
+                            <div class="text-[8px] text-amber-300 font-bold">限度額 <span id="max-limit-price">￥60,000</span></div>
+                            <div class="w-full flex items-baseline justify-between">
+                                <span class="text-[10px] text-slate-300 leading-none pl-1">合計</span>
+                                <span class="text-white font-bold text-base font-mono text-right truncate" id="total-price">￥0</span>
+                            </div>
+                        </div>
+
+                        <button id="btn-buy" onclick="onBuyTickets()" class="bg-red-600 hover:bg-red-500 active:bg-red-700 active:scale-95 text-white font-bold text-2xl w-24 h-24 rounded-full shadow-2xl flex items-center justify-center cursor-pointer font-sans transition border-2 border-red-300 shrink-0">
+                            <span>購入</span>
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </footer>
+
+    <!-- Modal Popup Dialog -->
+    <div id="game-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-3">
+        <div class="dq-box w-full max-w-sm p-4 flex flex-col items-center text-center space-y-3 relative shadow-2xl max-h-[90vh]">
+            <h2 id="modal-title" class="text-amber-400 font-bold text-base border-b-2 border-amber-500/50 pb-1 w-full shrink-0">
+                江戸川ジャンボ宝くじ
+            </h2>
+            <div id="modal-content" class="text-xs text-slate-200 leading-relaxed text-left w-full space-y-2 max-h-[58vh] overflow-y-auto custom-scroll pr-1">
+            </div>
+            <div id="modal-timer" class="text-[10px] text-amber-300/90 font-bold hidden shrink-0 text-center animate-pulse">
+                🔊 音声終了後に自動で次へ進みます...
+            </div>
+            <button id="modal-close-btn" onclick="closeModal()" class="bg-amber-600 hover:bg-amber-500 active:bg-amber-700 text-white font-bold px-6 py-2 rounded-lg text-xs border border-amber-300 shadow cursor-pointer transition transform active:scale-95 flex items-center space-x-1 justify-center shrink-0 w-full">
+                <span>🔊</span>
+                <span id="modal-btn-label">ゲームスタート</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 当選実績専用 Modal Popup Dialog -->
+    <div id="history-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-[60] flex items-center justify-center p-3">
+        <div class="dq-box w-full max-w-sm p-4 flex flex-col items-center text-center space-y-3 relative shadow-2xl">
+            <div class="flex justify-between items-center w-full border-b-2 border-amber-500/50 pb-1 shrink-0">
+                <h2 class="text-amber-400 font-bold text-base flex items-center space-x-1">
+                    <span>🏆</span>
+                    <span>通算当選実績</span>
+                </h2>
+                <span id="history-timer-label" class="text-[10px] text-slate-400 font-mono">(3sで閉じます)</span>
+            </div>
+            
+            <div id="history-modal-content" class="w-full space-y-1.5 py-1">
+                <!-- JavaScriptで動的生成 -->
+            </div>
+
+            <button onclick="closeHistoryModal()" class="bg-slate-700 hover:bg-slate-600 text-white font-bold px-6 py-1.5 rounded-lg text-xs border border-slate-500 shadow cursor-pointer transition w-full">
+                閉じる
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const state = {
+            wallet: 100000,
+            renbanCount: 0,
+            baraCount: 0,
+            renbanSelect: 0,
+            baraSelect: 0,
+            tickets: [],
+            winningNumbers: ['', '', '', '', '', ''],
+            currentDigitIndex: 0,
+            isShooting: false,
+            targetAngle: 0,
+            targetAnimId: null,
+            modalTimerId: null,
+            autoShootTimerId: null,
+            autoShootCountdownId: null,
+            autoShootTimeLeft: 3,
+            audioCtx: null,
+            drumInterval: null,
+            spotlightInterval: null,
+            modalCloseCallback: null,
+            isAudioUnlocked: false,
+            hasSortedTickets: false,
+            isEliminatedNoticeShown: false,
+            historyTimerId: null,
+            // 通算当選実績カウント
+            history: {
+                p1_front_back: 0,
+                p1: 0,
+                p2: 0,
+                p3: 0,
+                p4: 0,
+                p5: 0,
+                p6: 0
+            }
+        };
+
+        // 長押し連打用タイマー変数
+        let autoChangeTimeout = null;
+        let autoChangeInterval = null;
+        let longPressTimeout = null;
+
+        function startAutoChange(type, delta, e) {
+            if (e && e.type === 'touchstart') {
+                if (e.cancelable) e.preventDefault();
+            }
+            stopAutoChange();
+
+            if (type === 'renban') {
+                changeRenban(delta);
+            } else {
+                changeBara(delta);
+            }
+
+            // 通常の長押し連打（300ms経過後より開始）
+            autoChangeTimeout = setTimeout(() => {
+                autoChangeInterval = setInterval(() => {
+                    if (type === 'renban') {
+                        changeRenban(delta);
+                    } else {
+                        changeBara(delta);
+                    }
+                }, 100);
+            }, 300);
+
+            // 2秒以上長押しされた場合は一気に最大（または0）に変更
+            longPressTimeout = setTimeout(() => {
+                stopAutoChange();
+                if (delta > 0) {
+                    setAmountToMax(type);
+                } else {
+                    setAmountToMin(type);
+                }
+            }, 2000);
+        }
+
+        function stopAutoChange() {
+            if (autoChangeTimeout) {
+                clearTimeout(autoChangeTimeout);
+                autoChangeTimeout = null;
+            }
+            if (autoChangeInterval) {
+                clearInterval(autoChangeInterval);
+                autoChangeInterval = null;
+            }
+            if (longPressTimeout) {
+                clearTimeout(longPressTimeout);
+                longPressTimeout = null;
+            }
+        }
+
+        function setAmountToMax(type) {
+            unlockAudio();
+            const maxLimit = getMaxPurchaseAmount(state.wallet);
+            const availableBudget = Math.min(state.wallet, maxLimit);
+
+            if (type === 'renban') {
+                const otherCost = state.baraSelect * 300;
+                const remainingBudget = Math.max(0, availableBudget - otherCost);
+                const maxRenban = Math.min(1000, Math.floor(remainingBudget / 300));
+                state.renbanSelect = Math.floor(maxRenban / 10) * 10;
+                document.getElementById('renban-val').textContent = state.renbanSelect;
+                document.getElementById('renban-price').textContent = `￥${(state.renbanSelect * 300).toLocaleString()}`;
+            } else {
+                const otherCost = state.renbanSelect * 300;
+                const remainingBudget = Math.max(0, availableBudget - otherCost);
+                const maxBara = Math.min(1000, Math.floor(remainingBudget / 300));
+                state.baraSelect = Math.floor(maxBara / 10) * 10;
+                document.getElementById('bara-val').textContent = state.baraSelect;
+                document.getElementById('bara-price').textContent = `￥${(state.baraSelect * 300).toLocaleString()}`;
+            }
+            updateTotalPrice();
+            playCashSound();
+        }
+
+        function setAmountToMin(type) {
+            unlockAudio();
+            if (type === 'renban') {
+                state.renbanSelect = 0;
+                document.getElementById('renban-val').textContent = 0;
+                document.getElementById('renban-price').textContent = '￥0';
+            } else {
+                state.baraSelect = 0;
+                document.getElementById('bara-val').textContent = 0;
+                document.getElementById('bara-price').textContent = '￥0';
+            }
+            updateTotalPrice();
+        }
+
+        function getAudioContext() {
+            if (!state.audioCtx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) {
+                    state.audioCtx = new AudioCtx();
+                }
+            }
+            if (state.audioCtx && state.audioCtx.state === 'suspended') {
+                state.audioCtx.resume();
+            }
+            return state.audioCtx;
+        }
+
+        function unlockAudio() {
+            if (!state.isAudioUnlocked) {
+                state.isAudioUnlocked = true;
+                const ctx = getAudioContext();
+                if (ctx) {
+                    const osc = ctx.createOscillator();
+                    osc.connect(ctx.destination);
+                    osc.start(0);
+                    osc.stop(0.001);
+                }
+            }
+        }
+
+        function speakText(text, isFemale = false, onEnd = null) {
+            if (!('speechSynthesis' in window)) {
+                if (onEnd) onEnd();
+                return;
+            }
+            window.speechSynthesis.cancel();
+            const uttr = new SpeechSynthesisUtterance(text);
+            uttr.lang = 'ja-JP';
+            uttr.rate = 1.25; // 少し早口のアナウンス
+            uttr.pitch = isFemale ? 1.2 : 0.9;
+
+            let handled = false;
+            const finish = () => {
+                if (!handled) {
+                    handled = true;
+                    if (onEnd) onEnd();
+                }
+            };
+
+            uttr.onend = finish;
+            uttr.onerror = finish;
+
+            const timeoutDuration = Math.max(1500, text.length * 180);
+            setTimeout(finish, timeoutDuration);
+
+            try {
+                window.speechSynthesis.speak(uttr);
+            } catch (e) {
+                finish();
+            }
+        }
+
+        // ネイティブで渋めの男性英語ボイス発声関数
+        function speakEnglishText(text, onEnd = null) {
+            if (!('speechSynthesis' in window)) {
+                if (onEnd) onEnd();
+                return;
+            }
+            window.speechSynthesis.cancel();
+            const uttr = new SpeechSynthesisUtterance(text);
+            uttr.lang = 'en-US';
+            uttr.rate = 0.95; // 落ち着いたテンポ
+            uttr.pitch = 0.75; // 渋めの低音
+
+            // 利用可能なボイスの中から英語（男性優先）ボイスを適用
+            const voices = window.speechSynthesis.getVoices();
+            if (voices && voices.length > 0) {
+                const maleEnglishVoice = voices.find(v => v.lang.startsWith('en') && (
+                    v.name.toLowerCase().includes('guy') ||
+                    v.name.toLowerCase().includes('david') ||
+                    v.name.toLowerCase().includes('alex') ||
+                    v.name.toLowerCase().includes('daniel') ||
+                    v.name.toLowerCase().includes('james') ||
+                    v.name.toLowerCase().includes('male') ||
+                    v.name.toLowerCase().includes('natural')
+                )) || voices.find(v => v.lang.startsWith('en'));
+
+                if (maleEnglishVoice) {
+                    uttr.voice = maleEnglishVoice;
+                }
+            }
+
+            let handled = false;
+            const finish = () => {
+                if (!handled) {
+                    handled = true;
+                    if (onEnd) onEnd();
+                }
+            };
+
+            uttr.onend = finish;
+            uttr.onerror = finish;
+
+            const timeoutDuration = Math.max(2500, text.length * 200);
+            setTimeout(finish, timeoutDuration);
+
+            try {
+                window.speechSynthesis.speak(uttr);
+            } catch (e) {
+                finish();
+            }
+        }
+
+        function playCashSound() {
+            const ctx = getAudioContext();
+            if (!ctx) return;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(800, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.15);
+            gain.gain.setValueAtTime(0.3, ctx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.01, ctx.currentTime + 0.15);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.15);
+        }
+
+        function playTaikoSound() {
+            const ctx = getAudioContext();
+            if (!ctx) return;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(150, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(30, ctx.currentTime + 0.2);
+            gain.gain.setValueAtTime(0.8, ctx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.01, ctx.currentTime + 0.2);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.2);
+        }
+
+        function startDrumRoll() {
+            stopDrumRoll();
+            const ctx = getAudioContext();
+            if (!ctx) return;
+            state.drumInterval = setInterval(() => {
+                playTaikoSound();
+            }, 120);
+        }
+
+        function stopDrumRoll() {
+            if (state.drumInterval) {
+                clearInterval(state.drumInterval);
+                state.drumInterval = null;
+            }
+        }
+
+        function playFanfare() {
+            const ctx = getAudioContext();
+            if (!ctx) return;
+            const notes = [
+                { f: 523.25, t: 0.0, d: 0.12 },
+                { f: 523.25, t: 0.12, d: 0.12 },
+                { f: 523.25, t: 0.24, d: 0.12 },
+                { f: 659.25, t: 0.36, d: 0.35 },
+                { f: 523.25, t: 0.72, d: 0.12 },
+                { f: 659.25, t: 0.84, d: 0.12 },
+                { f: 783.99, t: 0.96, d: 0.60 }
+            ];
+            notes.forEach(note => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(note.f, ctx.currentTime + note.t);
+                gain.gain.setValueAtTime(0.3, ctx.currentTime + note.t);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + note.t + note.d);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(ctx.currentTime + note.t);
+                osc.stop(ctx.currentTime + note.t + note.d);
+            });
+        }
+
+        function updateDigitDisplays() {
+            for (let i = 0; i < 6; i++) {
+                const stageEl = document.getElementById(`digit-${i}`);
+                const targetEl = document.getElementById(`target-digit-${i}`);
+                const val = state.winningNumbers[i] || '-';
+                if (stageEl) stageEl.textContent = val;
+                if (targetEl) targetEl.textContent = val;
+            }
+        }
+
+        function hasAnyActiveTicket() {
+            const confirmedCount = state.winningNumbers.filter(n => n !== '').length;
+            if (confirmedCount === 0) return true;
+            return state.tickets.some(t => {
+                for (let k = 0; k < confirmedCount; k++) {
+                    if (t.number[5 - k] !== state.winningNumbers[k]) return false;
+                }
+                return true;
+            });
+        }
+
+        function getMaxPurchaseAmount(wallet) {
+            if (wallet <= 0) return 0;
+            const units = Math.ceil(wallet / 100000);
+            return units * 60000;
+        }
+
+        function updateHeaderUI() {
+            document.getElementById('header-wallet').textContent = `￥${state.wallet.toLocaleString()}`;
+            const maxLimit = getMaxPurchaseAmount(state.wallet);
+            const limitEl = document.getElementById('max-limit-price');
+            if (limitEl) limitEl.textContent = `￥${maxLimit.toLocaleString()}`;
+        }
+
+        function changeRenban(delta) {
+            unlockAudio();
+            const maxLimit = getMaxPurchaseAmount(state.wallet);
+            const nextRenban = state.renbanSelect + delta;
+
+            if (nextRenban < 0 || nextRenban > 1000) return;
+
+            const nextTotalCost = (nextRenban + state.baraSelect) * 300;
+            if (delta > 0 && (nextTotalCost > maxLimit || nextTotalCost > state.wallet)) {
+                return;
+            }
+
+            state.renbanSelect = nextRenban;
+            document.getElementById('renban-val').textContent = state.renbanSelect;
+            document.getElementById('renban-price').textContent = `￥${(state.renbanSelect * 300).toLocaleString()}`;
+            updateTotalPrice();
+        }
+
+        function changeBara(delta) {
+            unlockAudio();
+            const maxLimit = getMaxPurchaseAmount(state.wallet);
+            const nextBara = state.baraSelect + delta;
+
+            if (nextBara < 0 || nextBara > 1000) return;
+
+            const nextTotalCost = (state.renbanSelect + nextBara) * 300;
+            if (delta > 0 && (nextTotalCost > maxLimit || nextTotalCost > state.wallet)) {
+                return;
+            }
+
+            state.baraSelect = nextBara;
+            document.getElementById('bara-val').textContent = state.baraSelect;
+            document.getElementById('bara-price').textContent = `￥${(state.baraSelect * 300).toLocaleString()}`;
+            updateTotalPrice();
+        }
+
+        function updateTotalPrice() {
+            const total = (state.renbanSelect + state.baraSelect) * 300;
+            document.getElementById('total-price').textContent = `￥${total.toLocaleString()}`;
+        }
+
+        function onBuyTickets() {
+            unlockAudio();
+            const totalCost = (state.renbanSelect + state.baraSelect) * 300;
+            const maxLimit = getMaxPurchaseAmount(state.wallet);
+
+            if (totalCost === 0) {
+                showModal("購入エラー", "<p class='text-center text-red-400'>宝くじの枚数を10枚以上選択してください。</p>", false, null, "閉じる");
+                return;
+            }
+            if (totalCost > maxLimit) {
+                showModal("購入制限エラー", `<p class='text-center text-red-400'>1回の最大購入金額（￥${maxLimit.toLocaleString()}）を超えています。</p>`, false, null, "閉じる");
+                return;
+            }
+            if (totalCost > state.wallet) {
+                showModal("残高不足", "<p class='text-center text-red-400'>所持金が足りません！</p>", false, null, "閉じる");
+                return;
+            }
+
+            playCashSound();
+
+            state.wallet -= totalCost;
+            state.renbanCount += state.renbanSelect;
+            state.baraCount += state.baraSelect;
+            updateHeaderUI();
+
+            generateTicketNumbers(state.renbanSelect, state.baraSelect);
+
+            document.getElementById('shop-bubble').innerHTML = `<div>お買い上げありがとうございました！</div><div>10億円、当たりますように！</div>`;
+            
+            speakText("お買い上げありがとうございました！", true, () => {
+                showPurchaseSummaryModal();
+            });
+        }
+
+        function generateTicketNumbers(renbanQty, baraQty) {
+            for (let i = 0; i < renbanQty; i += 10) {
+                const baseNum = Math.floor(100000 + Math.random() * 899990);
+                const baseStr = String(baseNum).padStart(6, '0').slice(0, 5);
+                for (let j = 0; j < 10; j++) {
+                    state.tickets.push({
+                        id: state.tickets.length,
+                        type: '連番',
+                        number: `${baseStr}${j}`
+                    });
+                }
+            }
+
+            for (let i = 0; i < baraQty; i += 10) {
+                for (let j = 0; j < 10; j++) {
+                    const randomUpper = String(Math.floor(100000 + Math.random() * 899990)).padStart(6, '0').slice(0, 5);
+                    state.tickets.push({
+                        id: state.tickets.length,
+                        type: 'バラ',
+                        number: `${randomUpper}${j}`
+                    });
+                }
+            }
+        }
+
+        function showPurchaseSummaryModal() {
+            const renbanCost = state.renbanSelect * 300;
+            const baraCost = state.baraSelect * 300;
+            const totalCost = renbanCost + baraCost;
+
+            const html = `
+                <div class="bg-slate-900 p-3 rounded-lg border border-amber-500/30 space-y-2.5 font-mono text-xs w-fit mx-auto shadow-inner">
+                    <div class="text-amber-300 font-bold border-b border-amber-500/40 pb-1 text-center font-sans">【購入明細】</div>
+                    <div class="space-y-1 font-mono">
+                        <div class="flex items-center space-x-1.5">
+                            <span class="font-sans">連番（￥300 ×</span>
+                            <span class="text-right w-14 font-mono text-white">${state.renbanSelect}枚）</span>
+                            <span class="text-right w-20 font-mono text-white">￥${renbanCost.toLocaleString()}</span>
+                        </div>
+                        <div class="flex items-center space-x-1.5">
+                            <span class="font-sans">バラ（￥300 ×</span>
+                            <span class="text-right w-14 font-mono text-white">${state.baraSelect}枚）</span>
+                            <span class="text-right w-20 font-mono text-white">￥${baraCost.toLocaleString()}</span>
+                        </div>
+                    </div>
+                    <div class="pt-2 border-t border-slate-700/80 text-right font-sans">
+                        <span class="text-slate-300">支払金額: </span>
+                        <span class="font-bold text-[#51b8de] text-sm font-mono">¥${totalCost.toLocaleString()}</span>
+                    </div>
+                </div>
+            `;
+
+            showModal("江戸川ジャンボ宝くじ", html, false, () => {
+                startLotteryShow();
+            }, "抽選会場へ進む");
+
+            document.getElementById('modal-timer').classList.remove('hidden');
+
+            speakText("10億円、当たりますように！", true, () => {
+                closeModal();
+            });
+        }
+
+        function startSpotlightAnimation() {
+            const spot = document.getElementById('spotlight-layer');
+            if (!spot) return;
+            spot.style.opacity = '1';
+
+            if (state.spotlightInterval) {
+                clearInterval(state.spotlightInterval);
+            }
+
+            let spotAngle = 0;
+            state.spotlightInterval = setInterval(() => {
+                spotAngle += 0.05;
+                const x = 50 + Math.cos(spotAngle) * 30;
+                const y = 50 + Math.sin(spotAngle * 1.5) * 20;
+                spot.style.setProperty('--spot-x', `${x}%`);
+                spot.style.setProperty('--spot-y', `${y}%`);
+            }, 50);
+        }
+
+        function startLotteryShow() {
+            document.getElementById('view-shop').classList.add('hidden');
+            document.getElementById('view-stage').classList.remove('hidden');
+            document.getElementById('main-footer').classList.add('hidden');
+
+            renderStageTicketGrid();
+            startSpotlightAnimation();
+
+            playFanfare();
+
+            const welcomeMsg = "Ladies and gentlemen, welcome to the Edogawa Jumbo Lottery show.";
+            const mcBubble = document.getElementById('mc-bubble');
+            if (mcBubble) {
+                mcBubble.classList.remove('hidden');
+                mcBubble.innerHTML = `<div>Ladies and gentlemen</div><div>Welcome to the Edogawa Jumbo Lottery show！</div>`;
+            }
+
+            speakEnglishText(welcomeMsg, () => {
+                announceDigitShoot(0);
+            });
+        }
+
+        function renderStageTicketGrid() {
+            const grid = document.getElementById('ticket-list-grid');
+            if (!grid) return;
+            grid.innerHTML = '';
+            
+            const confirmedCount = state.winningNumbers.filter(n => n !== '').length;
+
+            if (confirmedCount > 0) {
+                state.tickets.sort((a, b) => {
+                    let aMatch = 0;
+                    for (let k = 0; k < confirmedCount; k++) {
+                        if (a.number[5 - k] === state.winningNumbers[k]) aMatch++;
+                        else break;
+                    }
+                    let bMatch = 0;
+                    for (let k = 0; k < confirmedCount; k++) {
+                        if (b.number[5 - k] === state.winningNumbers[k]) bMatch++;
+                        else break;
+                    }
+                    if (aMatch !== bMatch) {
+                        return bMatch - aMatch; // 一致桁数が多い（上位等級の）候補を優先して先頭へ集める
+                    }
+                    return a.id - b.id; // 同じ一致数の場合は購入順を維持
+                });
+            }
+
+            const gradeNames = ['', '6等', '5等', '4等', '3等', '2等', '1等'];
+            const staticBadgeStyles = [
+                '',
+                'bg-purple-600 text-white',  // 6等
+                'bg-emerald-600 text-white', // 5等
+                'bg-blue-600 text-white',    // 4等
+                'bg-[#b45309] text-white',   // 3等
+                'bg-slate-200 text-slate-900 font-bold', // 2等
+                'bg-amber-400 text-slate-950 font-extrabold' // 1等
+            ];
+
+            let activeHitCount = 0;
+            if (confirmedCount > 0) {
+                activeHitCount = state.tickets.filter(t => {
+                    for (let k = 0; k < confirmedCount; k++) {
+                        if (t.number[5 - k] !== state.winningNumbers[k]) return false;
+                    }
+                    return true;
+                }).length;
+            }
+
+            const titleElem = document.getElementById('ticket-list-title');
+            if (titleElem) {
+                if (confirmedCount > 0) {
+                    const currentGrade = gradeNames[confirmedCount] || '1等';
+                    titleElem.innerHTML = `🎫 購入宝くじ <span class="text-[#51b8de] font-bold ml-1">【${currentGrade}候補: ${activeHitCount}枚】</span>`;
+                } else {
+                    titleElem.innerHTML = `🎫 購入した宝くじ一覧（全${state.tickets.length}枚）`;
+                }
+            }
+
+            state.tickets.forEach((t) => {
+                const item = document.createElement('div');
+                
+                let currentMatchLength = 0;
+                if (confirmedCount > 0) {
+                    for (let k = 0; k < confirmedCount; k++) {
+                        if (t.number[5 - k] === state.winningNumbers[k]) {
+                            currentMatchLength++;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+
+                const isCurrentlyActiveHit = (confirmedCount > 0 && currentMatchLength === confirmedCount);
+                let gradeLabel = '';
+                let badgeClass = '';
+
+                if (currentMatchLength > 0) {
+                    gradeLabel = gradeNames[currentMatchLength] || '';
+                    if (isCurrentlyActiveHit) {
+                        badgeClass = `blink-${currentMatchLength} border border-white/60 shadow-md`;
+                    } else {
+                        badgeClass = `${staticBadgeStyles[currentMatchLength] || 'bg-slate-700 text-slate-200'} opacity-80`;
+                    }
+                }
+
+                let extraClasses = '';
+                if (confirmedCount > 0) {
+                    if (isCurrentlyActiveHit) {
+                        extraClasses = `border-amber-300 shadow-lg font-bold z-10 bg-slate-800 text-white`;   /* 【ver1.6.1】当選候補の番号は白（背景色によっては文字が見えなかったため） */
+                    } else if (currentMatchLength > 0) {
+                        extraClasses = 'bg-slate-900/80 border-slate-700 text-slate-300';
+                    } else {
+                        extraClasses = 'bg-slate-900/40 border-slate-800 text-slate-500 opacity-50';
+                    }
+                } else {
+                    extraClasses = 'bg-slate-800/90 border-slate-700 text-slate-200';
+                }
+
+                item.className = `border rounded-md px-1 py-0.5 font-mono flex items-center justify-between transition-all duration-300 h-7 sm:h-8 ${extraClasses}`;
+                item.innerHTML = `
+                    <span class="text-[9px] sm:text-[10px] ${isCurrentlyActiveHit ? 'text-amber-300 font-bold' : 'text-slate-400'} shrink-0 leading-none">${t.type}</span>
+                    <span class="ticket-num text-xs sm:text-sm font-black tracking-tighter shrink-0 font-mono">${t.number}</span>
+                    ${gradeLabel ? `<span class="text-[9px] font-bold rounded px-1 py-0.5 ${badgeClass} shrink-0 leading-none shadow-sm">${gradeLabel}</span>` : '<span class="w-1"></span>'}
+                `;
+                grid.appendChild(item);
+            });
+        }
+
+        function announceDigitShoot(digitIdx) {
+            state.currentDigitIndex = digitIdx;
+            
+            // 全6桁（0〜5）確定済みなら結果発表へ
+            if (digitIdx >= 6) {
+                showFinalResults();
+                return;
+            }
+
+            const label = digitIdx === 5 ? "最後の桁" : `${digitIdx + 1}桁目`;
+            
+            if (state.isEliminatedNoticeShown) {
+                openTargetShootView(label);
+                return;
+            }
+
+            const announceText = `それでは${digitIdx + 1}桁目をお願いします！`;
+            const announceHtml = `<div>それでは${digitIdx + 1}桁目をお願いします！</div>`;
+
+            const mcBubble = document.getElementById('mc-bubble');
+            if (mcBubble) {
+                mcBubble.classList.remove('hidden');
+                mcBubble.innerHTML = announceHtml;
+            }
+
+            speakText(announceText, false, () => {
+                openTargetShootView(label);
+            });
+        }
+
+        function openTargetShootView(label) {
+            document.getElementById('view-stage').classList.add('hidden');
+            document.getElementById('view-target').classList.remove('hidden');
+
+            updateDigitDisplays();
+
+            state.isShooting = false;
+            document.getElementById('btn-shoot').disabled = false;
+            
+            const arrow = document.getElementById('arrow-graphic');
+            if (arrow) arrow.style.transform = 'translateY(280px)';
+
+            drawTargetBoard();
+            startTargetRotation();
+
+            clearAutoShootTimer();
+
+            if (state.isEliminatedNoticeShown) {
+                const btnLabel = document.getElementById('btn-shoot-label');
+                if (btnLabel) btnLabel.textContent = `高速進行中...`;
+                document.getElementById('btn-shoot').disabled = true;
+
+                state.autoShootTimerId = setTimeout(() => {
+                    onShootArrow();
+                }, 200);
+            } else {
+                startDrumRoll();
+                state.autoShootTimeLeft = 3;
+                updateShootButtonLabel();
+
+                state.autoShootCountdownId = setInterval(() => {
+                    state.autoShootTimeLeft--;
+                    if (state.autoShootTimeLeft > 0) {
+                        updateShootButtonLabel();
+                    } else {
+                        clearInterval(state.autoShootCountdownId);
+                    }
+                }, 1000);
+
+                state.autoShootTimerId = setTimeout(() => {
+                    if (!state.isShooting) {
+                        onShootArrow();
+                    }
+                }, 3000);
+            }
+        }
+
+        function updateShootButtonLabel() {
+            const btnLabel = document.getElementById('btn-shoot-label');
+            if (btnLabel) btnLabel.textContent = `矢を発射！ (${state.autoShootTimeLeft}s)`;
+        }
+
+        function clearAutoShootTimer() {
+            if (state.autoShootTimerId) {
+                clearTimeout(state.autoShootTimerId);
+                state.autoShootTimerId = null;
+            }
+            if (state.autoShootCountdownId) {
+                clearInterval(state.autoShootCountdownId);
+                state.autoShootCountdownId = null;
+            }
+        }
+
+        function drawTargetBoard(highlightIndex = -1, isHighlightActive = false) {
+            const canvas = document.getElementById('target-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, 290, 290);
+
+            const cx = 145, cy = 145, r = 135;
+            const step = (Math.PI * 2) / 10;
+
+            for (let i = 0; i < 10; i++) {
+                const angle = i * step;
+                const isHit = (i === highlightIndex);
+
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                ctx.arc(cx, cy, r, angle, angle + step);
+                ctx.closePath();
+
+                const isEven = (i % 2 === 0);
+
+                if (isHit && isHighlightActive) {
+                    ctx.fillStyle = '#facc15';
+                    ctx.fill();
+
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 6;
+                    ctx.stroke();
+
+                    ctx.strokeStyle = '#dc2626';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                } else {
+                    ctx.fillStyle = isEven ? '#ffffff' : '#b91c1c';
+                    ctx.fill();
+
+                    ctx.strokeStyle = '#f59e0b';
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                }
+
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(angle + step / 2);
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                
+                if (isHit && isHighlightActive) {
+                    ctx.font = 'black 28px Sawarabi Gothic, sans-serif';
+                    ctx.fillStyle = '#000000';
+                } else {
+                    ctx.font = 'bold 24px Sawarabi Gothic, sans-serif';
+                    ctx.fillStyle = isEven ? '#1e293b' : '#ffffff';
+                }
+
+                ctx.fillText(i.toString(), r * 0.68, 0);
+                ctx.restore();
+            }
+        }
+
+        function startTargetRotation() {
+            const board = document.getElementById('target-board');
+            if (!board) return;
+            state.targetAngle = Math.floor(Math.random() * 360);
+
+            /* 【ver1.4.2】遅い端末でも、動きの速さ（1秒あたり）が60fpsのときと同じになるように、進める回数を経過時間で決めます */
+ var __edoFS=(function(){let last=0,acc=0.5;return function(ts){const t=(typeof ts==='number'&&ts>0)?ts:performance.now();if(!last){last=t;return 1;}let e=(t-last)/(1000/60);last=t;if(!(e>0))return 0;if(e>8)e=8;acc+=e;let n=Math.floor(acc);if(n>6){n=6;acc=0.5;}else acc-=n;return n;};})();
+            function animate(ts) {
+                if (!state.isShooting) {
+                    state.targetAngle = (state.targetAngle + 6 * __edoFS(ts)) % 360;
+                    board.style.transform = `rotate(${state.targetAngle}deg)`;
+                    state.targetAnimId = requestAnimationFrame(animate);
+                }
+            }
+            animate();
+        }
+
+        function getBestDigitForStep(currentDigitIdx) {
+            const matchingTickets = state.tickets.filter(t => {
+                for (let i = 0; i < currentDigitIdx; i++) {
+                    const ticketDigit = t.number[5 - i];
+                    if (ticketDigit !== state.winningNumbers[i]) {
+                        return false;
+                    }
+                }
+                return true;
+            });
+
+            if (matchingTickets.length === 0) return null;
+
+            const counts = {};
+            matchingTickets.forEach(t => {
+                const digit = t.number[5 - currentDigitIdx];
+                counts[digit] = (counts[digit] || 0) + 1;
+            });
+
+            let bestDigit = null;
+            let maxCount = -1;
+            for (const [digit, count] of Object.entries(counts)) {
+                if (count > maxCount) {
+                    maxCount = count;
+                    bestDigit = parseInt(digit, 10);
+                }
+            }
+            return bestDigit;
+        }
+
+        function onShootArrow() {
+            if (state.isShooting) return;
+            state.isShooting = true;try{if(navigator.vibrate)navigator.vibrate(40);}catch(_ev){}
+
+            clearAutoShootTimer();
+            document.getElementById('btn-shoot').disabled = true;
+
+            stopDrumRoll();
+
+            const idx = state.currentDigitIndex;
+            let targetDigitOverride = null;
+
+            if (!state.isEliminatedNoticeShown) {
+                if (idx === 1) {
+                    targetDigitOverride = getBestDigitForStep(1);
+                } else if (idx === 2) {
+                    if (Math.random() < 0.5) {
+                        targetDigitOverride = getBestDigitForStep(2);
+                    }
+                } else if (idx === 3) {
+                    if (Math.random() < 0.1) {
+                        targetDigitOverride = getBestDigitForStep(3);
+                    }
+                }
+            }
+
+            let hitDigitIndex;
+            if (state.isEliminatedNoticeShown) {
+                hitDigitIndex = Math.floor(Math.random() * 10);
+            } else if (targetDigitOverride !== null && targetDigitOverride !== undefined) {
+                hitDigitIndex = targetDigitOverride;
+            } else {
+                const localAngle = (90 - (state.targetAngle % 360) + 360) % 360;
+                hitDigitIndex = Math.floor(localAngle / 36) % 10;
+            }
+
+            const selectedDigit = hitDigitIndex.toString();
+            state.winningNumbers[state.currentDigitIndex] = selectedDigit;
+
+            cancelAnimationFrame(state.targetAnimId);
+            const board = document.getElementById('target-board');
+
+            let targetMod = ((72 - hitDigitIndex * 36) % 360 + 360) % 360;
+            let currentMod = state.targetAngle % 360;
+            let diff = targetMod - currentMod;
+            if (diff <= 0) diff += 360;
+
+            const startAngle = state.targetAngle;
+            const finalAngle = startAngle + diff + 360;
+            
+            const isFast = state.isEliminatedNoticeShown;
+            const duration = isFast ? 250 : 650;
+            const startTime = performance.now();
+
+            playTaikoSound();
+
+            setTimeout(() => {
+                const arrow = document.getElementById('arrow-graphic');
+                if (arrow) arrow.style.transform = 'translateY(-110px)';
+            }, isFast ? 100 : 250);
+
+            function animateDeceleration(now) {
+                const elapsed = now - startTime;
+                const progress = Math.min(1, elapsed / duration);
+                const easeOut = 1 - Math.pow(1 - progress, 3);
+                
+                state.targetAngle = startAngle + (finalAngle - startAngle) * easeOut;
+                if (board) board.style.transform = `rotate(${state.targetAngle}deg)`;
+
+                if (progress < 1) {
+                    state.targetAnimId = requestAnimationFrame(animateDeceleration);
+                } else {
+                    state.targetAngle = finalAngle;
+                    if (board) board.style.transform = `rotate(${finalAngle}deg)`;
+
+                    let blinkCount = 0;
+                    const maxBlinks = isFast ? 4 : 8;
+                    const blinkInterval = setInterval(() => {
+                        blinkCount++;
+                        const isHighlightActive = (blinkCount % 2 === 1);
+                        drawTargetBoard(hitDigitIndex, isHighlightActive);
+
+                        if (blinkCount >= maxBlinks) {
+                            clearInterval(blinkInterval);
+                            updateDigitDisplays();
+
+                            setTimeout(() => {
+                                handleAfterDigitShot(selectedDigit);
+                            }, 150);
+                        }
+                    }, isFast ? 50 : 100);
+                }
+            }
+
+            requestAnimationFrame(animateDeceleration);
+        }
+
+        function handleAfterDigitShot(selectedDigit) {
+            document.getElementById('view-target').classList.add('hidden');
+            document.getElementById('view-stage').classList.remove('hidden');
+
+            renderStageTicketGrid();
+
+            const currentIdx = state.currentDigitIndex;
+            const digitLabel = `${currentIdx + 1}桁目`;
+            const hasActive = hasAnyActiveTicket();
+
+            // 当選候補が全滅した場合の初検知アナウンス
+            if (!hasActive && !state.isEliminatedNoticeShown) {
+                state.isEliminatedNoticeShown = true;
+                
+                let nextPhrase = '';
+                if (currentIdx >= 5) {
+                    nextPhrase = 'それでは結果発表に移ります！';
+                } else if (currentIdx === 4) {
+                    nextPhrase = 'それでは最後の桁を進めます！';
+                } else {
+                    nextPhrase = `それでは第${currentIdx + 2}桁目以降を全て進めます！`;
+                }
+
+                const mcMsgText = `${selectedDigit}番！${digitLabel}の数字が確定しました！${nextPhrase}`;
+                const mcMsgHtml = `<div>${selectedDigit}番！${digitLabel}の数字が確定しました！</div><div>${nextPhrase}</div>`;
+                
+                const mcBubble = document.getElementById('mc-bubble');
+                if (mcBubble) mcBubble.innerHTML = mcMsgHtml;
+
+                speakText(mcMsgText, false, () => {
+                    setTimeout(() => {
+                        proceedToNextDigitOrFinish();
+                    }, 1000);
+                });
+            } else {
+                if (state.isEliminatedNoticeShown) {
+                    const mcBubble = document.getElementById('mc-bubble');
+                    if (mcBubble) mcBubble.innerHTML = `<div>${selectedDigit}番！</div>`;
+
+                    setTimeout(() => {
+                        proceedToNextDigitOrFinish();
+                    }, 250);
+                } else {
+                    const hitText = `${selectedDigit}番！${digitLabel}の数字が決定しました！`;
+                    const mcBubble = document.getElementById('mc-bubble');
+                    if (mcBubble) mcBubble.innerHTML = `<div>${hitText}</div>`;
+
+                    speakText(hitText, false, () => {
+                        proceedToNextDigitOrFinish();
+                    });
+                }
+            }
+        }
+
+        function proceedToNextDigitOrFinish() {
+            if (state.currentDigitIndex < 5) {
+                announceDigitShoot(state.currentDigitIndex + 1);
+            } else {
+                showFinalResults();
+            }
+        }
+
+        function showFinalResults() {
+            const fullWinningStr = [
+                state.winningNumbers[5],
+                state.winningNumbers[4],
+                state.winningNumbers[3],
+                state.winningNumbers[2],
+                state.winningNumbers[1],
+                state.winningNumbers[0]
+            ].join('');
+
+            let totalPrize = 0;
+            const prizeCounts = { '1等前後賞': 0, '1等': 0, '2等': 0, '3等': 0, '4等': 0, '5等': 0, '6等': 0 };
+
+            state.tickets.forEach(t => {
+                const num = t.number;
+                if (num === fullWinningStr) {
+                    prizeCounts['1等前後賞']++;
+                    prizeCounts['1等']++;
+                    totalPrize += 1500000000;
+                } else if (num.slice(1) === fullWinningStr.slice(1)) {
+                    prizeCounts['2等']++;
+                    totalPrize += 50000000;
+                } else if (num.slice(2) === fullWinningStr.slice(2)) {
+                    prizeCounts['3等']++;
+                    totalPrize += 50000;
+                } else if (num.slice(3) === fullWinningStr.slice(3)) {
+                    prizeCounts['4等']++;
+                    totalPrize += 50000;
+                } else if (num.slice(4) === fullWinningStr.slice(4)) {
+                    prizeCounts['5等']++;
+                    totalPrize += 3000;
+                } else if (num.slice(5) === fullWinningStr.slice(5)) {
+                    prizeCounts['6等']++;
+                    totalPrize += 300;
+                }
+            });
+
+            // 当選実績カウントを累計に加算
+            state.history.p1_front_back += prizeCounts['1等前後賞'];
+            state.history.p1 += prizeCounts['1等'];
+            state.history.p2 += prizeCounts['2等'];
+            state.history.p3 += prizeCounts['3等'];
+            state.history.p4 += prizeCounts['4等'];
+            state.history.p5 += prizeCounts['5等'];
+            state.history.p6 += prizeCounts['6等'];
+
+            state.wallet += totalPrize;
+            updateHeaderUI();
+
+            // １等前後賞、１等、２等に当選した場合のみファンファーレを鳴らす
+            const hasHighPrize = (prizeCounts['1等前後賞'] > 0 || prizeCounts['1等'] > 0 || prizeCounts['2等'] > 0);
+            if (hasHighPrize) {
+                playFanfare();
+            }
+
+            const html = `
+                <div class="space-y-2 text-xs">
+                    <!-- 抽選会場風の横長スクリーン掲示板 -->
+                    <div class="w-full bg-gradient-to-r from-red-600 via-white via-red-600 via-white to-red-600 bg-[length:30px_100%] rounded-lg border-2 border-amber-500 p-1 shadow-xl my-1">
+                        <div class="bg-black border border-amber-400 rounded-md p-1 flex flex-col items-center">
+                            <div class="text-[8px] text-amber-400 font-bold tracking-widest mb-0.5">WINNING NUMBER</div>
+                            <div class="flex space-x-1 justify-center">
+                                <div class="w-6 h-8 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-base text-yellow-400 shadow-inner">${fullWinningStr[0]}</div>
+                                <div class="w-6 h-8 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-base text-yellow-400 shadow-inner">${fullWinningStr[1]}</div>
+                                <div class="w-6 h-8 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-base text-yellow-400 shadow-inner">${fullWinningStr[2]}</div>
+                                <div class="w-6 h-8 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-base text-yellow-400 shadow-inner">${fullWinningStr[3]}</div>
+                                <div class="w-6 h-8 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-base text-yellow-400 shadow-inner">${fullWinningStr[4]}</div>
+                                <div class="w-6 h-8 bg-slate-900 border border-amber-500/60 rounded flex items-center justify-center font-mono font-bold text-base text-yellow-400 shadow-inner">${fullWinningStr[5]}</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- コンパクトに縮めた表（金額と◯本の順番を入れ替え） -->
+                    <div class="bg-slate-900 p-2.5 rounded-lg border border-amber-500/30 space-y-1 font-mono w-fit mx-auto shadow-inner">
+                        <div class="flex items-center justify-between space-x-3 text-[11px] font-bold text-red-500">
+                            <span class="text-left font-sans shrink-0">１等前後賞</span>
+                            <span class="text-right font-mono flex-1">￥1,000,000,000</span>
+                            <span class="text-right shrink-0 min-w-[28px]">${prizeCounts['1等前後賞']}本</span>
+                        </div>
+                        <div class="flex items-center justify-between space-x-3 text-[11px] font-bold text-amber-400">
+                            <span class="text-left font-sans shrink-0">１等(全６桁)</span>
+                            <span class="text-right font-mono flex-1">￥500,000,000</span>
+                            <span class="text-right shrink-0 min-w-[28px]">${prizeCounts['1等']}本</span>
+                        </div>
+                        <div class="flex items-center justify-between space-x-3 text-[11px] font-bold text-slate-300">
+                            <span class="text-left font-sans shrink-0">２等(下５桁)</span>
+                            <span class="text-right font-mono flex-1">￥50,000,000</span>
+                            <span class="text-right shrink-0 min-w-[28px]">${prizeCounts['2等']}本</span>
+                        </div>
+                        <div class="flex items-center justify-between space-x-3 text-[11px] font-bold text-[#cd7f32]">
+                            <span class="text-left font-sans shrink-0">３等(下４桁)</span>
+                            <span class="text-right font-mono flex-1">￥500,000</span>
+                            <span class="text-right shrink-0 min-w-[28px]">${prizeCounts['3等']}本</span>
+                        </div>
+                        <div class="flex items-center justify-between space-x-3 text-[11px] font-bold text-blue-400">
+                            <span class="text-left font-sans shrink-0">４等(下３桁)</span>
+                            <span class="text-right font-mono flex-1">￥50,000</span>
+                            <span class="text-right shrink-0 min-w-[28px]">${prizeCounts['4等']}本</span>
+                        </div>
+                        <div class="flex items-center justify-between space-x-3 text-[11px] font-bold text-emerald-400">
+                            <span class="text-left font-sans shrink-0">５等(下２桁)</span>
+                            <span class="text-right font-mono flex-1">￥3,000</span>
+                            <span class="text-right shrink-0 min-w-[28px]">${prizeCounts['5等']}本</span>
+                        </div>
+                        <div class="flex items-center justify-between space-x-3 text-[11px] font-bold text-purple-400">
+                            <span class="text-left font-sans shrink-0">６等(下１桁)</span>
+                            <span class="text-right font-mono flex-1">￥300</span>
+                            <span class="text-right shrink-0 min-w-[28px]">${prizeCounts['6等']}本</span>
+                        </div>
+                    </div>
+
+                    <!-- 総獲得金額：横並び＆1.5倍大きな太字 -->
+                    <div class="flex items-baseline justify-center space-x-2 pt-2 border-t border-slate-700">
+                        <span class="text-slate-300 text-xs font-bold shrink-0">総獲得金額：</span>
+                        <span class="text-2xl font-black text-[#51b8de] font-mono">￥${totalPrize.toLocaleString()}</span>
+                    </div>
+                </div>
+            `;
+
+            speakText("全6桁の当選番号が確定しました！", false, () => {
+                showModal("🎉 抽選結果発表 🎉", html, false, () => {
+                    resetToShop();
+                }, "売り場へ戻る");
+
+                document.getElementById('modal-timer').classList.remove('hidden');
+
+                speakText("夢は掴めましたか？次回のご参加をお待ちしております！", false, () => {
+                    closeModal();
+                });
+            });
+        }
+
+        function openHistoryModal() {
+            unlockAudio();
+            if (state.historyTimerId) {
+                clearTimeout(state.historyTimerId);
+                state.historyTimerId = null;
+            }
+
+            const h = state.history;
+            const container = document.getElementById('history-modal-content');
+            
+            container.innerHTML = `
+                <div class="bg-slate-900/90 border border-slate-700/80 p-2.5 rounded-lg space-y-1 font-mono text-xs w-fit mx-auto shadow-inner">
+                    <div class="flex items-center justify-between space-x-3 text-red-500 font-bold border-b border-slate-800 pb-1">
+                        <span class="font-sans shrink-0">１等前後賞</span>
+                        <span class="font-mono text-right flex-1">￥1,000,000,000</span>
+                        <span class="text-right shrink-0 min-w-[28px]">${h.p1_front_back.toLocaleString()}回</span>
+                    </div>
+                    <div class="flex items-center justify-between space-x-3 text-amber-400 font-bold border-b border-slate-800 pb-1">
+                        <span class="font-sans shrink-0">１等(全６桁)</span>
+                        <span class="font-mono text-right flex-1">￥500,000,000</span>
+                        <span class="text-right shrink-0 min-w-[28px]">${h.p1.toLocaleString()}回</span>
+                    </div>
+                    <div class="flex items-center justify-between space-x-3 text-slate-300 font-bold border-b border-slate-800 pb-1">
+                        <span class="font-sans shrink-0">２等(下５桁)</span>
+                        <span class="font-mono text-right flex-1">￥50,000,000</span>
+                        <span class="text-right shrink-0 min-w-[28px]">${h.p2.toLocaleString()}回</span>
+                    </div>
+                    <div class="flex items-center justify-between space-x-3 text-[#cd7f32] font-bold border-b border-slate-800 pb-1">
+                        <span class="font-sans shrink-0">３等(下４桁)</span>
+                        <span class="font-mono text-right flex-1">￥500,000</span>
+                        <span class="text-right shrink-0 min-w-[28px]">${h.p3.toLocaleString()}回</span>
+                    </div>
+                    <div class="flex items-center justify-between space-x-3 text-blue-400 font-bold border-b border-slate-800 pb-1">
+                        <span class="font-sans shrink-0">４等(下３桁)</span>
+                        <span class="font-mono text-right flex-1">￥50,000</span>
+                        <span class="text-right shrink-0 min-w-[28px]">${h.p4.toLocaleString()}回</span>
+                    </div>
+                    <div class="flex items-center justify-between space-x-3 text-emerald-400 font-bold border-b border-slate-800 pb-1">
+                        <span class="font-sans shrink-0">５等(下２桁)</span>
+                        <span class="font-mono text-right flex-1">￥3,000</span>
+                        <span class="text-right shrink-0 min-w-[28px]">${h.p5.toLocaleString()}回</span>
+                    </div>
+                    <div class="flex items-center justify-between space-x-3 text-purple-400 font-bold">
+                        <span class="font-sans shrink-0">６等(下１桁)</span>
+                        <span class="font-mono text-right flex-1">￥300</span>
+                        <span class="text-right shrink-0 min-w-[28px]">${h.p6.toLocaleString()}回</span>
+                    </div>
+                </div>
+            `;
+
+            let timeLeft = 3;
+            const timerLabel = document.getElementById('history-timer-label');
+            if (timerLabel) timerLabel.textContent = `(${timeLeft}sで自動で閉じます)`;
+
+            document.getElementById('history-modal').classList.remove('hidden');
+
+            const countdownInterval = setInterval(() => {
+                timeLeft--;
+                if (timerLabel) {
+                    if (timeLeft > 0) {
+                        timerLabel.textContent = `(${timeLeft}sで自動で閉じます)`;
+                    } else {
+                        timerLabel.textContent = `(閉じています...)`;
+                    }
+                }
+                if (timeLeft <= 0) {
+                    clearInterval(countdownInterval);
+                }
+            }, 1000);
+
+            state.historyTimerId = setTimeout(() => {
+                clearInterval(countdownInterval);
+                closeHistoryModal();
+            }, 3000);
+        }
+
+        function closeHistoryModal() {
+            if (state.historyTimerId) {
+                clearTimeout(state.historyTimerId);
+                state.historyTimerId = null;
+            }
+            const modal = document.getElementById('history-modal');
+            if (modal) modal.classList.add('hidden');
+        }
+
+        function resetToShop() {
+            state.renbanSelect = 0;
+            state.baraSelect = 0;
+            state.tickets = [];
+            state.winningNumbers = ['', '', '', '', '', ''];
+            state.currentDigitIndex = 0;
+            state.hasSortedTickets = false;
+            state.isEliminatedNoticeShown = false;
+
+            if (state.spotlightInterval) {
+                clearInterval(state.spotlightInterval);
+                state.spotlightInterval = null;
+            }
+
+            document.getElementById('renban-val').textContent = '0';
+            document.getElementById('bara-val').textContent = '0';
+            document.getElementById('renban-price').textContent = '￥0';
+            document.getElementById('bara-price').textContent = '￥0';
+            document.getElementById('total-price').textContent = '￥0';
+
+            updateDigitDisplays();
+
+            document.getElementById('view-stage').classList.add('hidden');
+            document.getElementById('view-[#060911]')?.classList.remove('hidden');
+            document.getElementById('view-shop').classList.remove('hidden');
+            document.getElementById('main-footer').classList.remove('hidden');
+
+            document.getElementById('shop-bubble').innerHTML = '<div>いらっしゃいませ！</div><div>何枚お求めですか？</div>';
+
+            speakText("いらっしゃいませ！何枚お求めですか？", true);
+        }
+
+        function showModal(title, htmlContent, autoCloseSec = false, onCloseCallback = null, btnLabel = "OK / 閉じる") {
+            const modal = document.getElementById('game-modal');
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-content').innerHTML = htmlContent;
+            document.getElementById('modal-btn-label').textContent = btnLabel;
+
+            const timerLabel = document.getElementById('modal-timer');
+            const closeBtn = document.getElementById('modal-close-btn');
+
+            if (state.modalTimerId) clearInterval(state.modalTimerId);
+            state.modalCloseCallback = onCloseCallback;
+
+            modal.classList.remove('hidden');
+            timerLabel.classList.add('hidden');
+            closeBtn.classList.remove('hidden');
+        }
+
+        function closeModal() {
+            unlockAudio();
+            if (state.modalTimerId) clearInterval(state.modalTimerId);
+            const modal = document.getElementById('game-modal');
+            if (modal.classList.contains('hidden')) return;
+
+            modal.classList.add('hidden');
+            if (state.modalCloseCallback) {
+                const cb = state.modalCloseCallback;
+                state.modalCloseCallback = null;
+                cb();
+            }
+        }
+
+        function initGame() {
+            updateHeaderUI();
+
+            const ruleHtml = `
+                <div class="space-y-1.5 text-slate-300">
+                    <p class="text-amber-300 font-bold">【ルール】</p>
+                    <p>・1枚￥300。連番・バラを選んで購入します。</p>
+                    <p>・抽選会場で的を射て、6桁の当選番号を決めます。</p>
+                    <p>・当たれば賞金がもらえます。</p>
+                </div>
+            `;
+
+            showModal("江戸川ジャンボ宝くじ", ruleHtml, false, () => {
+                unlockAudio();
+                speakText("いらっしゃいませ！江戸川ジャンボ宝くじへようこそ！本日の幸運を掴んでくださいね！", true);
+            }, "🎮 ゲームスタート");
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initGame);
+        } else {
+            initGame();
+        }
+    </script>
+
+<script id="edogawa-lottery-bridge">
+(function(){
+  'use strict';
+  // ============================================================================
+  //  江戸川双六との橋渡し
+  //    ?mode=shop … 宝くじ購入画面だけを出す（買ったら親へ知らせて閉じる）
+  //    ?mode=draw … 抽選会場だけを出す（親から買ってある宝くじを受け取る）
+  //  単体で開いたときは、これまでどおり売り場→抽選→売り場と続けて遊べます。
+  // ============================================================================
+  const EMBED = (window.parent !== window);
+  const GAME  = 'lottery';
+  const q = new URLSearchParams(location.search);
+  const MODE = (q.get('mode') === 'draw') ? 'draw' : 'shop';
+  window.__EDOGAWA_LOTTERY_MODE = MODE;
+  if (!EMBED) return;
+
+  let sent = false, started = false, incoming = null;
+  function post(type, extra){
+    try{ window.parent.postMessage(Object.assign({type:type, game:GAME, mode:MODE}, extra||{}), '*'); }catch(e){}
+  }
+  post('EDOGAWA_MINIGAME_RENDERED', {});
+  setInterval(function(){ post('EDOGAWA_MINIGAME_ALIVE', {}); }, 20000);
+
+  function closeTopModal(){
+    try{
+      state.modalCloseCallback = null;
+      document.getElementById('game-modal').classList.add('hidden');
+      if(state.modalTimerId) clearInterval(state.modalTimerId);
+    }catch(e){}
+  }
+
+  // ── v134: 結果モーダルのボタンを消して、共通のプログレスバーで自動で閉じます ──
+  var edoBarTimer = null, edoBarActive = false;
+  function edoBarReset(){
+    if(edoBarTimer){ clearTimeout(edoBarTimer); edoBarTimer = null; }
+    edoBarActive = false;
+    try{
+      var w = document.getElementById('edo-lot-bar');
+      if(w) w.classList.add('hidden');
+      var b = document.getElementById('modal-close-btn');
+      if(b) b.classList.remove('hidden');
+      var x = document.getElementById('edo-lot-x');
+      if(x) x.remove();
+    }catch(e){}
+  }
+  // ほかのモーダルと同じ「✕」をヘッダー右上に置きます
+  function edoEnsureX(){
+    var box = document.querySelector('#game-modal .dq-box');
+    if(!box) return;
+    try{ if(getComputedStyle(box).position === 'static') box.style.position = 'relative'; }catch(e){}
+    var x = document.getElementById('edo-lot-x');
+    if(!x){
+      x = document.createElement('button');
+      x.id = 'edo-lot-x'; x.type = 'button'; x.setAttribute('aria-label','\u9589\u3058\u308b');
+      x.textContent = '\u2715';
+      x.style.cssText = 'position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:11px;'
+        + 'background:#1e293b;border:1px solid #475569;color:#e2e8f0;font-size:16px;font-weight:900;'
+        + 'line-height:1;z-index:5;cursor:pointer;';
+      box.appendChild(x);
+    }
+    x.onclick = function(){
+      if(edoBarTimer){ clearTimeout(edoBarTimer); edoBarTimer = null; }
+      edoBarActive = false;
+      try{ window.closeModal(); }catch(e){}
+    };
+  }
+  function edoBar(ms){
+    var box = document.querySelector('#game-modal .dq-box');
+    if(!box) return;
+    var btn = document.getElementById('modal-close-btn');
+    var tm  = document.getElementById('modal-timer');
+    if(tm) tm.classList.add('hidden');
+    if(btn) btn.classList.add('hidden');
+    var wrap = document.getElementById('edo-lot-bar');
+    if(!wrap){
+      wrap = document.createElement('div');
+      wrap.id = 'edo-lot-bar';
+      wrap.className = 'w-full shrink-0';
+      wrap.innerHTML = '<div style="height:8px;border-radius:999px;background:rgba(148,163,184,.25);overflow:hidden">'
+        + '<i id="edo-lot-bar-i" style="display:block;height:100%;width:100%;border-radius:999px;background:linear-gradient(90deg,#fbbf24,#f59e0b)"></i></div>'
+        + '<div id="edo-lot-bar-t" style="margin-top:6px;font-size:11px;font-weight:900;color:#fbbf24;text-align:center"></div>';
+      box.appendChild(wrap);
+    }
+    wrap.classList.remove('hidden');
+    edoEnsureX();
+    var i = document.getElementById('edo-lot-bar-i');
+    var t = document.getElementById('edo-lot-bar-t');
+    if(t) t.textContent = Math.round(ms/1000) + '秒後に自動で閉じます';
+    if(i){
+      i.style.transition = 'none'; i.style.width = '100%';
+      void i.offsetWidth;
+      i.style.transition = 'width ' + ms + 'ms linear';
+      i.style.width = '0%';
+    }
+    if(edoBarTimer) clearTimeout(edoBarTimer);
+    edoBarActive = true;
+    edoBarTimer = setTimeout(function(){
+      edoBarTimer = null; edoBarActive = false;
+      try{ window.closeModal(); }catch(e){}
+    }, ms);
+  }
+  // バーが出ている間は、読み上げ終了などで勝手に閉じないようにします
+  var origCloseModal = window.closeModal;
+  if(typeof origCloseModal === 'function'){
+    window.closeModal = function(){
+      if(edoBarActive) return;            // バーの時間が来るまで閉じません
+      edoBarReset();
+      return origCloseModal.apply(this, arguments);
+    };
+  }
+  // 別のモーダルを出すときは、バーを片付けます
+  var origShowModal = window.showModal;
+  if(typeof origShowModal === 'function'){
+    window.showModal = function(title){
+      edoBarReset();
+      // v140：ルール説明は親（双六）が共通の開始モーダルで出すので、子では出しません。
+      //   （出すと、親の開始モーダルが閉じたあとに一瞬だけ見えてしまいます）
+      if(/【ルール】/.test(String(arguments[1] || ''))){
+        var cb = arguments[3];
+        setTimeout(function(){ try{ cb && cb(); }catch(e){} }, 0);
+        return;
+      }
+      var r = origShowModal.apply(this, arguments);
+      try{
+        if(String(title||'').indexOf('抽選結果発表') >= 0) edoBar(5000);          // 抽選結果：5秒
+      }catch(e){}
+      return r;
+    };
+  }
+
+  // ── 購入画面 ────────────────────────────────────────────────
+  function startShop(){
+    // 「抽選会場へ進む」ところで、親へ購入内容を知らせて閉じます
+    window.startLotteryShow = function(){
+      if(sent) return; sent = true;
+      const renban = state.renbanSelect, bara = state.baraSelect;
+      const cost = (renban + bara) * 300;
+      post('EDOGAWA_MINIGAME_RESULT', {
+        kind: 'buy', cost: cost, delta: -cost, prize: 0, success: true,
+        renban: renban, bara: bara,
+        tickets: state.tickets.map(function(t){ return {type:t.type, number:t.number}; }),
+        detail: '宝くじ購入　連番' + renban + '枚・バラ' + bara + '枚　−￥' + cost.toLocaleString('ja-JP')
+      });
+      post('EDOGAWA_MINIGAME_CLOSE', {});
+    };
+    const origSummary = window.showPurchaseSummaryModal;
+    window.showPurchaseSummaryModal = function(){
+      const r = origSummary.apply(this, arguments);
+      try{ document.getElementById('modal-btn-label').textContent = '双六へもどる'; }catch(e){}
+      try{ edoBar(5000); }catch(e){}      // v134: ボタンを消してプログレスバーに
+      return r;
+    };
+    // 「買わずに閉じる」
+    const foot = document.getElementById('footer-shop-ui');
+    if(foot && !document.getElementById('edo-lottery-skip')){
+      const b = document.createElement('button');
+      b.id = 'edo-lottery-skip'; b.type = 'button';
+      b.className = 'w-full mt-1 py-2 rounded-lg bg-[#121b2d] border border-[#23324d] text-slate-300 font-bold text-xs';
+      b.textContent = '今回は買わずにもどる';
+      b.onclick = function(){
+        if(sent) return; sent = true;
+        post('EDOGAWA_MINIGAME_RESULT', {kind:'skip', cost:0, delta:0, prize:0, success:true,
+          tickets: null, detail:'宝くじは買いませんでした'});
+        post('EDOGAWA_MINIGAME_CLOSE', {});
+      };
+      foot.appendChild(b);
+    }
+  }
+
+  // ── 抽選画面 ────────────────────────────────────────────────
+  function startDraw(){
+    closeTopModal();
+    if(!state.tickets.length){
+      showModal('江戸川ジャンボ宝くじ',
+        "<p class='text-left text-slate-300 leading-relaxed'>今回は宝くじを買っていないので、抽選はありません。<br>次の売り場でお買い求めください。</p>",
+        false, function(){
+          if(!sent){ sent = true;
+            post('EDOGAWA_MINIGAME_RESULT', {kind:'none', delta:0, prize:0, success:true, detail:'宝くじを持っていませんでした'});
+          }
+          post('EDOGAWA_MINIGAME_CLOSE', {});
+        }, '双六へもどる');
+      return;
+    }
+    // 抽選が終わったら、当せん金と当選実績を親へ知らせます
+    const origFinal = window.showFinalResults;
+    window.showFinalResults = function(){
+      const before = state.wallet;
+      const r = origFinal.apply(this, arguments);
+      const prize = state.wallet - before;
+      if(!sent){ sent = true;
+        post('EDOGAWA_MINIGAME_RESULT', {
+          kind: 'draw', delta: prize, prize: prize, success: prize > 0,
+          history: Object.assign({}, state.history), tickets: [],
+          detail: '宝くじ抽選　当せん金 ＋￥' + Math.max(0, prize).toLocaleString('ja-JP')
+        });
+      }
+      return r;
+    };
+    window.resetToShop = function(){ post('EDOGAWA_MINIGAME_CLOSE', {}); };
+    document.getElementById('main-footer').classList.add('hidden');
+    startLotteryShow();
+  }
+
+  function begin(){
+    if(started) return; started = true;
+    if(MODE === 'draw') startDraw(); else startShop();
+  }
+
+  function applyIncoming(d){
+    incoming = d || {};
+    try{
+      if(Number.isFinite(Number(incoming.money))) state.wallet = Math.max(0, Math.round(Number(incoming.money)));
+      if(incoming.history) Object.keys(state.history).forEach(function(k){
+        if(Number.isFinite(Number(incoming.history[k]))) state.history[k] = Number(incoming.history[k]);
+      });
+      if(Array.isArray(incoming.tickets)) state.tickets = incoming.tickets.map(function(t, i){
+        return {id:i, type:(t && t.type) || 'バラ', number:String((t && t.number) != null ? t.number : t)};
+      });
+      if(Number.isFinite(Number(incoming.renbanCount))) state.renbanCount = Number(incoming.renbanCount);
+      if(Number.isFinite(Number(incoming.baraCount)))  state.baraCount  = Number(incoming.baraCount);
+      updateHeaderUI();
+    }catch(e){ console.error('[lottery]', e); }
+    begin();
+  }
+
+  window.addEventListener('message', function(e){
+    const d = e.data || {};
+    if(d.type === 'EDOGAWA_LOTTERY_DATA'){ applyIncoming(d.data || {}); return; }
+    if(d.type === 'EDOGAWA_MINIGAME_QUIT'){ post('EDOGAWA_MINIGAME_CLOSE', {}); return; }
+  });
+
+  function ask(){ post('EDOGAWA_LOTTERY_REQUEST', {}); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ask, {once:true});
+  else ask();
+  // 親から返事が来ないときでも止まらないようにします
+  setTimeout(function(){ if(!incoming) applyIncoming({}); }, 2500);
+})();
+</script>
+
+
+<script id="edogawa-speech-bridge">
+(function(){
+  'use strict';
+  var S = window.speechSynthesis;
+  if (!S) return;
+
+  // ──────────────────────────────────────────────────────────
+  //  ver1.0.4：読み上げは、双六（親の画面）に代わりに出してもらいます
+  //
+  //  iPhoneは「最初の読み上げは、その画面をさわった操作の中から始めないと
+  //  無視する」決まりです。ミニゲームは別画面（iframe）で動くため、
+  //  開いた直後はまだ一度もさわられておらず、最初のアナウンスが
+  //  鳴らないままでした（出前バイク・宝くじ売り場・宝くじ抽選会）。
+  //
+  //  双六の画面はサイコロなどで何度もさわられていて鍵があいているので、
+  //  「この文を読んで」とお願いし、読み終わったら合図を返してもらいます。
+  //  合図を onend として流すので、ゲームの進行はこれまでどおりです。
+  //  親が古い版などで受け取れないときは、これまでどおり自分で読み上げます。
+  // ──────────────────────────────────────────────────────────
+  var origSpeak = S.speak.bind(S), origCancel = S.cancel.bind(S);
+  var embedded = false;
+  try { embedded = !!(window.parent && window.parent !== window); } catch (e) { embedded = false; }
+
+  var lastCancel = 0, unlocked = false, trying = false, tries = 0;
+  var seq = 0, waiting = {}, relayOk = embedded;
+
+  // ── 自分で読み上げる場合の鍵あけ（親に頼めなかったときの保険）──
+  function markUnlocked(){ unlocked = true; trying = false; }
+  function unlock(){
+    if (unlocked || trying || tries > 8) return;
+    try {
+      var u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0; u.lang = 'ja-JP';
+      // 本当に始まったときだけ「鍵があいた」とみなします
+      u.onstart = markUnlocked;
+      try { u.addEventListener('start', markUnlocked); } catch (e) {}
+      u.onend = function(){ trying = false; };
+      u.onerror = function(){ trying = false; };
+      trying = true; tries++;
+      origSpeak(u);
+      try { S.resume(); } catch (e) {}
+      setTimeout(function(){
+        trying = false;
+        try { if (!unlocked && (S.speaking || S.pending)) markUnlocked(); } catch (e) {}
+      }, 450);
+    } catch (e) { trying = false; }
+  }
+
+  function localSpeak(u){
+    unlock();
+    try { u.addEventListener('start', function(){ u.__edoStarted = true; markUnlocked(); }); } catch (e) {}
+    // addEventListener が使えない作りでも「始まった」と分かるようにします
+    try {
+      var prevStart = u.onstart;
+      u.onstart = function(e){
+        u.__edoStarted = true; markUnlocked();
+        if (typeof prevStart === 'function') { try { prevStart.call(u, e); } catch (err) {} }
+      };
+    } catch (e) {}
+    var go = function(){
+      try { origSpeak(u); } catch (e) { return; }
+      try { S.resume(); } catch (e) {}
+      setTimeout(function(){
+        try {
+          if (!u.__edoStarted && !u.__edoRetried && !S.speaking && !S.pending) {
+            u.__edoRetried = true; origSpeak(u); S.resume();
+          }
+        } catch (e) {}
+      }, 280);
+    };
+    if (Date.now() - lastCancel < 80) setTimeout(go, 90); else go();
+  }
+
+  // ── 親に代わりに読んでもらう ──
+  function fire(u, type){
+    var ev;
+    try { ev = new Event(type); } catch (e) { ev = { type: type }; }
+    var ok = false;
+    try { u.dispatchEvent(ev); ok = true; } catch (e) {}
+    if (!ok) { try { var h = u['on' + type]; if (typeof h === 'function') h.call(u, ev); } catch (e) {} }
+  }
+  function endOf(id){
+    var w = waiting[id]; if (!w) return;
+    delete waiting[id];
+    if (w.ackTimer) clearTimeout(w.ackTimer);
+    if (w.safeTimer) clearTimeout(w.safeTimer);
+    if (!w.ended) { w.ended = true; fire(w.u, 'end'); }
+  }
+  function giveUp(id){
+    var w = waiting[id]; if (!w) return;
+    delete waiting[id];
+    if (w.ackTimer) clearTimeout(w.ackTimer);
+    if (w.safeTimer) clearTimeout(w.safeTimer);
+    relayOk = false;
+    localSpeak(w.u);
+  }
+  window.addEventListener('message', function(e){
+    var d = e.data; if (!d || typeof d !== 'object') return;
+    var w = d.id ? waiting[d.id] : null;
+    if (d.type === 'EDOGAWA_SPEAK_ACK') {
+      if (w) { w.acked = true; if (w.ackTimer) { clearTimeout(w.ackTimer); w.ackTimer = null; } }
+    } else if (d.type === 'EDOGAWA_SPEAK_START') {
+      if (w && !w.started) { w.started = true; fire(w.u, 'start'); }
+    } else if (d.type === 'EDOGAWA_SPEAK_END') {
+      endOf(d.id);
+    } else if (d.type === 'EDOGAWA_SPEAK_NG') {
+      giveUp(d.id);
+    } else if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || d.type === 'EDOGAWA_AUTO_START') {
+      unlock();
+    }
+  });
+
+  function relay(u){
+    var id = 'mg' + (++seq);
+    var w = { u: u, acked: false, started: false, ended: false };
+    waiting[id] = w;
+    // 親から返事がないときは、これまでどおり自分で読み上げます
+    w.ackTimer = setTimeout(function(){ if (!w.acked && !w.ended) giveUp(id); }, 500);
+    // 合図が返ってこない事故にそなえた安全弁
+    var len = String(u.text || '').length;
+    var ms = Math.round(len / 5 * 1000 / Math.max(0.5, Number(u.rate) || 1)) + 12000;
+    w.safeTimer = setTimeout(function(){ endOf(id); }, ms);
+    try {
+      window.parent.postMessage({
+        type: 'EDOGAWA_SPEAK', id: id,
+        text:   String(u.text == null ? '' : u.text),
+        lang:   u.lang || 'ja-JP',
+        rate:   Number(u.rate) || 1,
+        pitch:  (u.pitch  == null) ? 1 : Number(u.pitch),
+        volume: (u.volume == null) ? 1 : Number(u.volume),
+        voiceName: (u.voice && u.voice.name) || null
+      }, '*');
+    } catch (err) { giveUp(id); }
+  }
+
+  S.cancel = function(){
+    lastCancel = Date.now();
+    var ids = Object.keys(waiting);
+    if (embedded && relayOk) {
+      try { window.parent.postMessage({ type: 'EDOGAWA_SPEAK_CANCEL' }, '*'); } catch (e) {}
+    }
+    try { origCancel(); } catch (e) {}
+    // 止めたぶんは「終わった」ことにして、ゲームの進行が止まらないようにします
+    for (var i = 0; i < ids.length; i++) endOf(ids[i]);
+  };
+
+  S.speak = function(u){
+    if (!u) return;
+    if (embedded && relayOk) { relay(u); return; }
+    localSpeak(u);
+  };
+
+  try { S.getVoices(); } catch (e) {}
+  ['pointerdown','touchstart','touchend','mousedown','click','keydown'].forEach(function(t){
+    try { document.addEventListener(t, unlock, { capture: true, passive: true }); }
+    catch (e) { document.addEventListener(t, unlock, true); }
+  });
+
+  // ── ゲーム側から見た「いましゃべっている／順番待ち」の状態 ──
+  //    親に代わりに読んでもらうと、この画面の speechSynthesis.speaking は
+  //    ずっと false のままになります。
+  //    出前バイクのように「しゃべり終わるまで待つ」つくりのゲームが
+  //    待たずに先へ進んでしまうため、代わりの答えを返すようにします。
+  //   もとの speaking / pending は、この画面のつくりによって
+  //   本体にあったり、おおもと（prototype）にあったりします。
+  //   上書きする前に、どこにあるかを見つけて覚えておきます。
+  function findDesc(key){
+    var o = S;
+    while(o){
+      try{ var d = Object.getOwnPropertyDescriptor(o, key); if(d) return d; }catch(e){}
+      o = Object.getPrototypeOf(o);
+    }
+    return null;
+  }
+  var ORIG_DESC = { speaking: findDesc('speaking'), pending: findDesc('pending') };
+  function nativeFlag(key){
+    var d = ORIG_DESC[key];
+    if(!d) return false;
+    try{ return d.get ? !!d.get.call(S) : !!d.value; }catch(e){ return false; }
+  }
+  function relayCount(onlyStarted){
+    var n = 0;
+    for (var k in waiting){
+      if (!Object.prototype.hasOwnProperty.call(waiting, k)) continue;
+      if (onlyStarted ? waiting[k].started : !waiting[k].started) n++;
+    }
+    return n;
+  }
+  try{
+    Object.defineProperty(S, 'speaking', { configurable: true,
+      get: function(){ return relayCount(true) > 0 || nativeFlag('speaking'); } });
+    Object.defineProperty(S, 'pending', { configurable: true,
+      get: function(){ return relayCount(false) > 0 || nativeFlag('pending'); } });
+  }catch(e){}
+
+  window.__EDOGAWA_SPEECH_BRIDGE = function(){
+    return { 親にお願い: embedded && relayOk, 待っている数: Object.keys(waiting).length, 鍵: unlocked };
+  };
+})();
+</script>
+</body>
+</html>

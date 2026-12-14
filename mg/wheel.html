@@ -1,0 +1,1073 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"wheel",d2:false};</script><script src="mg/mg-common.js?v=1.8.1"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=true;</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>🎡ダイヤと花の大観覧車</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            touch-action: manipulation;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            text-align: center;
+            background-color: #0d47a1;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            overflow: hidden;
+            color: #333;
+        }
+        #app-container {
+            max-width: 480px;
+            height: 100vh;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            background: #fff;
+            position: relative;
+        }
+        #hud {
+            background: linear-gradient(135deg, #0288d1, #01579b);
+            color: white;
+            padding: 8px 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            font-weight: bold;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            z-index: 5;
+        }
+        .hud-item {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+        }
+        /* 【ver1.0.12】速度と乗客は縦に2行で並べます */
+        .hud-stack {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 2px;
+            flex: 0 0 auto;
+        }
+        .hud-stack .hud-item { font-size: 12px; }
+        .hud-name { min-width: 0; flex: 1 1 auto; }
+        /* 【ver1.0.13】ニックネームは最大6文字なので、省略（…）はしません */
+        .hud-name #player-name-display {
+            display: inline-block;
+            white-space: nowrap;
+            vertical-align: bottom;
+        }
+        .hud-money { flex: 0 0 auto; }
+        #canvas-container {
+            flex: 1;
+            position: relative;
+            background: #87ceeb;
+            overflow: hidden;
+        }
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        #controls {
+            padding: 15px;
+            background: #f5f5f5;
+            border-top: 2px solid #e0e0e0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 5;
+        }
+        .btn-stop {
+            width: 85%;
+            max-width: 300px;
+            padding: 16px 0;
+            font-size: 24px;
+            font-weight: 900;
+            color: white;
+            background: linear-gradient(180deg, #ff5252, #d50000);
+            border: none;
+            border-radius: 50px;
+            box-shadow: 0 6px 0 #9b0000, 0 10px 10px rgba(0,0,0,0.2);
+            cursor: pointer;
+            transition: all 0.05s ease;
+            letter-spacing: 2px;
+        }
+        .btn-stop:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #9b0000, 0 4px 5px rgba(0,0,0,0.2);
+        }
+        .btn-stop:disabled {
+            background: #b0bec5;
+            box-shadow: 0 4px 0 #78909c;
+            opacity: 0.7;
+        }
+
+        .modal-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.65);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+        .modal-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .modal-card {
+            background: white;
+            width: 88%;
+            max-width: 380px;
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 15px 30px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+            animation: modalUp 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes modalUp {
+            from { transform: scale(0.8) translateY(20px); }
+            to { transform: scale(1) translateY(0); }
+        }
+        .modal-header {
+            background: linear-gradient(135deg, #e91e63, #c2185b);
+            color: white;
+            padding: 16px;
+            font-size: 20px;
+            font-weight: bold;
+        }
+        .modal-body {
+            padding: 20px;
+            font-size: 15px;
+            line-height: 1.6;
+            color: #424242;
+            text-align: left;
+        }
+        .modal-footer {
+            padding: 12px 20px 18px;
+            background: #fafafa;
+            border-top: 1px solid #eee;
+        }
+        .btn-close {
+            width: 100%;
+            padding: 12px;
+            font-size: 16px;
+            font-weight: bold;
+            color: white;
+            background: #26a69a;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            box-shadow: 0 3px 0 #00796b;
+        }
+        .btn-close:active {
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 #00796b;
+        }
+        .timer-text {
+            font-size: 12px;
+            color: #888;
+            margin-top: 6px;
+            text-align: center;
+        }
+        .result-highlight {
+            font-size: 18px;
+            font-weight: bold;
+            color: #d32f2f;
+            text-align: center;
+            margin: 10px 0;
+            padding: 10px;
+            background: #ffebee;
+            border-radius: 8px;
+        }
+    </style>
+
+<style id="edogawa-mini-common-modal-css">
+/* 江戸川双六：既存ミニゲームの開始／結果モーダルを同じCSSへ統一。モーダル自体は新規作成しない。 */
+/* 【ver1.0.13】カウントダウンはモーダルではないので、背景はぼかしません */
+#start-modal,#result-modal,#modal-overlay,#modal-intro,#modal-clear,#modal-gameover,#game-start-overlay,#game-over-overlay,#kingyo-result-screen{
+  backdrop-filter:blur(10px) !important;
+}
+#start-modal>div,#result-modal>div,#modal-overlay #modal-body,#modal-intro>div,#modal-clear>div,#modal-gameover>div,#game-start-overlay>div,#game-over-overlay>div,#kingyo-result-screen,
+#modal-overlay .modal-content,#modal-overlay .modal-dialog{
+  border:2px solid rgba(245,158,11,.60) !important;
+  border-radius:26px !important;
+  background:linear-gradient(160deg,#172554 0%,#0f172a 58%,#111827 100%) !important;
+  box-shadow:0 24px 70px rgba(0,0,0,.55) !important;
+}
+#start-modal button,#result-modal button,#modal-overlay button,#modal-intro button,#modal-clear button,#modal-gameover button,#game-start-overlay button,#game-over-overlay button,#kingyo-result-screen button{
+  border-radius:15px !important;
+  font-weight:900 !important;
+}
+.edogawa-common-result-info{
+  margin:12px 0 8px;padding:11px 12px;border-radius:15px;
+  background:rgba(2,8,23,.72);border:1px solid rgba(245,158,11,.28);
+  color:#e2e8f0;font-size:13px;line-height:1.65;font-weight:800;text-align:left;
+}
+.edogawa-common-result-info .r{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:7px 0}
+.edogawa-common-result-info .r+.r{border-top:1px solid rgba(148,163,184,.22)}
+.edogawa-common-result-info .k{font-size:12px;font-weight:900;color:#94a3b8;white-space:nowrap}
+.edogawa-common-result-info .v{font-weight:1000;white-space:nowrap;text-align:right}
+.edogawa-common-result-info .reward{color:#fcd34d;font-size:20px;font-weight:1000}
+.edogawa-common-result-info .money{color:#fbbf24;font-size:18px;font-weight:1000}
+.edogawa-common-result-info .delta{color:#cbd5e1;font-size:16px;font-weight:1000}
+.edogawa-common-result-info .delta.minus{color:#fb7185}
+.edogawa-common-result-info .who{font-size:11px;font-weight:800;color:#94a3b8;padding:7px 0 0;
+  border-top:1px solid rgba(148,163,184,.22);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</head>
+<body>
+
+<div id="app-container">
+    <!-- HUD -->
+    <div id="hud">
+        <div class="hud-item hud-name">👤 <span id="player-name-display">プレイヤー</span></div>
+        <div class="hud-item hud-money">💰 <span id="money-display">￥100,000</span></div>
+        <!-- 【ver1.0.12】せまい画面でも崩れないよう、速度の下に乗客を置いて2行にします -->
+        <div class="hud-stack">
+            <div class="hud-item">⚡ 速度: <span id="speed-display">10</span>x</div>
+            <div class="hud-item">👤 <span id="passenger-count">0</span>人 ⏱<span id="wheel-time">60</span>秒</div>
+        </div>
+    </div>
+
+    <!-- Main Canvas -->
+    <div id="canvas-container">
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <!-- Controls -->
+    <div id="controls">
+        <button id="stop-btn" class="btn-stop">ストップ！</button>
+    </div>
+
+    <!-- Start Modal -->
+    <div id="start-modal" class="modal-overlay">
+        <div class="modal-card">
+            <div class="modal-header">🎡ダイヤと花の大観覧車</div>
+            <div class="modal-body">
+                🎡 <b>ゲームルール</b><br>
+                ・高速回転する観覧車を止めよう！<br>
+                ・画面下の客が指定する色と同じゴンドラが、いちばん下の<b>「乗り口」の枠</b>に来たら「ストップ」！<br>
+                ・となりのゴンドラより枠に近ければOK。少しずれていても、ゴンドラは枠の真ん中にもどってから乗り込みます。<br>
+                ・<b>60秒</b>でできるだけ多くの客を乗せよう！<br>
+                ・乗せた人数 × <b>￥1,000</b> がもらえます。<br>
+                ・人数が進むと観覧車のスピードが変化します。
+            </div>
+            <div class="modal-footer">
+                <button id="start-close-btn" class="btn-close">閉じる</button>
+                <div class="timer-text"><span id="start-timer">3</span> 秒後に自動でスタートします</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Result Modal -->
+    <div id="result-modal" class="modal-overlay">
+        <div class="modal-card">
+            <div class="modal-header" id="result-title">結果発表</div>
+            <div class="modal-body" id="result-body">
+                <!-- Dynamic Content -->
+            </div>
+            <div class="modal-footer">
+                <button id="result-close-btn" class="btn-close">閉じる</button>
+                <div class="timer-text"><span id="result-timer">5</span> 秒後に自動で戻ります</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ゴンドラの8色定義
+    const GONDOLA_COLORS = [
+        { name: '赤', hex: '#FF2A6D' },
+        { name: '青', hex: '#0056FF' },
+        { name: '黄', hex: '#FFC800' },
+        { name: '緑', hex: '#05D550' },
+        { name: '紫', hex: '#9D00FF' },
+        { name: '橙', hex: '#FF7000' },
+        { name: '桃', hex: '#FF66C4' },
+        { name: '水色', hex: '#00D2FF' }
+    ];
+
+    const CHARACTERS = ['👧', '🧒', '👶', '👦'];
+    const BASE_ANGULAR_SPEED = 0.005;
+
+    // 江戸川双六との連携状態
+    let integrationMode = false;
+    let integrationPlayerName = '';
+    let integrationAvatar = '';
+    let integrationAutoMode = false;
+
+    // ゲーム状態変数
+    let money = 100000;
+    let integrationRoundStartMoney = 100000;
+    let currentPassengerIndex = 0;
+    // 【ver1.3.6】60秒で何人乗せられるかを競います
+    const GAME_SEC = 60;
+    let gameEndAt = 0, clockTimer = null, finished = false;
+    function secLeft(){ return gameEndAt ? Math.max(0, Math.ceil((gameEndAt - Date.now()) / 1000)) : GAME_SEC; }
+    function startClock(){
+        gameEndAt = Date.now() + (window.__EDOGAWA_SOLO ? 1e12 : GAME_SEC * 1000); finished = false;   // 【ver1.6.2】ミニゲーム集は時間無制限
+        clearInterval(clockTimer);
+        clockTimer = setInterval(() => {
+            const el = document.getElementById('wheel-time');
+            const left = secLeft();
+            if (el) { el.textContent = window.__EDOGAWA_SOLO ? '∞' : left; el.style.color = (!window.__EDOGAWA_SOLO && left <= 10) ? '#ef4444' : ''; }
+            if (left <= 0 && !isEvaluating) timeUp();
+        }, 200);
+    }
+    function timeUp(){
+        if (finished) return;
+        finished = true;
+        clearInterval(clockTimer); clockTimer = null;
+        clearInterval(fluctuationInterval);
+        clearInterval(autoStopTimer); autoStopTimer = null;
+        isSpinning = false; isEvaluating = false;
+        stopBtn.disabled = true;
+        showResultModal();
+    }
+    let successCount = 0;
+    let currentSpeedMultiplier = 10;
+    let angle = 0;
+    let isSpinning = true;
+    let isEvaluating = false;
+    let snapTo = null;   // 【ver1.6.1】OKのとき、ゴンドラを乗り口の真ん中へもどしてから乗せます
+
+    // 現在の乗客情報
+    let currentCustomer = {
+        emoji: '👧',
+        targetColor: GONDOLA_COLORS[0],
+        x: -50,
+        targetX: 60,
+        y: 0,
+        status: 'waiting',
+        bubbleText: ''
+    };
+
+    let fluctuationInterval = null;
+    let autoCloseTimer = null;
+
+    // DOM要素参照
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const moneyDisplay = document.getElementById('money-display');
+    const speedDisplay = document.getElementById('speed-display');
+    const passengerCountDisplay = document.getElementById('passenger-count');
+    const stopBtn = document.getElementById('stop-btn');
+
+    const startModal = document.getElementById('start-modal');
+    const resultModal = document.getElementById('result-modal');
+
+    function setIntegrationMoney(value) {
+        money = Math.max(0, Number(value) || 0);
+        integrationRoundStartMoney = money;
+        moneyDisplay.textContent = `￥${money.toLocaleString()}`;
+    }
+
+    function setIntegrationPlayer(name, avatar) {
+        integrationMode = true;
+        integrationPlayerName = String(name || 'プレイヤー');
+        integrationAvatar = String(avatar || '');
+        const el = document.getElementById('player-name-display');
+        // 【ver1.0.13】ヘッダーにはすでに 👤 があるので、アイコンは重ねません
+        if (el) el.textContent = integrationPlayerName;
+    }
+
+    let autoStopTimer = null;
+    function scheduleAutoStop() {
+        clearInterval(autoStopTimer);
+        if (!integrationAutoMode) return;
+        const startedAt = Date.now();
+        autoStopTimer = setInterval(() => {
+            if (!isSpinning || isEvaluating || finished) {
+                clearInterval(autoStopTimer);
+                autoStopTimer = null;
+                return;
+            }
+            const targetIndex = GONDOLA_COLORS.findIndex(c => c.name === currentCustomer.targetColor.name);
+            const step = Math.PI * 2 / GONDOLA_COLORS.length;
+            let diff = (angle + targetIndex * step) % (Math.PI * 2);
+            if (diff < 0) diff += Math.PI * 2;
+            diff = Math.abs(diff - Math.PI / 2);
+            if (diff > Math.PI) diff = Math.PI * 2 - diff;
+            if (diff < 0.045 || Date.now() - startedAt > 6500) {
+                clearInterval(autoStopTimer);
+                autoStopTimer = null;
+                stopBtn.click();
+            }
+        }, 10);
+    }
+
+    function resizeCanvas() {
+        const container = document.getElementById('canvas-container');
+        canvas.width = container.clientWidth;
+        canvas.height = container.clientHeight;
+        currentCustomer.y = canvas.height - 45;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function showStartModal() {
+        startModal.classList.add('active');
+        let countdown = 3;
+        document.getElementById('start-timer').textContent = countdown;
+
+        clearInterval(autoCloseTimer);
+        autoCloseTimer = setInterval(() => {
+            countdown--;
+            document.getElementById('start-timer').textContent = countdown;
+            if (countdown <= 0) {
+                closeStartModal();
+            }
+        }, 1000);
+    }
+
+    function closeStartModal() {
+        clearInterval(autoCloseTimer);
+        startModal.classList.remove('active');
+        resetGameRound();
+    }
+
+    document.getElementById('start-close-btn').addEventListener('click', closeStartModal);
+
+    function showResultModal() {
+        resultModal.classList.add('active');
+        
+        const missCount = Math.max(0, currentPassengerIndex + (isEvaluating ? 1 : 0) - successCount);
+        const missPenalty = 0;
+        const isClear = successCount > 0;
+        const bonus = 0;
+        const delta = successCount * 1000;              // 乗せた人数 × ￥1,000
+        money = Math.max(0, money + delta);
+        moneyDisplay.textContent = `￥${money.toLocaleString()}`;
+
+        if (integrationMode && window.parent !== window) {
+            window.parent.postMessage({
+                type: 'EDOGAWA_MINIGAME_RESULT',
+                game: 'wheel',
+                delta,
+                success: successCount,
+                people: successCount, seconds: GAME_SEC,
+                detail: `${(window.__EDOGAWA_SOLO?'':'60秒で ')}${successCount}人 乗せました（1人 ￥1,000）`,
+                missCount,
+                bonus,
+                missPenalty
+            }, '*');
+        }
+
+        const resultTitle = document.getElementById('result-title');
+        const resultBody = document.getElementById('result-body');
+
+        resultTitle.textContent = isClear ? (window.__EDOGAWA_SOLO ? '🎡 おつかれさまでした！' : '⏱ タイムアップ！') : '😭 だれも乗せられなかった...';
+        resultTitle.style.background = isClear ? 'linear-gradient(135deg, #4caf50, #2e7d32)' : 'linear-gradient(135deg, #f44336, #c62828)';
+
+        resultBody.innerHTML = `
+            ${window.__EDOGAWA_SOLO ? '' : '60秒で'}乗せた人数: <b>${successCount} 人</b><br>
+            🎁 乗せた人数 × ￥1,000: <b>+￥${delta.toLocaleString()}</b><br>
+            <div class="result-highlight">
+                現在の所持金: ￥${money.toLocaleString()}
+            </div>
+        `;
+
+        let countdown = 5;
+        document.getElementById('result-timer').textContent = countdown;
+
+        clearInterval(autoCloseTimer);
+        autoCloseTimer = setInterval(() => {
+            countdown--;
+            document.getElementById('result-timer').textContent = countdown;
+            if (countdown <= 0) {
+                closeResultModal();
+            }
+        }, 1000);
+    }
+
+    function closeResultModal() {
+        clearInterval(autoCloseTimer);
+        clearInterval(autoStopTimer);
+        autoStopTimer = null;
+        resultModal.classList.remove('active');
+        if (integrationMode && window.parent !== window) {
+            window.parent.postMessage({type:'EDOGAWA_MINIGAME_CLOSE', game:'wheel'}, '*');
+            return;
+        }
+        showStartModal();
+    }
+
+    document.getElementById('result-close-btn').addEventListener('click', closeResultModal);
+
+    function resetGameRound() {
+        currentPassengerIndex = 0;
+        successCount = 0;
+        isSpinning = true;
+        isEvaluating = false;
+        passengerCountDisplay.textContent = '0';
+        startClock();
+        setupPassenger(0);
+    }
+
+    function setupPassenger(index) {
+        currentPassengerIndex = index;
+        passengerCountDisplay.textContent = `${successCount}`;
+        isSpinning = true;
+        isEvaluating = false;
+        stopBtn.disabled = false;
+
+        const emoji = CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)];
+        const targetColor = GONDOLA_COLORS[Math.floor(Math.random() * GONDOLA_COLORS.length)];
+        
+        currentCustomer = {
+            emoji: emoji,
+            targetColor: targetColor,
+            x: -50,
+            targetX: 65,
+            y: canvas.height - 45,
+            status: 'waiting',
+            bubbleText: `${targetColor.name}に乗りたい`
+        };
+
+        // 速度管理ルール
+        clearInterval(fluctuationInterval);
+        const k = index % 5;
+        if (k === 0) {
+            currentSpeedMultiplier = 10;
+        } else if (k === 1) {
+            currentSpeedMultiplier = 12;
+        } else if (k === 2) {
+            updateFluctuatingSpeed();
+            fluctuationInterval = setInterval(updateFluctuatingSpeed, 1000);
+        } else if (k === 3) {
+            currentSpeedMultiplier = 10;
+        } else {
+            currentSpeedMultiplier = 12;
+        }
+
+        speedDisplay.textContent = currentSpeedMultiplier;
+        scheduleAutoStop();
+    }
+
+    function updateFluctuatingSpeed() {
+        if (currentPassengerIndex % 5 === 2 && isSpinning) {
+            currentSpeedMultiplier = Math.floor(Math.random() * 6) + 5; // 5~10
+            speedDisplay.textContent = currentSpeedMultiplier;
+        }
+    }
+
+    stopBtn.addEventListener('click', () => {
+        if (!isSpinning || isEvaluating || finished) return;
+        
+        isSpinning = false;
+        isEvaluating = true;
+        stopBtn.disabled = true;
+        clearInterval(fluctuationInterval);
+
+        const gondolaCount = GONDOLA_COLORS.length;
+        const targetAngle = Math.PI / 2; // 真下（乗車位置）
+
+        let minDiff = Infinity;
+        let selectedColor = null;
+
+        for (let i = 0; i < gondolaCount; i++) {
+            let gondolaAngle = (angle + (i * (Math.PI * 2 / gondolaCount))) % (Math.PI * 2);
+            if (gondolaAngle < 0) gondolaAngle += Math.PI * 2;
+
+            let diff = Math.abs(gondolaAngle - targetAngle);
+            if (diff > Math.PI) diff = Math.PI * 2 - diff;
+
+            if (diff < minDiff) {
+                minDiff = diff;
+                selectedColor = GONDOLA_COLORS[i];
+            }
+        }
+
+        // 判定処理
+        if (selectedColor.name === currentCustomer.targetColor.name) {
+            // 【ver1.6.1】少し早い・少し過ぎたOKでも、乗り口の真ん中（真下）にゴンドラを合わせます
+            {
+                const step = Math.PI * 2 / gondolaCount;
+                const idx = GONDOLA_COLORS.indexOf(selectedColor);
+                let d = (targetAngle - (angle + idx * step)) % (Math.PI * 2);
+                if (d > Math.PI) d -= Math.PI * 2;
+                if (d < -Math.PI) d += Math.PI * 2;
+                snapTo = angle + d;
+            }
+            successCount++;
+            passengerCountDisplay.textContent = `${successCount}`;
+            currentCustomer.status = 'success';
+            currentCustomer.bubbleText = '♪';
+        } else {
+            currentCustomer.status = 'failed';
+            currentCustomer.bubbleText = '💢';
+        }
+
+        setTimeout(() => {
+            if (finished) return;
+            if (secLeft() > 0) {
+                setupPassenger(currentPassengerIndex + 1);
+            } else {
+                isEvaluating = false;
+                timeUp();
+            }
+        }, 1100);
+    });
+
+    // 【ver1.4.2】回転・人の動きは「経過時間」で進めます（遅い端末でも回る速さ・時間あたりの人数が同じになるように）
+    let lastFrameAt = 0;
+    function draw(ts) {
+        const nowT = (typeof ts === 'number') ? ts : performance.now();
+        const dt = lastFrameAt ? Math.min(4, Math.max(0, (nowT - lastFrameAt) / (1000 / 60))) : 1;   // 60fps のときに 1
+        lastFrameAt = nowT;
+        const ease = (k) => 1 - Math.pow(1 - k, dt);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const width = canvas.width;
+        const height = canvas.height;
+
+        // 地面の位置
+        const groundY = height - 60;
+
+        // ゴンドラサイズをさらに2倍（特大化）
+        const gondolaRadius = 60;
+        const gondolaCenterY = 20;
+
+        // 観覧車半径（変更前と同じ。横のはみ出し具合を変えないため）
+        const radius = Math.min(width * 0.40, height * 0.28);
+
+        // 一番下のゴンドラが地面すれすれに着く位置を基準にしつつ、
+        // 上に余った空のぶんだけ観覧車全体を持ち上げる（支柱がそのぶん伸びる）。
+        let centerY = groundY - radius - gondolaCenterY - gondolaRadius + 5;
+        const TOP_MARGIN = 74;                       // 上部の表示ぶんだけ空ける
+        const wheelTop = centerY - radius - gondolaRadius;
+        const lift = Math.max(0, wheelTop - TOP_MARGIN);
+        centerY -= lift;
+        const centerX = width / 2;
+
+        // --- A. 背景 (空グラデーション) ---
+        let bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+        bgGrad.addColorStop(0, '#4fc3f7');
+        bgGrad.addColorStop(0.6, '#e0f7fa');
+        bgGrad.addColorStop(1, '#ffffff');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        // --- B. 地面・花畑 ---
+        ctx.fillStyle = '#7cb342';
+        ctx.fillRect(0, groundY, width, height - groundY);
+
+        ctx.fillStyle = '#689f38';
+        ctx.beginPath();
+        ctx.ellipse(width / 2, groundY + 10, width * 0.7, 40, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 花々
+        const flowerColors = ['#e91e63', '#ff1744', '#9c27b0', '#ffffff', '#ff9800'];
+        for (let i = 0; i < 35; i++) {
+            let fx = (Math.sin(i * 99) * 0.5 + 0.5) * width;
+            let fy = groundY + 15 + (Math.cos(i * 33) * 0.5 + 0.5) * 35;
+            ctx.fillStyle = flowerColors[i % flowerColors.length];
+            ctx.beginPath();
+            ctx.arc(fx, fy, 4 + (i % 3), 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // --- C. 観覧車の支柱 ---
+        ctx.strokeStyle = '#cfd8dc';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(centerX, centerY);
+        ctx.lineTo(centerX - radius * 0.55, groundY);
+        ctx.moveTo(centerX, centerY);
+        ctx.lineTo(centerX + radius * 0.55, groundY);
+        ctx.stroke();
+
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(centerX - radius * 0.3, centerY + (groundY - centerY) * 0.55);
+        ctx.lineTo(centerX + radius * 0.3, centerY + (groundY - centerY) * 0.55);
+        ctx.stroke();
+
+        // --- D. 観覧車回転軸 ---
+        if (isSpinning) {
+            angle += BASE_ANGULAR_SPEED * currentSpeedMultiplier * dt;
+            snapTo = null;
+        } else if (snapTo !== null) {
+            const sd = snapTo - angle;
+            if (Math.abs(sd) < 0.002) { angle = snapTo; snapTo = null; }
+            else angle += sd * ease(0.28);
+        }
+
+        const gondolaCount = GONDOLA_COLORS.length;
+
+        // ホイールリング
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius * 0.65, 0, Math.PI * 2);
+        ctx.arc(centerX, centerY, radius * 0.3, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // スポークと2倍特大ゴンドラ
+        for (let i = 0; i < gondolaCount; i++) {
+            let gondolaAngle = angle + (i * (Math.PI * 2 / gondolaCount));
+            let gx = centerX + radius * Math.cos(gondolaAngle);
+            let gy = centerY + radius * Math.sin(gondolaAngle);
+
+            // スポーク
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(centerX, centerY);
+            ctx.lineTo(gx, gy);
+            ctx.stroke();
+
+            // 特大ゴンドラ
+            ctx.save();
+            ctx.translate(gx, gy);
+
+            // アーム
+            ctx.strokeStyle = '#78909c';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(0, gondolaCenterY);
+            ctx.stroke();
+
+            // 客車本体（ドーム型）
+            const col = GONDOLA_COLORS[i];
+            
+            // 外形本体
+            ctx.fillStyle = col.hex;
+            ctx.beginPath();
+            ctx.arc(0, gondolaCenterY, gondolaRadius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            // 屋根のフチ飾り
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.ellipse(0, gondolaCenterY - gondolaRadius + 10, gondolaRadius - 6, 10, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 窓 (大きな窓)
+            ctx.fillStyle = '#e0f7fa';
+            ctx.beginPath();
+            ctx.arc(0, gondolaCenterY, gondolaRadius * 0.55, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // 色の名前テキスト (特大表示で視認性向上)
+            ctx.fillStyle = '#111111';
+            ctx.font = 'bold 22px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(col.name, 0, gondolaCenterY);
+
+            ctx.restore();
+        }
+
+        // 【ver1.6.1】乗り口の枠（いちばん下のゴンドラが入るところ）
+        {
+            const fx = centerX, fy = centerY + radius + gondolaCenterY;
+            const fw = gondolaRadius * 2 + 22, fh = gondolaRadius * 2 + 22;
+            const ok = currentCustomer.status === 'success';
+            ctx.save();
+            ctx.lineWidth = 5;
+            ctx.setLineDash([12, 8]);
+            ctx.strokeStyle = ok ? '#22c55e' : '#f59e0b';
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(fx - fw / 2, fy - fh / 2, fw, fh, 16); else ctx.rect(fx - fw / 2, fy - fh / 2, fw, fh);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            // 「乗り口」の札
+            ctx.font = 'bold 15px sans-serif';
+            const lw = ctx.measureText('乗り口').width + 18;
+            ctx.fillStyle = ok ? '#22c55e' : '#f59e0b';
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(fx + fw / 2 - lw - 6, fy - fh / 2 - 12, lw, 24, 8); else ctx.rect(fx + fw / 2 - lw - 6, fy - fh / 2 - 12, lw, 24);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('乗り口', fx + fw / 2 - lw / 2 - 6, fy - fh / 2);
+            ctx.restore();
+        }
+
+        // 中心軸
+        ctx.fillStyle = '#0288d1';
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        // --- E. キャラクター & 吹き出し描画 ---
+        if (currentCustomer.status === 'waiting') {
+            currentCustomer.x += (currentCustomer.targetX - currentCustomer.x) * ease(0.15);
+        } else if (currentCustomer.status === 'success' && snapTo === null) {
+            // 地上のゴンドラへ乗り込み（【ver1.6.1】ゴンドラが乗り口の真ん中にもどってから）
+            currentCustomer.x += (centerX - currentCustomer.x) * ease(0.1);
+            currentCustomer.y += (centerY + radius + gondolaCenterY - currentCustomer.y) * ease(0.1);
+        } else if (currentCustomer.status === 'failed') {
+            currentCustomer.x -= 7 * dt;
+        }
+
+        const cx = currentCustomer.x;
+        const cy = currentCustomer.y;
+
+        // キャラクター本体
+        ctx.font = '48px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(currentCustomer.emoji, cx, cy);
+
+        // 吹き出し描画 (一体化パスにより黒線・歪みを完全解消)
+        if (cx > 10) {
+            ctx.save();
+            ctx.font = 'bold 16px sans-serif';
+            const textMetrics = ctx.measureText(currentCustomer.bubbleText);
+            const bubbleWidth = textMetrics.width + 28;
+            const bubbleHeight = 38;
+            
+            // 吹き出し位置（画面端からはみ出さないよう調整）
+            const bx = Math.max(10, Math.min(cx - bubbleWidth / 2, width - bubbleWidth - 10));
+            const by = cy - 85;
+
+            const r = 10;
+            // キャラクター頭上へ向かう三角しっぽの先端座標
+            const xt = Math.max(bx + 15, Math.min(cx, bx + bubbleWidth - 15));
+            const yt = cy - 36;
+            const x1 = xt - 10;
+            const x2 = xt + 10;
+
+            // 角丸四角形と三角しっぽを単一の連続パスとして描画
+            ctx.beginPath();
+            ctx.moveTo(bx + r, by);
+            ctx.lineTo(bx + bubbleWidth - r, by);
+            ctx.arcTo(bx + bubbleWidth, by, bx + bubbleWidth, by + r, r);
+            ctx.lineTo(bx + bubbleWidth, by + bubbleHeight - r);
+            ctx.arcTo(bx + bubbleWidth, by + bubbleHeight, bx + bubbleWidth - r, by + bubbleHeight, r);
+            ctx.lineTo(x2, by + bubbleHeight);
+            ctx.lineTo(xt, yt);
+            ctx.lineTo(x1, by + bubbleHeight);
+            ctx.lineTo(bx + r, by + bubbleHeight);
+            ctx.arcTo(bx, by + bubbleHeight, bx, by + bubbleHeight - r, r);
+            ctx.lineTo(bx, by + r);
+            ctx.arcTo(bx, by, bx + r, by, r);
+            ctx.closePath();
+
+            // 白塗りつぶし＋黒枠線でクッキリと描画
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.strokeStyle = '#222222';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            // 吹き出しテキスト
+            ctx.fillStyle = currentCustomer.status === 'failed' ? '#d32f2f' : '#111111';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(currentCustomer.bubbleText, bx + bubbleWidth / 2, by + bubbleHeight / 2);
+            ctx.restore();
+        }
+
+        requestAnimationFrame(draw);
+    }
+
+    // 江戸川双六との連携
+    window.addEventListener('message', (e) => {
+        const d = e.data || {};
+        if (d.type === 'EDOGAWA_SET_MONEY') setIntegrationMoney(d.money);
+        if (d.type === 'EDOGAWA_SET_PLAYER') setIntegrationPlayer(d.playerName, d.avatar);
+        if (d.type === 'EDOGAWA_AUTO_START' && d.auto) {
+            integrationMode = true;
+            integrationAutoMode = true;
+            setTimeout(() => {
+                if (document.getElementById('start-modal')?.classList.contains('active')) {
+                    closeStartModal();
+                } else {
+                    scheduleAutoStop();
+                }
+            }, 350);
+        }
+    });
+
+    // ゲーム起動
+    showStartModal();
+    draw();
+
+</script>
+
+
+
+<script id="edogawa-common-start-bridge">
+window.__EDOGAWA_COMMON_START_SENT=false;
+(function(){
+  // 親から「スタート」の合図が来たら、開始ボタンを押してゲームを始める。
+  // 実際に押せるまで最大12秒くりかえし探します（以前は1回で諦めていました）。
+  var IDS=["start-close-btn"];                 // このゲームの開始ボタン
+  var MODALS=["start-modal"];           // このゲームの開始モーダル
+  var RE=/(ゲーム開始|ゲームスタート|スタート|始める|開始|出発|プレイ|勤務開始|業務を開始|離陸|ミッション|とじる|閉じる|すくい始める|はじめる|OK)/;
+  var timer=null, tries=0, asked=false;
+  function shown(el){
+    if(!el) return false;
+    try{
+      var cs=getComputedStyle(el);
+      if(cs.display==='none'||cs.visibility==='hidden'||cs.opacity==='0') return false;
+      if(el.classList.contains('hidden')||el.classList.contains('opacity-0')) return false;
+      return true;
+    }catch(e){ return false; }
+  }
+  function clickable(el){ return !!el && !el.disabled && shown(el); }
+  function pick(){
+    var i,el;
+    for(i=0;i<IDS.length;i++){ el=document.getElementById(IDS[i]); if(clickable(el)) return el; }
+    var all=[].slice.call(document.querySelectorAll('button,[role="button"]')).filter(clickable);
+    for(i=0;i<all.length;i++){
+      if(RE.test(String(all[i].innerText||all[i].textContent||'').replace(/\s+/g,''))) return all[i];
+    }
+    // 最後の手段：開始モーダルの中にある最後のボタン（たいてい主ボタン）
+    for(i=0;i<MODALS.length;i++){
+      var m=document.getElementById(MODALS[i]);
+      if(!shown(m)) continue;
+      var bs=[].slice.call(m.querySelectorAll('button,[role="button"]')).filter(clickable);
+      if(bs.length) return bs[bs.length-1];
+    }
+    return null;
+  }
+  function attempt(){
+    tries++;
+    var t=null;
+    try{ t=pick(); }catch(err){ t=null; }
+    if(t){
+      try{ t.click(); }catch(err){ console.error('[Edogawa start bridge]',err); }
+      window.__EDOGAWA_COMMON_START_SENT=true;
+      if(timer){clearInterval(timer);timer=null;}
+      return true;
+    }
+    if(tries>60){                 // 12秒あきらめ。親に知らせて画面が止まるのを防ぐ。
+      if(timer){clearInterval(timer);timer=null;}
+      try{ window.parent.postMessage({type:'EDOGAWA_MINIGAME_START_FAILED',game:"wheel"},'*'); }catch(err){}
+    }
+    return false;
+  }
+  window.addEventListener('message',function(e){
+    var d=e.data||{};
+    if(d.type!=='EDOGAWA_COMMON_MINIGAME_START' && !(d.type==='EDOGAWA_AUTO_START'&&d.auto)) return;
+    if(window.__EDOGAWA_COMMON_START_SENT||asked) return;
+    asked=true; tries=0;
+    if(attempt()) return;
+    timer=setInterval(attempt,200);
+  });
+})();
+</script>
+
+<script id="edogawa-common-result-bridge">
+(function(){
+  'use strict';
+  const GAME="wheel";
+  const resultIds=["result-modal"];
+  function visible(el){if(!el)return false;const cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&!el.classList.contains('hidden')&&!el.classList.contains('opacity-0');}
+  function findResult(){let first=null;for(const id of resultIds){const el=document.getElementById(id);if(!el)continue;if(!first)first=el;if(visible(el)||el.classList.contains('show')||el.classList.contains('active'))return el;}return first;}
+  function fmt(n){n=Math.round(Number(n)||0);return n<0?`-￥${Math.abs(n).toLocaleString('ja-JP')}`:`￥${n.toLocaleString('ja-JP')}`;}
+  function ensureInfo(d){const modal=findResult();if(!modal)return;let box=modal.querySelector('.edogawa-common-result-info');if(!box){box=document.createElement('div');box.className='edogawa-common-result-info';const bs=modal.querySelectorAll('button');const last=bs.length?bs[bs.length-1]:null;if(last&&last.parentNode)last.parentNode.insertBefore(box,last);else modal.appendChild(box);}const reward=Number(d.reward??d.prize??0),money=Number(d.money??0),delta=Number(d.delta??reward);const rewardText=reward>0?`＋${fmt(reward)}`:fmt(reward);const deltaText=delta>0?`＋${fmt(delta)}`:fmt(delta);box.innerHTML=`<div class="r"><span class="k">賞金・報酬</span><span class="v reward">${rewardText}</span></div>`+`<div class="r"><span class="k">今回の収支</span><span class="v delta${delta<0?' minus':''}">${deltaText}</span></div>`+`<div class="r"><span class="k">所持金</span><span class="v money">${fmt(money)}</span></div>`+`<div class="who">${d.playerName||'プレイヤー'}</div>`;}
+  function revealExistingResult(d){
+    if(GAME==='hide'){
+      const rm=document.getElementById('resultModal');
+      if(rm){rm.style.display='block';rm.classList.add('show');const tx=document.getElementById('resultText');if(tx)tx.innerHTML=`${d.success===false?'時間切れ':'結果'}：<b>${String(d.detail||'').replace(/[<>]/g,'')}</b>`;ensureInfo(d);return;}
+      const lm=document.getElementById('loading');if(lm){lm.style.display='flex';ensureInfo(d);}
+      return;
+    }
+    const modal=findResult();if(!modal)return;
+    modal.classList.remove('hidden');modal.classList.add('show');modal.classList.add('active');
+    if(GAME==='delivery'){document.getElementById('result-emoji')?.replaceChildren(document.createTextNode(d.success===false?'⚠️':'🎉'));document.getElementById('result-title')?.replaceWith(Object.assign(document.getElementById('result-title').cloneNode(true),{textContent:d.success===false?'配達終了':'配達クリア！'}));document.getElementById('retry-btn')?.classList.add('hidden');document.getElementById('res-next-info')?.classList.add('hidden');document.getElementById('hud-overlay')?.classList.add('hidden');}
+    if(GAME==='kanken'){document.getElementById('start-modal')?.classList.add('hidden');const sc=document.getElementById('final-score-display');if(sc)sc.innerHTML=`${Number(d.score)||0} <span class="text-base text-slate-600">点</span>`;}
+    ensureInfo(d);
+  }
+  function postResult(d){try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_RESULT',game:GAME,score:Number(d.score)||0,delta:Number(d.delta??d.reward)||0,prize:Number(d.reward??d.prize)||0,success:d.success!==false,detail:d.detail||'CPU自動結果'},'*')}catch(e){}}
+  function showCpuResult(d){revealExistingResult(d);postResult(d);}
+  function hideAndNotify(){
+    if(GAME==='hide'){document.getElementById('loading')?.style.setProperty('display','none');const rm=document.getElementById('resultModal');if(rm){rm.classList.remove('show');rm.style.display='none';}}
+    else if(GAME==='bus'){document.getElementById('modal-clear')?.classList.add('hidden');document.getElementById('modal-gameover')?.classList.add('hidden');}
+    else if(GAME==='kingyo'){document.getElementById('kingyo-result-screen')?.classList.add('hidden');document.getElementById('game-over-overlay')?.classList.add('hidden');}
+    else {const modal=findResult();if(modal){modal.classList.add('hidden');modal.classList.remove('show');modal.classList.remove('active');modal.style.display='none';}}
+    try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_CLOSE',game:GAME},'*')}catch(e){}
+  }
+  window.addEventListener('message',function(e){const d=e.data||{};if(d.type==='EDOGAWA_COMMON_RESULT_INFO'&&d.game===GAME){ensureInfo(d);return;}if(d.type==='EDOGAWA_COMMON_CPU_RESULT'&&d.game===GAME){showCpuResult(d);return;}if(d.type==='EDOGAWA_COMMON_RESULT_CLOSE'&&d.game===GAME)hideAndNotify();});
+})();
+</script>
+
+<script id="edogawa-modal-ghost">
+(function(){
+  'use strict';
+  // v140: 双六に組み込んで遊ぶときは、このゲーム自身の「開始」「結果」モーダルを
+  //   画面の外へ逃がします。親（双六）が共通のモーダル（✕＋プログレスバー）を
+  //   出すので、子のモーダルが一瞬ちらつくのを防ぎます。
+  //   ※押せる状態は保つので、親からの自動スタートはこれまでどおり動きます。
+  if (window.parent === window) return;
+  var START = ["start-modal"];
+  var RESULT = ["result-modal"];
+  var SHARED = START.some(function(x){ return RESULT.indexOf(x) >= 0; });
+  var st = document.createElement('style');
+  st.textContent = '.edo-mg-ghost{position:fixed !important;left:-20000px !important;top:0 !important;'
+    + 'width:100vw !important;height:100vh !important;pointer-events:none !important;}';
+  (document.head || document.documentElement).appendChild(st);
+  var phase = 'start';
+  function set(list, on){
+    for (var i = 0; i < list.length; i++){
+      var el = document.getElementById(list[i]);
+      if (!el) continue;
+      if (on) el.classList.add('edo-mg-ghost'); else el.classList.remove('edo-mg-ghost');
+    }
+  }
+  function apply(){
+    if (phase === 'start' || phase === 'result'){ set(START, true); set(RESULT, true); return; }
+    set(START, true);                       // 開始モーダルはもう出しません
+    set(RESULT, !SHARED);                   // 兼用の画面は、結果が出るまでそのまま
+  }
+  apply();
+  setInterval(apply, 120);
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || (d.type === 'EDOGAWA_AUTO_START' && d.auto)){
+      setTimeout(function(){ if (phase === 'start'){ phase = 'play'; apply(); } }, 700);
+      return;
+    }
+    if (d.type === 'EDOGAWA_COMMON_RESULT_INFO' || d.type === 'EDOGAWA_COMMON_CPU_RESULT'){
+      phase = 'result'; apply(); return;
+    }
+  });
+  window.__EDOGAWA_MODAL_GHOST = function(){ return {phase: phase, start: START, result: RESULT}; };
+})();
+</script>
+<script id="edogawa-solo-unlimited">
+/* 【ver1.6.2】ミニゲーム集（minigames.html 単体）だけ制限時間なし。終わるときは上の「■ 終了」（または ✕）で、そこまでの結果になります */
+(function(){ if(!window.__EDOGAWA_SOLO) return;
+ window.addEventListener('message',function(e){ var d=e.data||{}; if(d.type!=='EDOGAWA_FORCE_END') return; try{ if(!finished && gameEndAt) timeUp(); }catch(err){} });
+ function f(){ var t=document.getElementById('wheel-time'); if(t){ t.textContent='∞'; var nx=t.nextSibling; if(nx && nx.nodeType===3) nx.nodeValue=nx.nodeValue.replace('秒',''); }
+   var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),n; while((n=w.nextNode())){ if(n.nodeValue.indexOf('60秒で')>=0) n.nodeValue=n.nodeValue.replace('60秒で','時間無制限で'); } }
+ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',f); else f(); })();
+</script>
+</body>
+</html>

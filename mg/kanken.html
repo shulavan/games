@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"kanken",d2:false};</script><script src="mg/mg-common.js?v=1.8.1"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=true;</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>いきなり漢字書き取りテスト</title>
+<!-- Tailwind CSS CDN -->
+<link rel="stylesheet" href="mg/mg-common.css?v=1.8.1">
+<!-- Google Fonts: Noto Serif JP (太字明朝体) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@700;900&display=swap" rel="stylesheet">
+<style>
+body {
+    font-family: 'Noto Serif JP', 'Yu Mincho', 'YuMincho', 'Hiragino Mincho ProN', 'MS PMincho', serif;
+    font-weight: 700;
+    touch-action: manipulation;
+}
+.kanji-canvas-container {
+    position: relative;
+    background-color: #ffffff;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+}
+.grid-line-h, .grid-line-v {
+    position: absolute;
+    pointer-events: none;
+    z-index: 1;
+}
+.grid-line-h {
+    top: 50%;
+    left: 0;
+    right: 0;
+    border-top: 2px dashed #cbd5e1;
+    transform: translateY(-50%);
+}
+.grid-line-v {
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    border-left: 2px dashed #cbd5e1;
+    transform: translateX(-50%);
+}
+@keyframes popIn {
+    0% { transform: scale(0.2); opacity: 0; }
+    70% { transform: scale(1.15); }
+    100% { transform: scale(1); opacity: 1; }
+}
+.pop-in {
+    animation: popIn 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+.question-sentence {
+    word-break: break-all;
+    overflow-wrap: anywhere;
+    line-break: loose;
+    text-align: left;
+}
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none !important;
+}
+</style>
+
+<style id="edogawa-mini-common-modal-css">
+/* 江戸川双六：既存ミニゲームの開始／結果モーダルを同じCSSへ統一。モーダル自体は新規作成しない。 */
+/* 【ver1.0.13】カウントダウンはモーダルではないので、背景はぼかしません */
+#start-modal,#result-modal,#modal-overlay,#modal-intro,#modal-clear,#modal-gameover,#game-start-overlay,#game-over-overlay,#kingyo-result-screen{
+  backdrop-filter:blur(10px) !important;
+}
+#start-modal>div,#result-modal>div,#modal-overlay #modal-body,#modal-intro>div,#modal-clear>div,#modal-gameover>div,#game-start-overlay>div,#game-over-overlay>div,#kingyo-result-screen,
+#modal-overlay .modal-content,#modal-overlay .modal-dialog{
+  border:2px solid rgba(245,158,11,.60) !important;
+  border-radius:26px !important;
+  background:linear-gradient(160deg,#172554 0%,#0f172a 58%,#111827 100%) !important;
+  box-shadow:0 24px 70px rgba(0,0,0,.55) !important;
+}
+#start-modal button,#result-modal button,#modal-overlay button,#modal-intro button,#modal-clear button,#modal-gameover button,#game-start-overlay button,#game-over-overlay button,#kingyo-result-screen button{
+  border-radius:15px !important;
+  font-weight:900 !important;
+}
+.edogawa-common-result-info{
+  margin:12px 0 8px;padding:11px 12px;border-radius:15px;
+  background:rgba(2,8,23,.72);border:1px solid rgba(245,158,11,.28);
+  color:#e2e8f0;font-size:13px;line-height:1.65;font-weight:800;text-align:left;
+}
+.edogawa-common-result-info .r{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:7px 0}
+.edogawa-common-result-info .r+.r{border-top:1px solid rgba(148,163,184,.22)}
+.edogawa-common-result-info .k{font-size:12px;font-weight:900;color:#94a3b8;white-space:nowrap}
+.edogawa-common-result-info .v{font-weight:1000;white-space:nowrap;text-align:right}
+.edogawa-common-result-info .reward{color:#fcd34d;font-size:20px;font-weight:1000}
+.edogawa-common-result-info .money{color:#fbbf24;font-size:18px;font-weight:1000}
+.edogawa-common-result-info .delta{color:#cbd5e1;font-size:16px;font-weight:1000}
+.edogawa-common-result-info .delta.minus{color:#fb7185}
+.edogawa-common-result-info .who{font-size:11px;font-weight:800;color:#94a3b8;padding:7px 0 0;
+  border-top:1px solid rgba(148,163,184,.22);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+<style>
+  .kanken-blank{display:inline-block;padding:0 .12em;font-weight:900;color:#4338ca;
+    border-bottom:3px solid #6366f1;background:linear-gradient(transparent 62%,rgba(99,102,241,.22) 62%);}
+
+/* 【v114】操作ボタンは必ずいちばん手前に置き、タップが吸われないようにします */
+#action-buttons{ position:relative; z-index:50; }
+#action-buttons button{ position:relative; z-index:51; touch-action:manipulation; }
+</style>
+</head>
+<script>window.__EDOGAWA_INTEGRATED=true;</script>
+<body class="min-h-screen w-screen flex flex-col justify-between overflow-x-hidden text-slate-800 bg-slate-100">
+
+<!-- ヘッダーエリア -->
+<header class="bg-indigo-700 text-white p-3 shadow-md flex justify-between items-center z-10 sticky top-0 relative">
+    <div class="flex items-center space-x-2">
+        <span id="level-badge" class="bg-indigo-900 text-amber-300 text-xs font-bold px-2.5 py-1 rounded-full border border-amber-400">
+            常用漢字編
+        </span>
+        <span id="question-progress" class="text-sm font-semibold tracking-wider text-indigo-100">
+            第 1 / 10 問
+        </span>
+    </div>
+
+    <!-- 【v114】ヘッダー中央の秒数表示は「第 ◯ / 10 問」と重なるので出しません。
+         残り時間は問題番号の行に大きく出ています。 -->
+
+    <div class="flex items-center space-x-2">
+        <button id="fullscreen-btn" onclick="toggleFullScreen()" class="bg-indigo-600 hover:bg-indigo-500 p-2 rounded-lg text-xs font-medium flex items-center transition active:scale-95" title="フルスクリーン切替">
+            <svg id="fullscreen-icon" class="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/>
+            </svg>
+        </button>
+        <button id="sound-toggle-btn" onclick="toggleSound()" class="bg-indigo-600 hover:bg-indigo-500 p-2 rounded-lg text-xs font-medium flex items-center transition active:scale-95" title="音量切替">
+            <span id="sound-icon">🔊</span>
+        </button>
+    </div>
+</header>
+
+<!-- メインコンテンツ -->
+<main class="flex-1 flex flex-col items-center justify-center p-3 sm:p-4 max-w-md mx-auto w-full gap-3">
+    <!-- 問題番号と残り時間（問題枠の真上） -->
+    <div class="w-full relative flex items-center justify-center min-h-[40px]">
+        <span id="q-no" class="absolute left-0 text-sm font-black text-slate-700">第 1 問</span>
+        <span id="q-timer" class="font-black leading-none" style="font-size:32px;color:#f97316">15</span>
+    </div>
+
+    <!-- 問題表示エリア -->
+    <div class="w-full bg-white rounded-2xl p-4 shadow-sm border border-slate-200 relative">
+        <div class="flex justify-between items-center gap-2 mb-2">
+            <span id="reading-type-badge" class="text-[11px] font-black px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 border border-indigo-200 shrink-0">
+                音読み
+            </span>
+            <span id="instruction-text" class="text-xs text-slate-500 font-bold">下線カタカナ部分の漢字を書いてください</span>
+        </div>
+        <h1 id="question-text" class="question-sentence text-left block text-lg sm:text-xl font-black text-slate-800 leading-relaxed tracking-wide min-h-[3.5rem] w-full pt-1">
+            読み込み中...
+        </h1>
+    </div>
+
+    <!-- 正方形の手書き解答欄 -->
+    <div class="w-full flex justify-center">
+        <div id="canvas-container" class="kanji-canvas-container w-full max-w-[320px] aspect-square rounded-2xl border-4 border-slate-700 overflow-hidden relative bg-white">
+            <div class="grid-line-h"></div>
+            <div class="grid-line-v"></div>
+
+            <canvas id="handwriting-canvas" width="400" height="400" class="w-full h-full relative z-10 touch-none cursor-crosshair"></canvas>
+
+            <div id="feedback-overlay" class="hidden absolute inset-0 z-20 bg-white/95 backdrop-blur-sm flex flex-col items-center justify-center pointer-events-none p-4">
+                <div id="feedback-symbol" class="font-black pop-in"></div>
+                <div id="correct-answer-display" class="mt-2 text-lg sm:text-xl font-extrabold text-slate-800 hidden text-center"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 操作ボタン群 -->
+    <div id="action-buttons" class="w-full max-w-[320px] flex justify-between space-x-2">
+        <button id="undo-btn" onclick="undoStroke()" class="flex-1 bg-slate-200 hover:bg-slate-300 active:bg-slate-400 text-slate-700 py-3 rounded-xl font-bold text-xs sm:text-sm transition shadow active:scale-95 flex items-center justify-center gap-1">
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>
+            一画消す
+        </button>
+        <button id="clear-btn" onclick="clearCanvas()" class="flex-1 bg-rose-100 hover:bg-rose-200 active:bg-rose-300 text-rose-700 py-3 rounded-xl font-bold text-xs sm:text-sm transition shadow active:scale-95 flex items-center justify-center gap-1">
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+            全消去
+        </button>
+        <button id="submit-btn" onclick="evaluateAnswer()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white py-3 rounded-xl font-black text-xs sm:text-sm transition shadow-md active:scale-95 flex items-center justify-center gap-1">
+            解答する
+        </button>
+    </div>
+</main>
+
+<!-- 起動時モード選択モーダル -->
+<div id="start-modal" class="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl text-center border border-slate-100 pop-in">
+        <div class="w-16 h-16 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-4 text-3xl font-black shadow-inner">
+            漢
+        </div>
+        <h2 class="text-2xl font-black text-slate-800 mb-6">いきなり漢字書き取りテスト</h2>
+
+        <div id="loading-error-msg" class="hidden text-xs text-red-600 bg-red-50 border border-red-200 p-3 rounded-xl mb-4 text-left font-bold">
+            JSONデータの読み込みに失敗しました。インターネット接続環境をご確認ください。
+        </div>
+
+        <!-- 出題は「常用漢字 音読み4問＋訓読み4問＋難読漢字 音読み1問＋訓読み1問」の
+             固定構成になったため、級の選択はやめました。 -->
+        <div class="mb-6 text-left p-3.5 bg-slate-50 border-2 border-slate-200 rounded-2xl">
+            <div class="font-black text-slate-800 text-base">全10問・1問10点</div>
+            <div class="text-xs text-slate-500 font-semibold mt-0.5">
+                常用漢字（音読み4問・訓読み4問）＋ 最後に難読漢字（音読み1問・訓読み1問）
+            </div>
+            <div class="text-xs text-slate-500 font-semibold mt-1">
+                カタカナになっている部分の漢字を1文字、手書きで書いてください。
+            </div>
+        </div>
+            </label>
+        </div>
+
+        <!-- 自動スタートカウントダウン表示 -->
+        <p id="auto-start-msg" class="text-xs text-indigo-600 font-bold mb-3 animate-pulse">
+            3 秒後に自動スタートします
+        </p>
+
+        <button id="start-game-btn" onclick="startGame()" class="w-full bg-gradient-to-r from-indigo-600 to-indigo-800 text-white py-4 rounded-2xl font-black text-lg shadow-lg hover:brightness-110 active:scale-95 transition">
+            ゲームスタート
+        </button>
+    </div>
+</div>
+
+<!-- 結果表示モーダル -->
+<div id="result-modal" class="hidden fixed inset-0 z-50 bg-slate-900/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-3xl p-5 w-full max-w-lg shadow-2xl text-center border border-slate-100 flex flex-col max-h-[92vh]">
+        <h2 class="text-xl font-black text-slate-800 mb-1">採点結果発表</h2>
+        <div id="final-score-display" class="text-3xl font-black text-indigo-600 my-1">
+            0 <span class="text-base text-slate-600">/ 100 点</span>
+        </div>
+
+        <div class="flex-1 overflow-y-auto my-3 border border-slate-200 rounded-2xl bg-white shadow-inner">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead class="sticky top-0 bg-slate-100 text-slate-600 font-bold border-b border-slate-200 z-10">
+                    <tr>
+                        <th class="py-2.5 px-2 text-center w-12">問</th>
+                        <th class="py-2.5 px-2 text-center w-20">採点</th>
+                        <th class="py-2.5 px-3">解答（漢字・熟語）</th>
+                    </tr>
+                </thead>
+                <tbody id="result-table-body" class="divide-y divide-slate-100">
+                </tbody>
+            </table>
+        </div>
+
+        <div class="w-full bg-slate-200 h-2 rounded-full overflow-hidden my-2">
+            <div id="auto-close-progress" class="bg-indigo-600 h-full w-full transition-all duration-1000 ease-linear"></div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 mb-3">
+            <span class="text-xs text-slate-500 font-bold"><span id="countdown-num">10</span> 秒後に初期画面へ</span>
+            <button onclick="pauseCountdown()" id="pause-btn" class="text-xs px-2.5 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg font-bold">
+                一時停止
+            </button>
+        </div>
+
+        <button onclick="restartGame()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-2xl font-black text-sm transition shadow active:scale-95">
+            もう一度遊ぶ
+        </button>
+    </div>
+</div>
+
+<!-- メインプログラム（JavaScript） -->
+<script>
+const PRIMARY_JSON_URL = 'https://shulavan.github.io/data/kanken.json';
+
+const audio = {
+    ctx: null,
+    enabled: true,
+
+    init() {
+        if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+        }
+    },
+
+    playTone(freq, duration, type = 'sine', delay = 0) {
+        if (!this.enabled) return;
+        try {
+            this.init();
+            if (!this.ctx) return;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, this.ctx.currentTime + delay);
+
+            gain.gain.setValueAtTime(0.15, this.ctx.currentTime + delay);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + delay + duration);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+
+            osc.start(this.ctx.currentTime + delay);
+            osc.stop(this.ctx.currentTime + delay + duration);
+        } catch (e) {
+            console.warn("Audio error:", e);
+        }
+    },
+
+    playPinpon() {
+        this.playTone(660, 0.25, 'sine', 0);
+        this.playTone(880, 0.35, 'sine', 0.15);
+    },
+
+    playBubboo() {
+        this.playTone(150, 0.2, 'sawtooth', 0);
+        this.playTone(140, 0.3, 'sawtooth', 0.15);
+    },
+
+    playDeden() {
+        this.playTone(440, 0.15, 'triangle', 0);
+    }
+};
+
+let quizBank = null;
+let currentLevel = "2";
+let currentQuestionIndex = 0;
+let questions = [];
+let userResults = [];
+let strokeData = [];
+let currentStroke = [[], [], []];
+let strokeStartTime = 0;
+let autoSubmitTimer = null;
+let questionTimer = null;
+let timeLeft = 15;
+let isEvaluating = false;
+let resultCountdownInterval = null;
+let isPaused = false;
+let startAutoTimer = null;
+
+const canvas = document.getElementById('handwriting-canvas');
+const ctx = canvas.getContext('2d');
+
+// 指定URLのJSONデータをフェッチする
+// トップページの3秒自動スタートタイマー制御
+function startAutoStartTimer() {
+    clearAutoStartTimer();
+    let secondsLeft = 3;
+    const msgEl = document.getElementById('auto-start-msg');
+    if (msgEl) msgEl.textContent = `${secondsLeft} 秒後に自動スタートします`;
+
+    startAutoTimer = setInterval(() => {
+        secondsLeft--;
+        if (msgEl) msgEl.textContent = `${secondsLeft} 秒後に自動スタートします`;
+        if (secondsLeft <= 0) {
+            clearAutoStartTimer();
+            startGame();
+        }
+    }, 1000);
+}
+
+function clearAutoStartTimer() {
+    if (startAutoTimer) {
+        clearInterval(startAutoTimer);
+        startAutoTimer = null;
+    }
+}
+
+async function startGame() {
+    clearAutoStartTimer();
+    const startBtn = document.getElementById('start-game-btn');
+    try {
+        if (startBtn) {
+            startBtn.disabled = true;
+            startBtn.textContent = "読み込み中...";
+        }
+
+        requestFullScreen();
+
+        const isLoaded = await loadQuizBankJSON();
+        if (!isLoaded) {
+            if (startBtn) {
+                startBtn.disabled = false;
+                startBtn.textContent = "ゲームスタート";
+            }
+            return;
+        }
+
+        currentLevel = "2";   // 配点は一律10点（常用8問＋難読2問の固定構成）
+
+        audio.init();
+
+        questions = generateGameQuestions();
+        if (!questions || questions.length === 0) {
+            const errEl = document.getElementById('loading-error-msg');
+            if (errEl) {
+                errEl.textContent = "問題データの読み込みまたは生成に失敗しました。";
+                errEl.classList.remove('hidden');
+            }
+            if (startBtn) {
+                startBtn.disabled = false;
+                startBtn.textContent = "ゲームスタート";
+            }
+            return;
+        }
+
+        document.getElementById('start-modal').classList.add('hidden');
+        const lb=document.getElementById('level-badge'); if(lb) lb.textContent = '常用8問＋難読2問';
+
+        currentQuestionIndex = 0;
+        userResults = [];
+
+        initCanvas();
+        loadQuestion();
+    } catch (err) {
+        console.error("Game start error:", err);
+    } finally {
+        if (startBtn) {
+            startBtn.disabled = false;
+            startBtn.textContent = "ゲームスタート";
+        }
+    }
+}
+
+function loadQuestion() {
+    setUIBusy(false);
+    clearCanvas();
+
+    if (!questions || questions.length === 0 || !questions[currentQuestionIndex]) {
+        console.error("No question available at index:", currentQuestionIndex);
+        return;
+    }
+
+    document.getElementById('question-progress').textContent = `第 ${currentQuestionIndex + 1} / ${questions.length} 問`;
+    const qno = document.getElementById('q-no');
+    if (qno) qno.textContent = `第 ${currentQuestionIndex + 1} 問`;
+
+    const currentQ = questions[currentQuestionIndex];
+
+    const badgeEl = document.getElementById('reading-type-badge');
+    const instructionEl = document.getElementById('instruction-text');
+
+    if (currentQ.type === '音読み') {
+        badgeEl.textContent = '音読み';
+        badgeEl.className = 'text-[11px] font-black px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 border border-indigo-200 shrink-0';
+        if (instructionEl) instructionEl.textContent = 'カタカナ部分の漢字を1文字書いてください';
+    } else {
+        badgeEl.textContent = '訓読み';
+        badgeEl.className = 'text-[11px] font-black px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 shrink-0';
+        if (instructionEl) instructionEl.textContent = 'カタカナ部分の漢字を1文字書いてください';
+    }
+
+    document.getElementById('question-text').innerHTML = currentQ.displaySentence;
+    audio.playDeden();
+    startTimer();
+}
+
+function showResults() {
+    stopTimer();
+    const resultModal = document.getElementById('result-modal');
+    const tbody = document.getElementById('result-table-body');
+    tbody.innerHTML = '';
+
+    let correctCount = 0;
+
+    userResults.forEach((res, index) => {
+        if (res.isCorrect) correctCount++;
+
+        const tr = document.createElement('tr');
+        tr.className = res.isCorrect ? 'bg-red-50/40 hover:bg-red-50/70 transition' : 'bg-slate-50/50 hover:bg-slate-100/70 transition';
+
+        const statusBadge = res.isCorrect
+            ? '<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-black bg-red-100 text-red-600 border border-red-200">◯</span>'
+            : '<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-black bg-slate-200 text-slate-600 border border-slate-300">✕</span>';
+
+        tr.innerHTML = `<td class="py-2.5 px-2 text-center text-slate-400 font-bold">${index + 1}</td>
+            <td class="py-2.5 px-2 text-center">${statusBadge}</td>
+            <td class="py-2.5 px-3 font-bold text-slate-800">
+                <span class="text-indigo-900 text-base font-black mr-1.5">${res.question.targetChar}</span>
+                <span class="text-xs text-slate-600 font-medium">(${res.question.wordText} - ${res.question.wordReading})</span>
+                ${res.simPct!=null?`<span class="text-xs text-slate-400 font-bold ml-1">にている度 ${res.simPct}%</span>`:''}
+            </td>`;
+        tbody.appendChild(tr);
+    });
+
+    const pointPerQuestion = currentLevel === "1" ? 50 : 10;
+    const maxScore = pointPerQuestion * 10;
+    const score = correctCount * pointPerQuestion;
+
+    document.getElementById('final-score-display').innerHTML = `${score} <span class="text-base text-slate-600">/ ${maxScore} 点</span>`;
+
+    // 親（江戸川双六）の中で遊んでいるときは、親の結果モーダルに
+    // 答え合わせをまとめて出すので、こちらの答え合わせ画面は出しません。
+    // （一瞬だけ表示されてから親の画面に変わるのを防ぎます）
+    if (!(window.__EDOGAWA_INTEGRATED && window.parent !== window)) {
+      resultModal.classList.remove('hidden');
+    }
+    if (window.__EDOGAWA_INTEGRATED && window.parent !== window && !window.__EDOGAWA_RESULT_SENT) {
+        window.__EDOGAWA_RESULT_SENT = true;
+        const delta = score * 100;
+        setTimeout(() => { try { window.parent.postMessage({type:'EDOGAWA_MINIGAME_RESULT',game:'kanken',score,delta,prize:delta,success:true,detail:`採点 ${score}点 × ¥100`},'*'); } catch(e) {} }, 900);
+        return;
+    }
+
+    let countdown = 10;
+    isPaused = false;
+    const countdownEl = document.getElementById('countdown-num');
+    const progressEl = document.getElementById('auto-close-progress');
+    const pauseBtn = document.getElementById('pause-btn');
+
+    countdownEl.textContent = countdown;
+    progressEl.style.width = '100%';
+    pauseBtn.textContent = '一時停止';
+
+    if (resultCountdownInterval) clearInterval(resultCountdownInterval);
+
+    resultCountdownInterval = setInterval(() => {
+        if (isPaused) return;
+        countdown--;
+        if (countdown >= 0) {
+            countdownEl.textContent = countdown;
+            progressEl.style.width = `${(countdown / 10) * 100}%`;
+        }
+        if (countdown <= 0) {
+            clearInterval(resultCountdownInterval);
+            restartGame();
+        }
+    }, 1000);
+}
+
+function pauseCountdown() {
+    isPaused = !isPaused;
+    const pauseBtn = document.getElementById('pause-btn');
+    pauseBtn.textContent = isPaused ? '再開' : '一時停止';
+}
+
+function restartGame() {
+    if (resultCountdownInterval) clearInterval(resultCountdownInterval);
+    document.getElementById('result-modal').classList.add('hidden');
+    document.getElementById('start-modal').classList.remove('hidden');
+    startAutoStartTimer();
+}
+
+function requestFullScreen() {
+    try {
+        const elem = document.documentElement;
+        if (elem.requestFullscreen) {
+            elem.requestFullscreen().catch(() => {});
+        } else if (elem.webkitRequestFullscreen) {
+            elem.webkitRequestFullscreen();
+        } else if (elem.msRequestFullscreen) {
+            elem.msRequestFullscreen();
+        }
+    } catch (err) {
+        console.log("Fullscreen not available:", err);
+    }
+}
+
+function toggleFullScreen() {
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        requestFullScreen();
+    } else {
+        if (document.exitFullscreen) {
+            document.exitFullscreen();
+        } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+        }
+    }
+}
+
+function toggleSound() {
+    audio.enabled = !audio.enabled;
+    document.getElementById('sound-icon').textContent = audio.enabled ? '🔊' : '🔇';
+}
+
+
+// --- Integrated/complete quiz engine (the attached UI referenced these routines but did not include them). ---
+// ── 出題エンジン（kanken.json 仕様）────────────────────────────
+//   JSON は { "1": [難読漢字の文], "2": [常用漢字の文] } の形。
+//   各文は { sentence, words:[{ word, reading, kanjis:[{char,reading,type}] }] }。
+//   sentence の中の漢字を1文字だけカタカナに置き換えて出題し、
+//   その1文字を手書きで答えてもらいます。
+//   出題構成：常用の音読み4問＋常用の訓読み4問＋難読の音読み1問＋難読の訓読み1問。
+
+const FALLBACK_BANK = {
+  "2": [
+    {sentence:'学校で経験を積む。',words:[{word:'経験',reading:'ケイケン',kanjis:[{char:'経',reading:'ケイ',type:'音読み'},{char:'験',reading:'ケン',type:'音読み'}]}]},
+    {sentence:'専門の知識を学ぶ。',words:[{word:'専門',reading:'センモン',kanjis:[{char:'専',reading:'セン',type:'音読み'},{char:'門',reading:'モン',type:'音読み'}]}]},
+    {sentence:'交通の安全を守る。',words:[{word:'交通',reading:'コウツウ',kanjis:[{char:'交',reading:'コウ',type:'音読み'},{char:'通',reading:'ツウ',type:'音読み'}]}]},
+    {sentence:'法則にしたがう。',words:[{word:'法則',reading:'ホウソク',kanjis:[{char:'法',reading:'ホウ',type:'音読み'},{char:'則',reading:'ソク',type:'音読み'}]}]},
+    {sentence:'荷物を預ける。',words:[{word:'預ける',reading:'アズケル',kanjis:[{char:'預',reading:'アズ',type:'訓読み'}]}]},
+    {sentence:'道を尋ねる。',words:[{word:'尋ねる',reading:'タズネル',kanjis:[{char:'尋',reading:'タズ',type:'訓読み'}]}]},
+    {sentence:'窓を開ける。',words:[{word:'開ける',reading:'アケル',kanjis:[{char:'開',reading:'ア',type:'訓読み'}]}]},
+    {sentence:'水を加える。',words:[{word:'加える',reading:'クワエル',kanjis:[{char:'加',reading:'クワ',type:'訓読み'}]}]}
+  ],
+  "1": [
+    {sentence:'重大な決断を前に躊躇する。',words:[{word:'躊躇',reading:'チュウチョ',kanjis:[{char:'躊',reading:'チュウ',type:'音読み'},{char:'躇',reading:'チョ',type:'音読み'}]}]},
+    {sentence:'布を藍色に染める。',words:[{word:'藍',reading:'アイ',kanjis:[{char:'藍',reading:'アイ',type:'訓読み'}]}]}
+  ]
+};
+
+const HIRA_TO_KATA = t => String(t||'').replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0)+0x60));
+const isKanji = c => /[一-鿿㐀-䶿]/.test(c);
+
+// quizBank はこのファイル上部で宣言済み（{ "1":[...], "2":[...] } を入れる）
+
+async function loadQuizBankJSON() {
+  try {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), 8000) : null;
+    let resp;
+    try { resp = await fetch(PRIMARY_JSON_URL, {cache:'no-store', ...(ctl ? {signal: ctl.signal} : {})}); }
+    finally { if (timer) clearTimeout(timer); }
+    if (!resp.ok) throw new Error('HTTP '+resp.status);
+    const data = await resp.json();
+    const bank = {};
+    for (const k of ['1','2']) bank[k] = Array.isArray(data && data[k]) ? data[k] : [];
+    if (!bank['1'].length && !bank['2'].length) throw new Error('empty question bank');
+    if (!bank['1'].length) bank['1'] = FALLBACK_BANK['1'].slice();
+    if (!bank['2'].length) bank['2'] = FALLBACK_BANK['2'].slice();
+    quizBank = bank;
+    const errEl=document.getElementById('loading-error-msg'); if(errEl) errEl.classList.add('hidden');
+    return true;
+  } catch(e) {
+    quizBank = {"1":FALLBACK_BANK['1'].slice(), "2":FALLBACK_BANK['2'].slice()};
+    const errEl=document.getElementById('loading-error-msg');
+    if(errEl){errEl.textContent='外部の問題データが取得できないため、内蔵の問題で出題します。';errEl.classList.remove('hidden');}
+    return true;
+  }
+}
+
+// 文の中の漢字1文字だけをカタカナに置き換えた問題を作る
+function buildQuestion(entry, wantType, level){
+  if(!entry || !entry.sentence || !Array.isArray(entry.words)) return null;
+  const sentence = String(entry.sentence);
+  // 指定の読み方（音読み／訓読み）の漢字を集める
+  const cands = [];
+  for (const w of entry.words){
+    if(!w || !Array.isArray(w.kanjis)) continue;
+    const wordText = String(w.word||'');
+    const wordAt = sentence.indexOf(wordText);
+    for (let i=0; i<w.kanjis.length; i++){
+      const k = w.kanjis[i];
+      if(!k || !k.char || !isKanji(k.char)) continue;
+      if(wantType && k.type !== wantType) continue;
+      const reading = HIRA_TO_KATA(k.reading||'');
+      if(!reading) continue;
+      // 文中での位置（単語の位置から数えるほうが確実）
+      let pos = -1;
+      if (wordAt >= 0){
+        const inWord = wordText.indexOf(k.char, i>0?0:0);
+        if (inWord >= 0) pos = wordAt + inWord;
+      }
+      if (pos < 0) pos = sentence.indexOf(k.char);
+      if (pos < 0) continue;
+      cands.push({char:k.char, reading, type:k.type, pos, wordText, wordReading:HIRA_TO_KATA(w.reading||'')});
+    }
+  }
+  if(!cands.length) return null;
+  const pick = cands[Math.floor(Math.random()*cands.length)];
+  const before = sentence.slice(0, pick.pos);
+  const after  = sentence.slice(pick.pos + pick.char.length);
+  const displaySentence = before
+    + '<span class="kanken-blank">' + pick.reading + '</span>'
+    + after;
+  return {
+    type: pick.type,
+    targetChar: pick.char,          // 答えは常に1漢字
+    reading: pick.reading,
+    wordText: pick.wordText,
+    wordReading: pick.wordReading,
+    sentence, displaySentence,
+    level: level||'2'
+  };
+}
+
+function pickQuestions(list, level, wantType, count, used){
+  const out=[];
+  const pool=(list||[]).slice().sort(()=>Math.random()-0.5);
+  for (const entry of pool){
+    if (out.length>=count) break;
+    const q=buildQuestion(entry, wantType, level);
+    if(!q) continue;
+    if(used.has(q.targetChar)) continue;   // 同じ漢字は出さない
+    used.add(q.targetChar);
+    out.push(q);
+  }
+  return out;
+}
+
+// 常用 音4 ＋ 常用 訓4 ＋ 難読 音1 ＋ 難読 訓1 ＝ 10問（難読は最後の2問）
+function generateGameQuestions(){
+  const bank = quizBank || FALLBACK_BANK;
+  const used = new Set();
+  let on  = pickQuestions(bank['2'], '2', '音読み', 4, used);
+  let kun = pickQuestions(bank['2'], '2', '訓読み', 4, used);
+  // 足りない分は同じ級の別の読み方で補う
+  if (on.length  < 4) on  = on.concat(pickQuestions(bank['2'],'2','訓読み',4-on.length,used));
+  if (kun.length < 4) kun = kun.concat(pickQuestions(bank['2'],'2','音読み',4-kun.length,used));
+  const common = on.concat(kun).sort(()=>Math.random()-0.5).slice(0,8);
+
+  let hardOn  = pickQuestions(bank['1'], '1', '音読み', 1, used);
+  let hardKun = pickQuestions(bank['1'], '1', '訓読み', 1, used);
+  if(!hardOn.length)  hardOn  = pickQuestions(bank['1'],'1','訓読み',1,used);
+  if(!hardKun.length) hardKun = pickQuestions(bank['1'],'1','音読み',1,used);
+
+  const out = common.concat(hardOn, hardKun).filter(Boolean);
+  // それでも10問に満たなければ内蔵問題で補う
+  let guard=0;
+  while (out.length<10 && guard++<40){
+    const src = FALLBACK_BANK[out.length<8?'2':'1'];
+    const q = buildQuestion(src[Math.floor(Math.random()*src.length)], null, out.length<8?'2':'1');
+    if(q) out.push(q);
+  }
+  return out.slice(0,10);
+}
+
+function setUIBusy(busy){
+  ['undo-btn','clear-btn','submit-btn'].forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=busy;});
+}
+function initCanvas(){
+  const c=document.getElementById('handwriting-canvas'); if(!c)return;
+  const rect=c.getBoundingClientRect();
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  c.width=Math.max(1,Math.round((rect.width||400)*dpr));
+  c.height=Math.max(1,Math.round((rect.height||400)*dpr));
+  strokeData=[]; currentStroke=[];
+  const g=c.getContext('2d');
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.lineWidth=5; g.lineCap='round'; g.lineJoin='round'; g.strokeStyle='#111827';
+  if(!c.__bound){
+    c.__bound=true;
+    const pos=e=>{const r=c.getBoundingClientRect();const t=e.touches?e.touches[0]:e;return{x:(t.clientX-r.left),y:(t.clientY-r.top)}};
+    const down=e=>{e.preventDefault();isEvaluating=false;currentStroke=[];const p=pos(e);currentStroke.push(p);g.beginPath();g.moveTo(p.x,p.y);};
+    const move=e=>{if(!currentStroke.length)return;e.preventDefault();const p=pos(e);currentStroke.push(p);g.lineTo(p.x,p.y);g.stroke();};
+    const up=e=>{if(!currentStroke.length)return;currentStroke.length>0&&strokeData.push(currentStroke.slice());currentStroke=[];};
+    c.addEventListener('pointerdown',down);c.addEventListener('pointermove',move);window.addEventListener('pointerup',up);
+    c.addEventListener('touchstart',down,{passive:false});c.addEventListener('touchmove',move,{passive:false});window.addEventListener('touchend',up,{passive:false});
+  }
+}
+function clearCanvas(){
+  const c=document.getElementById('handwriting-canvas'); if(!c)return;
+  const g=c.getContext('2d'); const r=c.getBoundingClientRect(); const dpr=(c.width/(r.width||400));
+  g.clearRect(0,0,c.width/dpr,c.height/dpr); strokeData=[];currentStroke=[];
+}
+function undoStroke(){
+  if(strokeData.length)strokeData.pop();
+  const c=document.getElementById('handwriting-canvas'); if(!c)return;
+  const g=c.getContext('2d'),r=c.getBoundingClientRect(),dpr=c.width/(r.width||400);
+  g.clearRect(0,0,c.width/dpr,c.height/dpr);g.lineWidth=5;g.lineCap='round';g.lineJoin='round';g.strokeStyle='#111827';
+  strokeData.forEach(s=>{if(!s.length)return;g.beginPath();g.moveTo(s[0].x,s[0].y);for(let i=1;i<s.length;i++)g.lineTo(s[i].x,s[i].y);g.stroke();});
+}
+function startTimer(){
+  clearInterval(questionTimer);timeLeft=15;
+  const tick=()=>{
+    const el=document.getElementById('header-timer');if(el)el.textContent=`${timeLeft}秒`;
+    const big=document.getElementById('q-timer');
+    if(big){ big.textContent=String(timeLeft);
+      big.style.color = timeLeft<=5 ? '#dc2626' : '#f97316'; }
+  };tick();
+  questionTimer=setInterval(()=>{timeLeft--;tick();if(timeLeft<=0){clearInterval(questionTimer);evaluateAnswer(true);}},1000);
+}
+function stopTimer(){clearInterval(questionTimer);questionTimer=null;}
+/* 手書き漢字の認識エンジン（外部通信なし・費用ゼロ）
+   考え方：
+     1. 書いた線とお手本（フォントで描いた漢字）を、それぞれ位置と大きさを
+        そろえて 64×64 のマス目にする（縦横比は保つ）。
+     2. 線の太さを決まった量にそろえる（フォントは太く、手書きは細いため）。
+     3. 「お手本の線が書けているか」と「余計な線を書いていないか」を
+        距離変換で測り、ひとつの点数（0〜1）にする。
+     4. 正解だけでなく、よく似た当て馬の漢字とも比べて、
+        一番似ているのが正解なら〇。絶対値だけで決めるより正確です。
+   ※ 漢字フォントが無いなど、お手本が描けない端末では判定しません（従来どおり）。*/
+(function(g){
+  'use strict';
+  const N=64, PAD=4;
+  const TOL=3.5;          // このピクセル数までのズレは許す
+  const BETA=0.8;         // 1より小さいほど「余計な線」に厳しい
+  const TARGET_INK=0.08;  // そろえる線の太さ（マス目全体に占める割合）
+  const MIN_SCORE=0.45;   // これ未満は無条件で✕
+  const MARGIN=0.015;     // 当て馬とのこの差までは同点とみなす
+
+  function blank(w,h){
+    const c=(typeof OffscreenCanvas!=='undefined')?new OffscreenCanvas(w,h):document.createElement('canvas');
+    c.width=w; c.height=h; return c;
+  }
+  function inkCount(b){let n=0;for(let i=0;i<b.length;i++)if(b[i])n++;return n;}
+
+  // 画像 → 0/1 のマス目（描いた範囲で切り出して中央に配置）
+  function toGrid(cv){
+    const w=cv.width,h=cv.height,d=cv.getContext('2d').getImageData(0,0,w,h).data;
+    let x0=w,y0=h,x1=-1,y1=-1;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++)
+      if(d[(y*w+x)*4+3]>40){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+    if(x1<0)return null;
+    const bw=x1-x0+1,bh=y1-y0+1,inner=N-PAD*2,s=Math.min(inner/bw,inner/bh);
+    const ox=Math.round((N-bw*s)/2),oy=Math.round((N-bh*s)/2),out=new Uint8Array(N*N);
+    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+      if(d[(y*w+x)*4+3]<=40)continue;
+      const gx=Math.round((x-x0)*s)+ox,gy=Math.round((y-y0)*s)+oy;
+      if(gx>=0&&gx<N&&gy>=0&&gy<N)out[gy*N+gx]=1;
+    }
+    const f=new Uint8Array(out);                       // 縮小で線が途切れた所を埋める
+    for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+      if(f[y*N+x])continue;
+      if(f[(y-1)*N+x]&&f[(y+1)*N+x])out[y*N+x]=1;
+      else if(f[y*N+x-1]&&f[y*N+x+1])out[y*N+x]=1;
+    }
+    return out;
+  }
+
+  function dilate(b){
+    const o=new Uint8Array(N*N);
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+      if(!b[y*N+x])continue;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+        const nx=x+dx,ny=y+dy; if(nx>=0&&ny>=0&&nx<N&&ny<N)o[ny*N+nx]=1;
+      }
+    }
+    return o;
+  }
+  function erode(b){
+    const o=new Uint8Array(N*N);
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+      if(!b[y*N+x])continue;
+      let keep=1;
+      for(let dy=-1;dy<=1&&keep;dy++)for(let dx=-1;dx<=1;dx++){
+        const nx=x+dx,ny=y+dy;
+        if(nx<0||ny<0||nx>=N||ny>=N||!b[ny*N+nx]){keep=0;break;}
+      }
+      o[y*N+x]=keep;
+    }
+    return inkCount(o)<8?b:o;
+  }
+  // 太さを決まった量に寄せる。相手ではなく固定値に合わせるので、
+  // どの候補と比べても条件が同じになる。
+  const canonCache=new WeakMap();
+  function canonical(b){
+    if(!b)return b;
+    const hit=canonCache.get(b); if(hit)return hit;
+    const goal=TARGET_INK*N*N;
+    let o=b,c=inkCount(o),n=0;
+    while(c<goal*0.75&&n++<3){o=dilate(o);c=inkCount(o);}
+    n=0;
+    while(c>goal*1.45&&n++<2){const e=erode(o);if(inkCount(e)===c)break;o=e;c=inkCount(o);}
+    canonCache.set(b,o);
+    return o;
+  }
+
+  // 距離変換（チャンファー 3-4）：各マスから一番近い線までの距離
+  function dt(bmp){
+    const INF=1e6,d=new Float32Array(N*N);
+    for(let i=0;i<N*N;i++)d[i]=bmp[i]?0:INF;
+    const at=(x,y)=>(x<0||y<0||x>=N||y>=N)?INF:d[y*N+x];
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++)
+      d[y*N+x]=Math.min(d[y*N+x],at(x-1,y)+3,at(x,y-1)+3,at(x-1,y-1)+4,at(x+1,y-1)+4);
+    for(let y=N-1;y>=0;y--)for(let x=N-1;x>=0;x--)
+      d[y*N+x]=Math.min(d[y*N+x],at(x+1,y)+3,at(x,y+1)+3,at(x+1,y+1)+4,at(x-1,y+1)+4);
+    for(let i=0;i<N*N;i++)d[i]/=3;
+    return d;
+  }
+  function similarity(refRaw,usrRaw){
+    const ref=canonical(refRaw),usr=canonical(usrRaw);
+    if(!ref||!usr)return 0;
+    const dr=dt(ref),du=dt(usr);
+    let rn=0,rs=0,un=0,us=0;
+    for(let i=0;i<N*N;i++){
+      if(ref[i]){rn++;rs+=Math.max(0,1-du[i]/TOL);}   // お手本の線が書けているか
+      if(usr[i]){un++;us+=Math.max(0,1-dr[i]/TOL);}   // 余計な線を書いていないか
+    }
+    if(!rn||!un)return 0;
+    const recall=rs/rn,precision=us/un;
+    if(recall+precision<=0)return 0;
+    const b2=BETA*BETA;
+    return (1+b2)*precision*recall/(b2*precision+recall);
+  }
+
+  const FONT='"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans CJK JP","Noto Sans JP","Yu Gothic","MS Gothic",sans-serif';
+  const refCache=new Map();
+  function refGrid(text,family){
+    const key=text+'|'+(family||'');
+    if(refCache.has(key))return refCache.get(key);
+    const S=256,cv=blank(S*Math.max(1,text.length),S),c=cv.getContext('2d');
+    c.clearRect(0,0,cv.width,cv.height);
+    c.fillStyle='#000'; c.textBaseline='middle'; c.textAlign='center';
+    c.font=Math.round(S*0.82)+'px '+(family||FONT);
+    for(let i=0;i<text.length;i++)c.fillText(text[i],S*i+S/2,S/2);
+    const gr=toGrid(cv); refCache.set(key,gr); return gr;
+  }
+  function inkGrid(strokes,w,h,lw){
+    const cv=blank(w,h),c=cv.getContext('2d');
+    c.lineWidth=lw||Math.max(4,Math.round(Math.min(w,h)/64));
+    c.lineCap='round'; c.lineJoin='round'; c.strokeStyle='#000';
+    let drew=false;
+    for(const s of strokes||[]){
+      if(!s||!s.length)continue;
+      drew=true; c.beginPath(); c.moveTo(s[0].x,s[0].y);
+      if(s.length===1)c.lineTo(s[0].x+0.1,s[0].y+0.1);
+      else for(let i=1;i<s.length;i++)c.lineTo(s[i].x,s[i].y);
+      c.stroke();
+    }
+    return drew?toGrid(cv):null;
+  }
+
+  // 当て馬（よく使う漢字）
+  const D1='山川石田村花空林森時間食雨親切公園海魚会社早明思持待行来通道線駅店家門風雲電車馬鳥走歩立見言読書話語聞開閉近遠高安強弱新古多少広細太長短白黒赤青水火木金土日月人口手足目耳中大小上下左右前後'.split('');
+  const D2=['学校','時間','読書','交通','経験','専門','境界','法則','親切','公園','電車','新聞','天気','生活','世界','理由','意味','自然','文化','社会','安全','運動','練習','計画','必要','関係','結果','説明','表現','想像'];
+
+  function judge(strokes,target,opt){
+    opt=opt||{};
+    const target_=String(target||'');
+    const ref=refGrid(target_,opt.family);
+    if(!ref)return {available:false,ok:null,score:0};            // 漢字フォントが無い端末
+    const usr=inkGrid(strokes,opt.width||400,opt.height||400,opt.lineWidth);
+    if(!usr)return {available:true,ok:false,score:0,reason:'empty'};
+    const sTarget=similarity(ref,usr);
+    const len=target_.length;
+    const pool=[].concat(opt.decoys||[],len===1?D1:D2)
+      .filter(w=>w&&w!==target_&&String(w).length===len);
+    const seen=new Set(); let best=0,bestWord=null;
+    for(const w of pool){
+      if(seen.has(w))continue; seen.add(w);
+      if(seen.size>40)break;
+      const gr=refGrid(w,opt.family); if(!gr)continue;
+      const s=similarity(gr,usr);
+      if(s>best){best=s;bestWord=w;}
+    }
+    return {available:true, ok:(sTarget>=MIN_SCORE&&sTarget>=best-MARGIN),
+            score:sTarget, rival:bestWord, rivalScore:best};
+  }
+
+  g.EdogawaKanjiReco={judge,similarity,refGrid,inkGrid,toGrid,
+    params:{N,TOL,BETA,TARGET_INK,MIN_SCORE,MARGIN}};
+})(typeof window!=='undefined'?window:globalThis);
+
+
+// ── 手書き認識 ──────────────────────────────────────────────
+// まず Google の手書き入力サービス（inputtools.google.com）に問い合わせ、
+// 返ってきた候補の中に正解の漢字があれば〇。
+// 通信できないときは、端末の中だけで動く簡易認識（お手本との形くらべ）に
+// 自動で切り替えるので、オフラインでも遊べます。
+const GOOGLE_HANDWRITE_URL='https://inputtools.google.com/request?itc=ja-t-i0-handwrit&app=demopage';
+const GOOGLE_TIMEOUT_MS=4500;
+const GOOGLE_TOP_N=5;
+let googleHandwriteAvailable=true;   // 一度失敗したら以降は使わない
+
+async function recognizeWithGoogle(strokes,w,h){
+  const ink=strokes.map(st=>{
+    const xs=[],ys=[],ts=[];
+    for(let i=0;i<st.length;i++){xs.push(Math.round(st[i].x));ys.push(Math.round(st[i].y));ts.push(i*10);}
+    return [xs,ys,ts];
+  }).filter(t=>t[0].length);
+  if(!ink.length) return [];
+  const body={api_level:'537.36',app_version:0.4,device:(navigator.userAgent||'web').slice(0,120),
+    input_type:0,options:'enable_pre_space',
+    requests:[{writing_guide:{writing_area_width:Math.round(w),writing_area_height:Math.round(h)},
+      pre_context:'',max_num_results:10,max_completions:0,language:'ja',ink}]};
+  const ctl=(typeof AbortController!=='undefined')?new AbortController():null;
+  const timer=ctl?setTimeout(()=>ctl.abort(),GOOGLE_TIMEOUT_MS):null;
+  try{
+    const r=await fetch(GOOGLE_HANDWRITE_URL,{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+      ...(ctl?{signal:ctl.signal}:{})});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const j=await r.json();
+    if(!Array.isArray(j)||j[0]!=='SUCCESS') throw new Error('unexpected response');
+    const c=j[1]&&j[1][0]&&j[1][0][1];
+    return Array.isArray(c)?c:[];
+  } finally { if(timer) clearTimeout(timer); }
+}
+
+async function judgeHandwriting(strokes,target,decoys,w,h){
+  // 1) Google の手書き認識
+  if(googleHandwriteAvailable){
+    try{
+      const cands=await recognizeWithGoogle(strokes,w,h);
+      if(cands.length){
+        const top=cands.slice(0,GOOGLE_TOP_N).map(x=>String(x).trim());
+        const hit=top.indexOf(target);
+        return {ok:hit>=0, source:'google', cands:top,
+                simPct: hit>=0 ? Math.max(60,100-hit*10) : null};
+      }
+    }catch(e){
+      console.warn('[kanken] Google手書き認識が使えません。端末内判定に切り替えます:',e&&e.message);
+      googleHandwriteAvailable=false;
+    }
+  }
+  // 2) 端末内の簡易認識
+  try{
+    const j=window.EdogawaKanjiReco.judge(strokes,target,{width:Math.round(w),height:Math.round(h),
+      lineWidth:5,decoys:decoys});
+    if(j&&j.available) return {ok:!!j.ok, source:'local', simPct:Math.round((j.score||0)*100)};
+  }catch(e){ console.error('[kanken] 端末内判定に失敗',e); }
+  return {ok:true, source:'none', simPct:null};   // 判定できない端末では遊べなくしない
+}
+
+// 採点に時間がかかりすぎたら打ち切ります（無反応を防ぎます）
+function withTimeout(promise, ms, fallback){
+  return new Promise(resolve=>{
+    let done=false;
+    const t=setTimeout(()=>{ if(!done){ done=true; resolve(fallback); } }, ms);
+    Promise.resolve(promise).then(v=>{ if(!done){ done=true; clearTimeout(t); resolve(v); } },
+      ()=>{ if(!done){ done=true; clearTimeout(t); resolve(fallback); } });
+  });
+}
+var __evalStartedAt = 0;
+async function evaluateAnswer(auto=false){
+  // 【v114】採点の途中で止まってしまっても、6秒たてば押し直せるようにします
+  if(isEvaluating && (Date.now() - __evalStartedAt) < 6000) return;
+  isEvaluating=true; __evalStartedAt = Date.now(); stopTimer();
+  try{ await evaluateAnswerInner(auto); }
+  catch(e){
+    // 何があっても次の問題へ進めます（以前はここで止まり、
+    // 以降「解答する」を押しても何も起きなくなっていました）
+    console.error('[kanken] 採点に失敗しました', e);
+    try{
+      const ov=document.getElementById('feedback-overlay');
+      if(ov) ov.classList.add('hidden');
+      if(currentQuestionIndex>=questions.length-1) showResults();
+      else { currentQuestionIndex++; isEvaluating=false; loadQuestion(); }
+    }catch(e2){ isEvaluating=false; }
+  }
+}
+async function evaluateAnswerInner(auto=false){
+  const q=questions[currentQuestionIndex];
+  const strokes=strokeData.concat(currentStroke.length?[currentStroke.slice()]:[]);
+  const hasInk=strokes.length>0;
+
+  const overlay=document.getElementById('feedback-overlay');
+  const sym=document.getElementById('feedback-symbol');
+  const ans=document.getElementById('correct-answer-display');
+
+  let isCorrect=false, simPct=null, source='none';
+  if(hasInk && !auto){
+    if(sym){sym.textContent='…';sym.className='text-[70px] leading-none font-black text-slate-400';}
+    if(ans){ans.textContent='採点中…';ans.classList.remove('hidden');}
+    if(overlay)overlay.classList.remove('hidden');
+    const c=document.getElementById('handwriting-canvas');
+    const rect=c?c.getBoundingClientRect():{width:400,height:400};
+    const r=await withTimeout(
+      judgeHandwriting(strokes,q.targetChar,questions.map(x=>x.targetChar),
+        Math.max(1,rect.width||400),Math.max(1,rect.height||400)),
+      5000, {ok:true, source:'none', simPct:null});
+    isCorrect=!!r.ok; simPct=r.simPct; source=r.source;
+  }
+  userResults.push({question:q,isCorrect,hasInk,simPct});
+
+  if(sym){sym.textContent=isCorrect?'◯':'✕';
+    sym.className=`text-[110px] leading-none font-black ${isCorrect?'text-emerald-600':'text-rose-600'} pop-in`;}
+  if(ans){
+    let t=`正解：${q.targetChar}`;
+    if(source==='local'&&simPct!=null) t+=`　にている度 ${simPct}%`;
+    ans.textContent=t; ans.classList.remove('hidden');
+  }
+  if(overlay)overlay.classList.remove('hidden');
+
+  setTimeout(()=>{
+    if(overlay)overlay.classList.add('hidden');
+    if(ans)ans.classList.add('hidden');
+    if(currentQuestionIndex>=questions.length-1)showResults();
+    else {currentQuestionIndex++;isEvaluating=false;loadQuestion();}
+  },900);
+}
+
+window.addEventListener('message', (e) => { const d=e.data||{}; if(d.type==='EDOGAWA_AUTO_START' && d.auto){ clearAutoStartTimer(); startGame(); } });
+
+// 【v114】inline の onclick が効かない場面でも押せるようにします
+(function(){
+  function bind(){
+    [['submit-btn',()=>evaluateAnswer()],
+     ['undo-btn',()=>undoStroke()],
+     ['clear-btn',()=>clearCanvas()]].forEach(function(pair){
+      const el=document.getElementById(pair[0]);
+      if(!el || el.__edoBound) return;
+      el.__edoBound=true;
+      el.addEventListener('click', function(ev){ ev.preventDefault(); pair[1](); });
+      el.removeAttribute('onclick');
+    });
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',bind,{once:true});
+  else bind();
+  setTimeout(bind, 800);
+})();
+
+window.addEventListener('load', () => {
+    if (window.parent !== window) { try { window.parent.postMessage({type:'EDOGAWA_MINIGAME_RENDERED',game:'kanken'},'*'); } catch(e) {} }
+    initCanvas();
+    loadQuizBankJSON();
+    if(!window.__EDOGAWA_PARENT_CONTROLLED) startAutoStartTimer();
+});
+</script>
+
+
+
+<script id="edogawa-common-start-bridge">
+window.__EDOGAWA_COMMON_START_SENT=false;
+(function(){
+  // 親から「スタート」の合図が来たら、開始ボタンを押してゲームを始める。
+  // 実際に押せるまで最大12秒くりかえし探します（以前は1回で諦めていました）。
+  var IDS=["start-game-btn"];                 // このゲームの開始ボタン
+  var MODALS=["start-modal"];           // このゲームの開始モーダル
+  var RE=/(ゲーム開始|ゲームスタート|スタート|始める|開始|出発|プレイ|勤務開始|業務を開始|離陸|ミッション|とじる|閉じる|すくい始める|はじめる|OK)/;
+  var timer=null, tries=0, asked=false;
+  function shown(el){
+    if(!el) return false;
+    try{
+      var cs=getComputedStyle(el);
+      if(cs.display==='none'||cs.visibility==='hidden'||cs.opacity==='0') return false;
+      if(el.classList.contains('hidden')||el.classList.contains('opacity-0')) return false;
+      return true;
+    }catch(e){ return false; }
+  }
+  function clickable(el){ return !!el && !el.disabled && shown(el); }
+  function pick(){
+    var i,el;
+    for(i=0;i<IDS.length;i++){ el=document.getElementById(IDS[i]); if(clickable(el)) return el; }
+    var all=[].slice.call(document.querySelectorAll('button,[role="button"]')).filter(clickable);
+    for(i=0;i<all.length;i++){
+      if(RE.test(String(all[i].innerText||all[i].textContent||'').replace(/\s+/g,''))) return all[i];
+    }
+    // 最後の手段：開始モーダルの中にある最後のボタン（たいてい主ボタン）
+    for(i=0;i<MODALS.length;i++){
+      var m=document.getElementById(MODALS[i]);
+      if(!shown(m)) continue;
+      var bs=[].slice.call(m.querySelectorAll('button,[role="button"]')).filter(clickable);
+      if(bs.length) return bs[bs.length-1];
+    }
+    return null;
+  }
+  function attempt(){
+    tries++;
+    var t=null;
+    try{ t=pick(); }catch(err){ t=null; }
+    if(t){
+      try{ t.click(); }catch(err){ console.error('[Edogawa start bridge]',err); }
+      window.__EDOGAWA_COMMON_START_SENT=true;
+      if(timer){clearInterval(timer);timer=null;}
+      return true;
+    }
+    if(tries>60){                 // 12秒あきらめ。親に知らせて画面が止まるのを防ぐ。
+      if(timer){clearInterval(timer);timer=null;}
+      try{ window.parent.postMessage({type:'EDOGAWA_MINIGAME_START_FAILED',game:"kanken"},'*'); }catch(err){}
+    }
+    return false;
+  }
+  window.addEventListener('message',function(e){
+    var d=e.data||{};
+    if(d.type!=='EDOGAWA_COMMON_MINIGAME_START' && !(d.type==='EDOGAWA_AUTO_START'&&d.auto)) return;
+    if(window.__EDOGAWA_COMMON_START_SENT||asked) return;
+    asked=true; tries=0;
+    if(attempt()) return;
+    timer=setInterval(attempt,200);
+  });
+})();
+</script>
+
+<script id="edogawa-common-result-bridge">
+(function(){
+  'use strict';
+  const GAME="kanken";
+  const resultIds=["result-modal"];
+  function visible(el){if(!el)return false;const cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&!el.classList.contains('hidden')&&!el.classList.contains('opacity-0');}
+  function findResult(){let first=null;for(const id of resultIds){const el=document.getElementById(id);if(!el)continue;if(!first)first=el;if(visible(el)||el.classList.contains('show')||el.classList.contains('active'))return el;}return first;}
+  function fmt(n){n=Math.round(Number(n)||0);return n<0?`-￥${Math.abs(n).toLocaleString('ja-JP')}`:`￥${n.toLocaleString('ja-JP')}`;}
+  function ensureInfo(d){const modal=findResult();if(!modal)return;let box=modal.querySelector('.edogawa-common-result-info');if(!box){box=document.createElement('div');box.className='edogawa-common-result-info';const bs=modal.querySelectorAll('button');const last=bs.length?bs[bs.length-1]:null;if(last&&last.parentNode)last.parentNode.insertBefore(box,last);else modal.appendChild(box);}const reward=Number(d.reward??d.prize??0),money=Number(d.money??0),delta=Number(d.delta??reward);const rewardText=reward>0?`＋${fmt(reward)}`:fmt(reward);const deltaText=delta>0?`＋${fmt(delta)}`:fmt(delta);box.innerHTML=`<div class="r"><span class="k">賞金・報酬</span><span class="v reward">${rewardText}</span></div>`+`<div class="r"><span class="k">今回の収支</span><span class="v delta${delta<0?' minus':''}">${deltaText}</span></div>`+`<div class="r"><span class="k">所持金</span><span class="v money">${fmt(money)}</span></div>`+`<div class="who">${d.playerName||'プレイヤー'}</div>`;}
+  function revealExistingResult(d){
+    if(GAME==='hide'){
+      const rm=document.getElementById('resultModal');
+      if(rm){rm.style.display='block';rm.classList.add('show');const tx=document.getElementById('resultText');if(tx)tx.innerHTML=`${d.success===false?'時間切れ':'結果'}：<b>${String(d.detail||'').replace(/[<>]/g,'')}</b>`;ensureInfo(d);return;}
+      const lm=document.getElementById('loading');if(lm){lm.style.display='flex';ensureInfo(d);}
+      return;
+    }
+    const modal=findResult();if(!modal)return;
+    modal.classList.remove('hidden');modal.classList.add('show');modal.classList.add('active');
+    if(GAME==='delivery'){document.getElementById('result-emoji')?.replaceChildren(document.createTextNode(d.success===false?'⚠️':'🎉'));document.getElementById('result-title')?.replaceWith(Object.assign(document.getElementById('result-title').cloneNode(true),{textContent:d.success===false?'配達終了':'配達クリア！'}));document.getElementById('retry-btn')?.classList.add('hidden');document.getElementById('res-next-info')?.classList.add('hidden');document.getElementById('hud-overlay')?.classList.add('hidden');}
+    if(GAME==='kanken'){document.getElementById('start-modal')?.classList.add('hidden');const sc=document.getElementById('final-score-display');if(sc)sc.innerHTML=`${Number(d.score)||0} <span class="text-base text-slate-600">点</span>`;}
+    ensureInfo(d);
+  }
+  function postResult(d){try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_RESULT',game:GAME,score:Number(d.score)||0,delta:Number(d.delta??d.reward)||0,prize:Number(d.reward??d.prize)||0,success:d.success!==false,detail:d.detail||'CPU自動結果'},'*')}catch(e){}}
+  function showCpuResult(d){revealExistingResult(d);postResult(d);}
+  function hideAndNotify(){
+    if(GAME==='hide'){document.getElementById('loading')?.style.setProperty('display','none');const rm=document.getElementById('resultModal');if(rm){rm.classList.remove('show');rm.style.display='none';}}
+    else if(GAME==='bus'){document.getElementById('modal-clear')?.classList.add('hidden');document.getElementById('modal-gameover')?.classList.add('hidden');}
+    else if(GAME==='kingyo'){document.getElementById('kingyo-result-screen')?.classList.add('hidden');document.getElementById('game-over-overlay')?.classList.add('hidden');}
+    else {const modal=findResult();if(modal){modal.classList.add('hidden');modal.classList.remove('show');modal.classList.remove('active');modal.style.display='none';}}
+    try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_CLOSE',game:GAME},'*')}catch(e){}
+  }
+  window.addEventListener('message',function(e){const d=e.data||{};if(d.type==='EDOGAWA_COMMON_RESULT_INFO'&&d.game===GAME){ensureInfo(d);return;}if(d.type==='EDOGAWA_COMMON_CPU_RESULT'&&d.game===GAME){showCpuResult(d);return;}if(d.type==='EDOGAWA_COMMON_RESULT_CLOSE'&&d.game===GAME)hideAndNotify();});
+})();
+</script>
+
+<script id="edogawa-modal-ghost">
+(function(){
+  'use strict';
+  // v140: 双六に組み込んで遊ぶときは、このゲーム自身の「開始」「結果」モーダルを
+  //   画面の外へ逃がします。親（双六）が共通のモーダル（✕＋プログレスバー）を
+  //   出すので、子のモーダルが一瞬ちらつくのを防ぎます。
+  //   ※押せる状態は保つので、親からの自動スタートはこれまでどおり動きます。
+  if (window.parent === window) return;
+  var START = ["start-modal"];
+  var RESULT = ["result-modal"];
+  var SHARED = START.some(function(x){ return RESULT.indexOf(x) >= 0; });
+  var st = document.createElement('style');
+  st.textContent = '.edo-mg-ghost{position:fixed !important;left:-20000px !important;top:0 !important;'
+    + 'width:100vw !important;height:100vh !important;pointer-events:none !important;}';
+  (document.head || document.documentElement).appendChild(st);
+  var phase = 'start';
+  function set(list, on){
+    for (var i = 0; i < list.length; i++){
+      var el = document.getElementById(list[i]);
+      if (!el) continue;
+      if (on) el.classList.add('edo-mg-ghost'); else el.classList.remove('edo-mg-ghost');
+    }
+  }
+  function apply(){
+    if (phase === 'start' || phase === 'result'){ set(START, true); set(RESULT, true); return; }
+    set(START, true);                       // 開始モーダルはもう出しません
+    set(RESULT, !SHARED);                   // 兼用の画面は、結果が出るまでそのまま
+  }
+  apply();
+  setInterval(apply, 120);
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || (d.type === 'EDOGAWA_AUTO_START' && d.auto)){
+      setTimeout(function(){ if (phase === 'start'){ phase = 'play'; apply(); } }, 700);
+      return;
+    }
+    if (d.type === 'EDOGAWA_COMMON_RESULT_INFO' || d.type === 'EDOGAWA_COMMON_CPU_RESULT'){
+      phase = 'result'; apply(); return;
+    }
+  });
+  window.__EDOGAWA_MODAL_GHOST = function(){ return {phase: phase, start: START, result: RESULT}; };
+})();
+</script>
+</body>
+</html>

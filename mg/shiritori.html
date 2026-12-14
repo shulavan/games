@@ -1,0 +1,1537 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"shiritori",d2:false};</script><script src="mg/mg-common.js?v=1.8.1"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ガキんちょしりとり</title>
+    <!-- Tailwind CSS -->
+    <link rel="stylesheet" href="mg/mg-common.css?v=1.8.1">
+    <script src="https://cdn.jsdelivr.net/npm/@twemoji/api@17.0.3/dist/twemoji.min.js" crossorigin="anonymous"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=DotGothic16&family=Zen+Maru+Gothic:wght@700;900&display=swap');
+
+        img.emoji {
+            width: 1em;
+            height: 1em;
+            margin: 0 0.02em;
+            vertical-align: -0.1em;
+            display: inline-block;
+            pointer-events: none;
+        }
+
+        html, body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Zen Maru Gothic', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        /* Dragon Quest style message box */
+        .dq-box {
+            background-color: #000000;
+            border: 4px solid #ffffff;
+            border-radius: 8px;
+            box-shadow: inset 0 0 0 2px #000000, 0 0 0 2px #ffffff;
+            font-family: 'DotGothic16', sans-serif;
+        }
+
+        /* Board Container */
+        .board-container {
+            background: #4a2e1b;
+            border: 4px solid #2d1a0e;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.8), 0 4px 8px rgba(0,0,0,0.5);
+            max-height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .tile-grid {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            /* 【江戸川双六 ver1.1.7】パネルは正方形に固定せず、枠の高さを行数で等分します
+               （正方形だと縦に収まらない端末で、下の段のパネルが重なっていました） */
+            grid-auto-rows: minmax(0, 1fr);
+            gap: 2px;
+            width: 100%;
+            height: 100%;
+            max-height: 100%;
+        }
+
+        /* Tile Button Styling */
+        .tile-btn {
+            background: #fffdf9;
+            border: 1px solid #c8b29b;
+            transition: transform 0.1s, background-color 0.15s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2.2rem;
+            line-height: 1;
+            cursor: pointer;
+            border-radius: 4px;
+            padding: 0;
+            overflow: hidden;
+            aspect-ratio: auto;
+            width: 100%;
+            height: 100%;
+            min-height: 0;
+            container-type: size;
+        }
+        /* 絵文字はパネルの上下・左右の中央に。パネルが低いときは高さに合わせて小さくします */
+        .tile-btn img.emoji {
+            display: block;
+            margin: 0;
+            vertical-align: middle;
+            width: min(1em, 74cqh, 74cqw);
+            height: min(1em, 74cqh, 74cqw);
+        }
+
+        @media (max-height: 700px) {
+            .tile-btn {
+                font-size: 1.6rem;
+            }
+        }
+        @media (min-height: 701px) and (max-height: 850px) {
+            .tile-btn {
+                font-size: 2.0rem;
+            }
+        }
+
+        .tile-btn:active {
+            transform: scale(0.88);
+        }
+
+        .tile-cleared {
+            background: #2d1a0e !important;
+            border: 1px solid #1e1109 !important;
+            box-shadow: inset 0 0 8px rgba(0,0,0,0.8);
+            cursor: default;
+            opacity: 0.15;
+        }
+
+        /* Shake animation for wrong pick */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-4px); }
+            40%, 80% { transform: translateX(4px); }
+        }
+        .shake {
+            animation: shake 0.3s ease-in-out;
+        }
+
+        /* Countdown scale animation for timer header */
+        @keyframes timer-pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.4); }
+            100% { transform: scale(1.2); }
+        }
+        .timer-warning {
+            color: #ef4444 !important;
+            font-weight: 900 !important;
+            display: inline-block;
+            animation: timer-pop 0.4s ease-in-out forwards;
+        }
+
+        /* Hint highlight animation */
+        /* 【江戸川双六 組み込み】枠の太さを変えると、パネルの大きさが変わって画面が崩れるため、
+           赤枠は「影（box-shadow）」で描きます（パネルの大きさ・位置は変わりません） */
+        @keyframes pulse-border {
+            0%, 100% {
+                border-color: #ef4444;
+                box-shadow: inset 0 0 0 3px #ef4444, 0 0 10px 2px rgba(239,68,68,.9);
+                transform: scale(1.04);
+            }
+            50% {
+                border-color: #f59e0b;
+                box-shadow: inset 0 0 0 2px #f59e0b, 0 0 4px 1px rgba(245,158,11,.8);
+                transform: scale(1);
+            }
+        }
+        .hint-blink {
+            animation: pulse-border 0.6s infinite ease-in-out;
+            z-index: 10;
+            position: relative;
+        }
+
+        /* Header achievement bubble: slide in, pause for two seconds, then slide out. */
+        /* 【江戸川双六 組み込み】🗨️はヘッダーの上に重ねて、横にスライドして出します（画面のレイアウトは動かしません） */
+        header { position: relative; }
+        .achievement-lane {
+            position: absolute;
+            left: 8px;
+            right: 8px;
+            top: calc(50% - 14px);
+            height: 29px;
+            overflow: hidden;
+            pointer-events: none;
+            z-index: 60;
+            visibility: hidden;
+        }
+        .achievement-lane.active { visibility: visible; }
+        .achievement-toast {
+            position: absolute;
+            inset: 0 auto auto 0;
+            width: 100%;
+            height: 27px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-sizing: border-box;
+            padding: 2px 8px;
+            border: 1px solid #fde68a;
+            border-radius: 999px;
+            background: #713f12;
+            color: #fef3c7;
+            font-size: 12px;
+            font-weight: 900;
+            white-space: nowrap;
+            opacity: 0;
+        }
+        .achievement-lane.active .achievement-toast {
+            animation: achievement-slide 3.2s ease-in-out forwards;
+        }
+        @keyframes achievement-slide {
+            0%   { transform: translateX(100%); opacity: 0; }
+            18%  { transform: translateX(0); opacity: 1; }
+            80%  { transform: translateX(0); opacity: 1; }
+            100% { transform: translateX(-100%); opacity: 0; }
+        }
+        /* 【江戸川双六 組み込み】メッセージ枠：改行なしの2行で大きく（はみ出すときだけ自動で少し小さくします） */
+        #dq-message .msg-line { display: block; white-space: nowrap; overflow: hidden; text-align: left;
+            font-family: 'DotGothic16', sans-serif; font-size: 17px; line-height: 1.5; }
+        #dq-message .mw { font-weight: 900; font-size: 1.18em; color: #ffffff; }
+        #dq-message .mr { color: #ef4444; font-weight: 900; font-size: 1.25em; }
+        #dq-message .mw .mr { font-size: 1.06em; }
+        #dq-message .msg-line.tight .mw, #dq-message .msg-line.tight .mr { font-size: 1em; letter-spacing: -0.02em; }
+        #selected-emoji-container img.emoji { width: 1.1em; height: 1.1em; }
+        @media (max-width: 380px) {
+            #selected-emoji-container { width: 2.5rem !important; height: 2.5rem !important; font-size: 1.4rem !important; }
+            #hint-btn { width: 2.6rem !important; height: 2.6rem !important; }
+            footer .dq-box { padding: 6px !important; gap: 6px !important; }
+        }
+        /* 【江戸川双六 組み込み】開始・結果は双六の共通モーダルで出すので、ゲーム内のモーダルは使いません */
+        #start-modal, #result-modal { display: none !important; }
+        /* 【江戸川双六 ver1.1.8】左の列（ヒント／対戦相手）とヘッダー・メッセージ枠の並び */
+        .edo-side-row { display: flex; align-items: center; gap: 8px; }
+        .edo-side { flex: 0 0 3.6rem; width: 3.6rem; display: flex; align-items: center; justify-content: center; }
+        /* 【江戸川双六 ver1.1.9】ヘッダー部とフッター部を入れ替え（上：メッセージ枠、下：制限時間・持ち点） */
+        body > footer.edo-side-row { order: 1; }
+        body > main { order: 2; }
+        body > .edo-side-row:not(footer) { order: 3; }
+        .edo-side #hint-btn { width: 3rem; height: 3rem; flex: 0 0 auto; }
+        /* 【江戸川双六 ver1.1.23】ヒントボタンの色を、読み込みの状態に関係なく必ず出します */
+        #hint-btn:not(:disabled){ background-color:#eab308; color:#0f172a; border-color:#fef08a; }
+        #hint-btn:disabled{ background-color:#475569; color:#94a3b8; }
+        #hint-count-text{ background-color:#dc2626; color:#ffffff; }
+        #hint-btn:disabled #hint-count-text{ background-color:#334155; color:#94a3b8; }
+        .edo-speaker { flex-direction: column; gap: 3px; align-self: center; min-width: 0; }
+        .edo-speaker-icon { width: 2.9rem; height: 2.9rem; border-radius: 50%; background: #fffdf9; border: 2px solid #c8b29b;
+            display: flex; align-items: center; justify-content: center; font-size: 1.7rem; line-height: 1; overflow: hidden; }
+        .edo-speaker-icon img { width: 100% !important; height: 100% !important; object-fit: cover; border-radius: 50%; display: block; margin: 0 !important; }
+        .edo-speaker-icon img.emoji { width: 1.15em !important; height: 1.15em !important; border-radius: 0; }
+        .edo-speaker-name { max-width: 100%; font-size: 10px; font-weight: 900; color: #facc15; line-height: 1.15;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+        @media (max-width: 380px) {
+            .edo-side { flex-basis: 3rem; width: 3rem; }
+            .edo-speaker-icon { width: 2.5rem; height: 2.5rem; font-size: 1.45rem; }
+            .edo-side-row { gap: 6px; }
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-white h-screen w-screen flex flex-col justify-between p-2 select-none overflow-hidden">
+
+    <!-- Fixed Header Section -->
+    <!-- 【江戸川双六 ver1.1.8】ヘッダーの左にヒントボタン。ヘッダーの枠はフッターのメッセージ枠と同じ幅・同じ位置 -->
+    <div class="edo-side-row w-full max-w-md mx-auto flex-shrink-0">
+        <div class="edo-side">
+        <button id="hint-btn" onclick="useHint()" class="relative flex-shrink-0 w-12 h-12 rounded-full bg-yellow-500 hover:bg-yellow-400 active:scale-95 text-slate-900 border-2 border-yellow-200 font-black text-xs flex flex-col items-center justify-center shadow-md transition-all p-0">
+            <span class="text-sm leading-none">💡</span>
+            <span class="whitespace-nowrap text-[10px] font-bold leading-tight mt-0.5">ヒント</span>
+            <span id="hint-count-text" class="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center border-2 border-slate-900 shadow-sm leading-none">3</span>
+        </button>
+        </div>
+    <header class="flex-1 min-w-0 bg-slate-800 border-2 border-slate-600 rounded-lg p-2 flex flex-col gap-1 shadow-lg">
+        <div class="flex justify-between items-center text-xs sm:text-sm border-b border-slate-700 pb-1">
+            <!-- Timer Display in Center -->
+            <div class="flex items-center gap-1 bg-black/50 px-2 py-0.5 rounded border border-slate-700 min-w-[90px] justify-center">
+                <span class="text-xs text-slate-300">制限時間</span>
+                <span id="timer-display" class="font-black text-base text-red-500 w-7 text-center leading-none transition-all">20</span>
+                <span class="text-xs text-slate-400">秒</span>
+            </div>
+
+            <!-- Turn Status Badge -->
+            <div id="game-status-badge" class="px-2 py-0.5 rounded text-xs font-bold bg-blue-600 text-white animate-pulse">
+                あなたの番です
+            </div>
+        </div>
+
+        <div class="flex justify-between items-center text-xs">
+            <div class="text-slate-300 font-bold">
+                開けたパネル: <span id="remaining-count" class="text-yellow-300">0</span> / 60
+            </div>
+            <div class="font-bold text-green-400">
+                持ち点: <span id="score-display" class="text-sm font-black text-white">1,000</span>点
+            </div>
+        </div>
+        <div id="achievement-lane" class="achievement-lane" aria-live="polite" aria-atomic="true">
+            <div id="achievement-toast" class="achievement-toast"></div>
+        </div>
+    </header>
+    </div>
+
+    <!-- Main Game Board Container -->
+    <main class="w-full max-w-md mx-auto flex-1 min-h-0 flex flex-col items-center justify-center relative my-1 overflow-hidden">
+        <div class="board-container p-1 rounded-lg w-full h-full overflow-hidden">
+            <div id="grid-container" class="tile-grid">
+                <!-- Dynamically populated tiles -->
+            </div>
+        </div>
+
+        <!-- Dynamic Overlay for Countdown / Alerts -->
+        <div id="countdown-overlay" class="absolute inset-0 flex flex-col items-center justify-center bg-black/80 rounded-lg hidden z-20 pointer-events-none p-4 text-center">
+            <div id="countdown-text" class="text-red-500 font-black text-xl sm:text-2xl leading-relaxed drop-shadow-[0_4px_4px_rgba(0,0,0,0.9)]">
+                <!-- Injected JS -->
+            </div>
+        </div>
+    </main>
+
+    <!-- Fixed Footer: ヒントボタン（枠の外）＋ メッセージ枠 -->
+    <footer class="edo-side-row w-full max-w-md mx-auto flex-shrink-0">
+        <!-- 【江戸川双六 ver1.1.8】対戦相手のアイコンとニックネーム（相手がメッセージを話しているイメージ） -->
+        <div class="edo-side edo-speaker">
+            <span id="cpu-icon" class="edo-speaker-icon">👹</span>
+            <span id="cpu-name" class="edo-speaker-name">CPU</span>
+        </div>
+        <div class="dq-box flex-1 min-w-0 p-2 min-h-[86px] flex items-center gap-2 text-white leading-snug relative">
+            <!-- Selected Emoji Large Display（パネルと同じ白） -->
+            <div id="selected-emoji-container" class="flex-shrink-0 w-12 h-12 sm:w-14 sm:h-14 rounded-lg flex items-center justify-center text-2xl sm:text-3xl shadow-md" style="background:#fffdf9;border:2px solid #c8b29b;">
+                <span id="selected-emoji">❓</span>
+            </div>
+            <!-- Dialogue Text（改行なしの2行） -->
+            <div class="flex-1 min-w-0 flex flex-col justify-center">
+                <div id="dq-message" class="w-full"></div>
+            </div>
+            <div class="absolute right-2 bottom-1 text-[10px] text-slate-400 animate-bounce">▼</div>
+        </div>
+    </footer>
+
+    <!-- Start Modal -->
+    <div id="start-modal" class="fixed inset-0 bg-black/85 flex items-center justify-center z-50 p-4">
+        <div class="bg-slate-800 border-4 border-yellow-500 rounded-xl p-5 max-w-xs w-full text-center shadow-2xl flex flex-col items-center gap-3">
+            <h1 class="text-2xl font-black text-yellow-400 tracking-wider border-b-2 border-yellow-500/50 pb-2 w-full">
+                ガキんちょしりとり
+            </h1>
+            <div class="text-xs text-slate-200 text-left space-y-2 py-1 leading-relaxed">
+                <p class="font-bold text-yellow-300">💡 ルール説明</p>
+                <p>・相手が決めた言葉の<span class="text-red-400 font-bold">最後の文字</span>から始まるパネルをタップしよう！</p>
+                <p>・正解: <span class="text-green-400 font-bold">+1,000点</span><br>・お手つき: <span class="text-red-400 font-bold">-100点</span></p>
+                <p>・ヒントボタンは<span class="text-yellow-300 font-bold">3回まで</span>使えます！</p>
+                <p>・25枚突破で+100,000点、45枚突破で+200,000点！</p>
+                <p>・全60枚をミスなしでつなぐとパーフェクト賞+500,000点！</p>
+            </div>
+            <button id="start-btn" onclick="closeStartModalAndStart()" disabled class="w-full bg-yellow-500 hover:bg-yellow-400 text-slate-900 font-black py-2 px-4 rounded-lg shadow-lg active:scale-95 transition-transform text-base border-2 border-yellow-300 disabled:opacity-60 disabled:cursor-wait">
+                データ準備中…
+            </button>
+        </div>
+    </div>
+
+    <!-- Result Modal -->
+    <div id="result-modal" class="fixed inset-0 bg-black/90 flex items-center justify-center z-50 p-4 hidden">
+        <div class="bg-slate-800 border-4 border-blue-500 rounded-xl p-5 max-w-xs w-full text-center shadow-2xl flex flex-col items-center gap-4">
+            <h2 id="result-title" class="text-2xl font-black text-yellow-400 whitespace-pre-wrap">
+                ゲーム終了！
+            </h2>
+            <div class="w-full bg-slate-900 border border-slate-700 rounded-lg p-3 space-y-2 text-sm">
+                <div class="flex justify-between border-b border-slate-800 pb-1">
+                    <span class="text-slate-400">つないだ枚数</span>
+                    <span id="result-count" class="font-bold text-white">0 / 60</span>
+                </div>
+                <div class="flex justify-between border-b border-slate-800 pb-1">
+                    <span class="text-slate-400">お手つき</span>
+                    <span id="result-miss" class="font-bold text-red-400">0 回</span>
+                </div>
+                <div class="flex justify-between text-base pt-1">
+                    <span class="font-bold text-yellow-300">最終スコア</span>
+                    <span id="result-score" class="font-black text-green-400 text-xl">1000点</span>
+                </div>
+            </div>
+            <div id="result-timer-msg" class="text-xs text-slate-400">
+                5秒後に自動的にリトライします
+            </div>
+            <button onclick="restartGame()" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 rounded-lg shadow-lg active:scale-95 transition-transform">
+                今すぐもう一度遊ぶ
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Logic -->
+    <script>
+        // しりとりデータは外部JSONのみを使用し、HTML内には埋め込まない。
+        const DATA_URL = "https://shulavan.github.io/data/shiritori.json";
+        let RAW_DATA = [];
+        let dataLoadPromise = null;
+
+        const CPU_CHARACTERS = [
+            { icon: "👹", name: "赤オニくん" },
+            { icon: "👽", name: "エイリアン" },
+            { icon: "👾", name: "ドットボット" },
+            { icon: "🤖", name: "メカロボ" },
+            { icon: "💩", name: "うんちっち" }
+        ];
+
+        const IDLE_MESSAGES = [
+            "どれにしようかな〜？",
+            "じっくり考えてね！",
+            "制限時間に気をつけて！",
+            "つぎはどのパネルかな？",
+            "焦らず探してみよう！",
+            "う〜ん、迷っちゃうね！",
+            "ひらめいたかな？",
+            "落ち着いて探してね！",
+            "君なら見つけられるはず！",
+            "頑張ってつなげよう！"
+        ];
+
+        function getDakuonVariants(baseChar) {
+            const map = {
+                'か': ['か', 'が'], 'き': ['き', 'ぎ'], 'く': ['く', 'ぐ'], 'け': ['け', 'げ'], 'こ': ['こ', 'ご'],
+                'さ': ['さ', 'ざ'], 'し': ['し', 'じ'], 'す': ['す', 'ず'], 'せ': ['せ', 'ぜ'], 'そ': ['そ', 'ぞ'],
+                'た': ['た', 'だ'], 'ち': ['ち', 'ぢ'], 'つ': ['つ', 'づ'], 'て': ['て', 'で'], 'と': ['と', 'ど'],
+                'は': ['は', 'ば', 'ぱ'], 'ひ': ['ひ', 'び', 'ぴ'], 'ふ': ['ふ', 'ぶ', 'ぷ'], 'へ': ['へ', 'べ', 'ぺ'], 'ほ': ['ほ', 'ぼ', 'ぽ']
+            };
+            return map[baseChar] || [baseChar];
+        }
+
+        function formatTargetInstruction(targetChar, isCpu) {
+            const norm = normalizeChar(targetChar);
+            const variants = getDakuonVariants(norm);
+            const katakanaList = variants.map(c => `「<span class="text-red-500 font-black text-lg">${toKatakana(c)}</span>」`).join('');
+            return `${katakanaList}で始まるパネルを${isCpu ? '探すよ♪' : '探してね♪'}`;
+        }
+
+        // Voice Synthesis System with Gender Differentiation (Female for Player, Male for CPU)
+        let availableVoices = [];
+        function loadVoices() {
+            if ('speechSynthesis' in window) {
+                availableVoices = window.speechSynthesis.getVoices();
+            }
+        }
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.onvoiceschanged = loadVoices;
+            loadVoices();
+        }
+
+        function speakWord(text, isCpu = false) {
+            if (window.__shiriSpeech === false) return;
+            if (!text || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
+            try { window.speechSynthesis.cancel(); } catch (e) {}
+            if (!availableVoices.length) loadVoices();
+
+            const utterance = new SpeechSynthesisUtterance(String(text));
+            utterance.lang = 'ja-JP';
+            utterance.volume = 1;
+
+            const jaVoices = availableVoices.filter(v => v.lang && (v.lang.includes('ja') || v.lang.includes('JA')));
+
+            if (isCpu) {
+                // CPU: Male voice settings
+                utterance.pitch = 0.7; // Lower pitch for male tone
+                utterance.rate = 0.95;
+                const maleVoice = jaVoices.find(v => 
+                    v.name.includes('Otoya') || v.name.includes('Ichiro') || v.name.includes('Male') || v.name.includes('男')
+                );
+                if (maleVoice) utterance.voice = maleVoice;
+            } else {
+                // Player: Female voice settings
+                utterance.pitch = 1.2; // Higher pitch for female tone
+                utterance.rate = 1.0;
+                const femaleVoice = jaVoices.find(v => 
+                    v.name.includes('Kyoko') || v.name.includes('Hattori') || v.name.includes('Google 日本語') || v.name.includes('Female') || v.name.includes('女')
+                );
+                if (femaleVoice) utterance.voice = femaleVoice;
+            }
+
+            try {
+                window.speechSynthesis.resume();
+                window.speechSynthesis.speak(utterance);
+            } catch (error) {
+                console.warn('単語の音声読み上げに失敗しました。', error);
+            }
+        }
+
+        function toHiragana(str) {
+            if (!str) return '';
+            // The JSON keeps this word in kanji for display, but shiritori matching uses its reading.
+            const pronunciation = ({ '助け': 'たすけ' })[str] || str;
+            return pronunciation.replace(/[\u30a1-\u30f6]/g, function(match) {
+                return String.fromCharCode(match.charCodeAt(0) - 0x60);
+            });
+        }
+
+        function normalizeChar(c) {
+            if (!c) return '';
+            let hira = toHiragana(c);
+
+            const map = {
+                'ゃ': 'や', 'ゅ': 'ゆ', 'ょ': 'よ', 'っ': 'つ',
+                'ぁ': 'あ', 'ぃ': 'い', 'ぅ': 'う', 'ぇ': 'え', 'ぉ': 'お',
+                'が': 'か', 'ぎ': 'き', 'ぐ': 'く', 'げ': 'け', 'ご': 'こ',
+                'ざ': 'さ', 'じ': 'し', 'ず': 'す', 'ぜ': 'せ', 'ぞ': 'そ',
+                'だ': 'た', 'ぢ': 'ち', 'づ': 'つ', 'で': 'て', 'ど': 'と',
+                'ば': 'は', 'び': 'ひ', 'ぶ': 'ふ', 'べ': 'へ', 'ぼ': 'ほ',
+                'ぱ': 'は', 'ぴ': 'ひ', 'ぷ': 'ふ', 'ぺ': 'へ', 'ぽ': 'ほ'
+            };
+            return map[hira] || hira;
+        }
+
+        function getFirstChar(str) {
+            if (!str) return '';
+            let hira = toHiragana(str);
+            return normalizeChar(hira.charAt(0));
+        }
+
+        function getLastChar(str) {
+            if (!str) return '';
+            let hira = toHiragana(str);
+
+            while (hira.endsWith('ー') && hira.length > 1) {
+                hira = hira.slice(0, -1);
+            }
+
+            while (hira.endsWith('っ') && hira.length > 1) {
+                hira = hira.slice(0, -1);
+            }
+
+            let lastCh = hira.charAt(hira.length - 1);
+            return normalizeChar(lastCh);
+        }
+
+        function toKatakana(str) {
+            return str.replace(/[\u3041-\u3096]/g, ch => 
+                String.fromCharCode(ch.charCodeAt(0) + 0x60)
+            );
+        }
+
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playBeep() {
+            try {
+                initAudio();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.03, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.04);
+            } catch (e) {}
+        }
+
+        function playWrongSound() {
+            try {
+                initAudio();
+                const now = audioCtx.currentTime;
+
+                const osc1 = audioCtx.createOscillator();
+                const gain1 = audioCtx.createGain();
+                osc1.type = 'sawtooth';
+                osc1.frequency.setValueAtTime(140, now);
+                gain1.gain.setValueAtTime(0.2, now);
+                gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+                osc1.connect(gain1);
+                gain1.connect(audioCtx.destination);
+                osc1.start(now);
+                osc1.stop(now + 0.25);
+
+                const osc2 = audioCtx.createOscillator();
+                const gain2 = audioCtx.createGain();
+                osc2.type = 'sawtooth';
+                osc2.frequency.setValueAtTime(140, now + 0.28);
+                gain2.gain.setValueAtTime(0.2, now + 0.28);
+                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+                osc2.connect(gain2);
+                gain2.connect(audioCtx.destination);
+                osc2.start(now + 0.28);
+                osc2.stop(now + 0.55);
+            } catch (e) {}
+        }
+
+        // Game State Variables
+        let boardGrid = [];
+        let chainPath = [];
+        let recommendedChain = [];
+        let currentTargetChar = "";
+        let score = 1000;
+        let clearedCount = 0;
+        let missCount = 0;
+        let hintRemaining = 3;
+        let isPlayerTurn = true;
+        let isGameActive = false;
+        let timer = 20;
+        let timerInterval = null;
+        let resultModalTimer = null;
+        let activeCpu = null;
+        let currentInstructionHtml = "";
+        let achievementTimeout = null;
+        let bonus25Awarded = false;
+        let bonus45Awarded = false;
+        let perfectPrizeAwarded = false;
+
+        // 【江戸川双六 組み込み】対戦相手は双六のプレーヤーです（親から名前とアイコンが届きます）
+        function applyOpponentHeader() {
+            if (!activeCpu) return;
+            const ic = document.getElementById('cpu-icon');
+            const nm = document.getElementById('cpu-name');
+            if (nm) nm.textContent = activeCpu.name || 'あいて';
+            if (!ic) return;
+            if (activeCpu.image && /^(https?:|data:)/i.test(activeCpu.image)) {
+                ic.textContent = '';
+                const img = document.createElement('img');
+                img.src = activeCpu.image; img.alt = ''; img.referrerPolicy = 'no-referrer';
+                img.style.cssText = 'object-fit:cover;display:block';
+                img.onerror = function(){ ic.textContent = activeCpu.icon || '🙂'; };
+                ic.appendChild(img);
+            } else {
+                ic.textContent = activeCpu.icon || '🙂';
+                if (window.twemoji) twemoji.parse(ic);
+            }
+        }
+        const oppName = () => (activeCpu && activeCpu.name) || 'あいて';
+
+        // 【江戸川双六 組み込み】メッセージの文章
+        const escHtml = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const W = (w) => `<span class="mw">${escHtml(w)}</span>`;                                   // 太字・大きめ
+        const WR = (w) => { const t = String(w || ''); return `<span class="mw"><span class="mr">${escHtml(t.charAt(0))}</span>${escHtml(t.slice(1))}</span>`; };   // 1文字目だけ赤
+        const R = (c) => `<span class="mr">${escHtml(c)}</span>`;                                   // 赤字・太字・大きめ
+        // 「タ」「ダ」…（allRed=true なら全部赤、false なら最初の1文字だけ赤）
+        function charList(targetChar, allRed) {
+            const variants = getDakuonVariants(normalizeChar(targetChar)).map(c => toKatakana(c));
+            return variants.map((k, i) => `「${(allRed || i === 0) ? R(k) : escHtml(k)}」`).join('');
+        }
+        function fitMessage() {
+            const box = document.getElementById('dq-message'); if (!box) return;
+            box.querySelectorAll('.msg-line').forEach(line => {
+                line.classList.remove('tight');
+                let fs = 17; line.style.fontSize = fs + 'px';
+                while (fs > 9 && line.scrollWidth > line.clientWidth + 0.5) { fs -= 0.5; line.style.fontSize = fs + 'px'; }
+                // それでも入りきらない長い言葉のときは、太字の言葉の「大きめ」を控えめにして、さらに小さくします
+                if (line.scrollWidth > line.clientWidth + 0.5) {
+                    line.classList.add('tight');
+                    while (fs > 7 && line.scrollWidth > line.clientWidth + 0.5) { fs -= 0.5; line.style.fontSize = fs + 'px'; }
+                }
+            });
+        }
+        window.addEventListener('resize', () => fitMessage());
+        // 「最後に出した言葉」がその絵文字の何番目の読み方か（0から）
+        function readingIndexOf(item, reading) { return item && Array.isArray(item.readings) ? item.readings.indexOf(reading) : -1; }
+        const meName = () => window.__shiriMe || 'あなた';
+
+        function typeMessage(htmlMessage, emoji) {
+            if (emoji) {
+                const emojiEl = document.getElementById('selected-emoji');
+                emojiEl.textContent = emoji;
+                if (window.twemoji) twemoji.parse(emojiEl, { folder: 'svg', ext: '.svg' });
+            }
+            const lines = String(htmlMessage || '').split(/<br\s*\/?>/i).map(x => x.trim()).filter(x => x.length);
+            document.getElementById('dq-message').innerHTML = lines.map(x => `<span class="msg-line">${x}</span>`).join('');
+            fitMessage();
+            playBeep();
+        }
+
+        function normalizeData(items) {
+            return items
+                .filter(item => item && Number.isFinite(Number(item.id)) && Array.isArray(item.readings))
+                .map(item => ({
+                    ...item,
+                    id: Number(item.id),
+                    emoji: item.emoji === '神社 ⛩️' ? '⛩️' : String(item.emoji || '❓').trim(),
+                    readings: [...new Set(item.readings.map(r => String(r || '').trim()).filter(Boolean))]
+                }))
+                .filter(item => item.emoji && item.readings.length > 0);
+        }
+
+        async function loadGameData() {
+            if (dataLoadPromise) return dataLoadPromise;
+            dataLoadPromise = (async () => {
+                const controller = new AbortController();
+                const fetchTimeout = setTimeout(() => controller.abort(), 8000);
+                try {
+                    const response = await fetch(DATA_URL, { cache: 'no-store', signal: controller.signal });
+                    clearTimeout(fetchTimeout);
+                    if (!response.ok) throw new Error(`JSON読込失敗: HTTP ${response.status}`);
+                    const remoteData = await response.json();
+                    const normalized = normalizeData(remoteData);
+                    if (!Array.isArray(remoteData) || normalized.length < 25 || new Set(normalized.map(x => x.id)).size !== normalized.length) {
+                        throw new Error('JSONの形式またはIDに問題があります');
+                    }
+                    RAW_DATA = normalized;
+                    console.info(`しりとりデータ: JSON URLから${RAW_DATA.length}件を読込`);
+                } catch (error) {
+                    clearTimeout(fetchTimeout);
+                    RAW_DATA = [];
+                    dataLoadPromise = null;
+                    console.error('しりとりJSONを取得できません。', error);
+                    throw new Error('しりとりデータを読み込めませんでした。通信を確認して「再読込する」を押してください。');
+                }
+            })();
+            return dataLoadPromise;
+        }
+
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        function expandWordPool(sourceItems) {
+            const wordList = [];
+            sourceItems.forEach(source => {
+                if (!source || source.cleared) return;
+                const item = source.item || source;
+                if (!item || !Array.isArray(item.readings)) return;
+                const tileIndex = Number.isInteger(source.gridIndex) ? source.gridIndex : null;
+                item.readings.forEach(reading => {
+                    const first = getFirstChar(reading);
+                    const last = getLastChar(reading);
+                    if (first && last && last !== 'ん') {
+                        wordList.push({ id: item.id, reading, first, last, item, tileIndex });
+                    }
+                });
+            });
+            return wordList;
+        }
+
+        // Build a randomized, unique-panel chain. Rare endings are included in the same search
+        // as common ones, and a panel ID can only be used once even when it has many readings.
+        function findBestChain(sourceItems, targetLength, requiredFirst = '', nodeLimit = 50000, startFilter = null) {
+            const wordList = expandWordPool(sourceItems);
+            const firstMap = new Map();
+            for (const word of wordList) {
+                if (!firstMap.has(word.first)) firstMap.set(word.first, []);
+                firstMap.get(word.first).push(word);
+            }
+
+            let bestChain = [];
+            let visitedNodes = 0;
+            const normalizedFirst = requiredFirst ? normalizeChar(requiredFirst) : '';
+            let allStarts = normalizedFirst ? (firstMap.get(normalizedFirst) || []) : wordList;
+            // 【江戸川双六 ver1.1.10】最初の1語に条件をつけられるようにします（CPUの単語の選び方）
+            if (typeof startFilter === 'function') allStarts = allStarts.filter(startFilter);
+            const starts = shuffleArray([...allStarts]);
+
+            function search(currentChain, usedIds) {
+                visitedNodes++;
+                if (currentChain.length > bestChain.length) bestChain = currentChain.slice();
+                if (currentChain.length >= targetLength) return true;
+                if (visitedNodes >= nodeLimit) return false;
+
+                const tail = currentChain[currentChain.length - 1];
+                const candidates = (firstMap.get(tail.last) || []).filter(word => !usedIds.has(word.id));
+                const ranked = candidates.map(word => {
+                    const onwardIds = new Set();
+                    for (const next of (firstMap.get(word.last) || [])) {
+                        if (!usedIds.has(next.id) && next.id !== word.id) onwardIds.add(next.id);
+                    }
+                    return { word, onward: onwardIds.size, tie: Math.random() };
+                });
+                // Prefer letters with several exits, while randomizing equally promising matches.
+                ranked.sort((a, b) => b.onward - a.onward || a.tie - b.tie);
+
+                for (const entry of ranked) {
+                    const word = entry.word;
+                    usedIds.add(word.id);
+                    currentChain.push(word);
+                    if (search(currentChain, usedIds)) return true;
+                    currentChain.pop();
+                    usedIds.delete(word.id);
+                    if (visitedNodes >= nodeLimit) return false;
+                }
+                return false;
+            }
+
+            if (targetLength <= 0) return { chain: [], visitedNodes };
+            for (const start of starts) {
+                if (visitedNodes >= nodeLimit) break;
+                if (search([start], new Set([start.id]))) break;
+            }
+            return { chain: bestChain, visitedNodes };
+        }
+
+        function buildGuaranteedChainAsync(targetLength = 50) {
+            // Yield once so the start modal is painted before the chain search begins.
+            return new Promise(resolve => setTimeout(() => {
+                let best = [];
+                for (let attempt = 0; attempt < 5 && best.length < targetLength; attempt++) {
+                    // 【江戸川双六 ver1.1.10】CPUが最初に出す単語は、絵文字の「1個目」の読み方だけから選びます
+                    const result = findBestChain(RAW_DATA, targetLength, '', 80000,
+                        w => readingIndexOf(w.item, w.reading) === 0);
+                    if (result.chain.length > best.length) best = result.chain;
+                }
+                console.info(`初期しりとり経路: ${best.length}語`);
+                resolve(best);
+            }, 0));
+        }
+
+        function getRecommendedChain(targetChar, targetLength = 60, sourceTiles = null) {
+            const availableTiles = (sourceTiles || boardGrid).filter(tile => tile && !tile.cleared);
+            if (!availableTiles.length || targetLength <= 0) return [];
+            return findBestChain(availableTiles, targetLength, targetChar, 18000).chain;
+        }
+
+        async function setupBoard() {
+            chainPath = await buildGuaranteedChainAsync(60);
+            if (chainPath.length < 20) {
+                throw new Error(`20語以上の連鎖を作れませんでした（${chainPath.length}語）`);
+            }
+
+            const chainIds = new Set(chainPath.map(word => word.id));
+            const unusedItems = RAW_DATA.filter(item => !chainIds.has(item.id));
+            const extraNeeded = Math.max(0, 60 - chainPath.length);
+            const fillerItems = shuffleArray([...unusedItems]).slice(0, extraNeeded);
+            const allTiles = [
+                ...chainPath.map((word, chainIndex) => ({
+                    item: word.item,
+                    plannedReading: word.reading,
+                    chainIndex
+                })),
+                ...fillerItems.map(item => ({ item, plannedReading: '', chainIndex: -1 }))
+            ];
+
+            shuffleArray(allTiles);
+            boardGrid = allTiles.map((entry, index) => ({
+                gridIndex: index,
+                item: entry.item,
+                plannedReading: entry.plannedReading,
+                chainIndex: entry.chainIndex,
+                cleared: false
+            }));
+            recommendedChain = [];
+            renderGrid();
+        }
+
+        function renderGrid() {
+            const gridContainer = document.getElementById('grid-container');
+            gridContainer.innerHTML = '';
+
+            boardGrid.forEach((tile, index) => {
+                const btn = document.createElement('button');
+                btn.className = `tile-btn ${tile.cleared ? 'tile-cleared' : ''}`;
+                btn.id = `tile-${index}`;
+                btn.textContent = tile.cleared ? '' : tile.item.emoji;
+                
+                if (!tile.cleared) {
+                    btn.onclick = () => handleTileClick(index);
+                } else {
+                    btn.disabled = true;
+                }
+                
+                gridContainer.appendChild(btn);
+            });
+            if (window.twemoji) twemoji.parse(gridContainer, { folder: 'svg', ext: '.svg' });
+        }
+
+        function highlightHintTile() {
+            document.querySelectorAll('.hint-blink').forEach(el => el.classList.remove('hint-blink'));
+            if (!isPlayerTurn || !isGameActive) return;
+
+            let hintIndex = -1;
+            if (recommendedChain.length) {
+                const next = recommendedChain[0];
+                hintIndex = boardGrid.findIndex(t => !t.cleared && t.item.id === next.id &&
+                    (next.tileIndex === null || t.gridIndex === next.tileIndex));
+            }
+            if (hintIndex < 0) {
+                hintIndex = boardGrid.findIndex(t =>
+                    !t.cleared && t.item.readings.some(r => getFirstChar(r) === currentTargetChar && getLastChar(r) !== 'ん')
+                );
+            }
+
+            if (hintIndex !== -1) {
+                const hintBtn = document.getElementById(`tile-${hintIndex}`);
+                if (hintBtn) {
+                    hintBtn.classList.add('hint-blink');
+                }
+            }
+        }
+
+        function clearHintHighlight() {
+            document.querySelectorAll('.hint-blink').forEach(el => el.classList.remove('hint-blink'));
+        }
+
+        function useHint() {
+            if (!isGameActive || !isPlayerTurn || hintRemaining <= 0) return;
+
+            hintRemaining--;
+            updateHintButtonUI();
+            highlightHintTile();
+        }
+
+        function updateHintButtonUI() {
+            const btn = document.getElementById('hint-btn');
+            const txt = document.getElementById('hint-count-text');
+            
+            txt.textContent = hintRemaining;
+
+            if (hintRemaining <= 0) {
+                btn.disabled = true;
+                btn.className = "relative flex-shrink-0 w-12 h-12 rounded-full bg-slate-600 text-slate-400 border-2 border-slate-500 font-bold text-xs flex flex-col items-center justify-center cursor-not-allowed opacity-60 p-0";
+                txt.className = "absolute -top-1 -right-1 bg-slate-700 text-slate-400 text-[10px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center border-2 border-slate-900 leading-none";
+            } else {
+                btn.disabled = false;
+                btn.className = "relative flex-shrink-0 w-12 h-12 rounded-full bg-yellow-500 hover:bg-yellow-400 active:scale-95 text-slate-900 border-2 border-yellow-200 font-black text-xs flex flex-col items-center justify-center shadow-md transition-all p-0";
+                txt.className = "absolute -top-1 -right-1 bg-red-600 text-white text-[10px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center border-2 border-slate-900 shadow-sm leading-none";
+            }
+        }
+
+        function updateScoreDisplay() {
+            document.getElementById('score-display').textContent = score.toLocaleString();
+        }
+
+        function showAchievement(count) {
+            const lane = document.getElementById('achievement-lane');
+            const toast = document.getElementById('achievement-toast');
+            if (!lane || !toast) return;
+            clearTimeout(achievementTimeout);
+            lane.classList.remove('active');
+            toast.textContent = `${count}回達成！`;
+            // Restart the CSS animation even when a previous toast has just finished.
+            void lane.offsetWidth;
+            lane.classList.add('active');
+            achievementTimeout = setTimeout(() => lane.classList.remove('active'), 3300);
+        }
+
+        function applyProgressRewards() {
+            if (clearedCount === 10) showAchievement(10);
+            if (clearedCount === 25) showAchievement(25);
+            if (clearedCount === 45) showAchievement(45);
+
+            // Award once after the count passes, rather than merely reaches, each threshold.
+            if (clearedCount > 25 && !bonus25Awarded) {
+                bonus25Awarded = true;
+                score += 100000;
+            }
+            if (clearedCount > 45 && !bonus45Awarded) {
+                bonus45Awarded = true;
+                score += 200000;
+            }
+            updateScoreDisplay();
+        }
+
+        function finishIfBoardComplete() {
+            const total = boardGrid.length;
+            if (!total || clearedCount < total) return false;
+
+            let title = `全${total}枚クリア！`;
+            if (!perfectPrizeAwarded) {
+                perfectPrizeAwarded = true;
+                if (missCount === 0) {
+                    score += 500000;
+                    title += `\n🏆 パーフェクト賞 +500,000点！`;
+                    updateScoreDisplay();
+                } else {
+                    title += '\n全パネル制覇！次はミスなしパーフェクトを目指そう！';
+                }
+            }
+            isGameActive = false;
+            clearInterval(timerInterval);
+            typeMessage(`やった！スゴイ！全部のパネルを使ったね！<br>特大ボーナスをプレゼント！またやろうね！`);
+            setTimeout(() => endGame(title), 3000);
+            return true;
+        }
+
+        async function initGame() {
+            const startButton = document.getElementById('start-btn');
+            startButton.disabled = true;
+            startButton.textContent = 'データ準備中…';
+            score = 1000;
+            clearedCount = 0;
+            missCount = 0;
+            hintRemaining = 3;
+            isGameActive = false;
+            recommendedChain = [];
+            bonus25Awarded = false;
+            bonus45Awarded = false;
+            perfectPrizeAwarded = false;
+            clearTimeout(achievementTimeout);
+            const achievementLane = document.getElementById('achievement-lane');
+            if (achievementLane) achievementLane.classList.remove('active');
+
+            activeCpu = window.__shiriOpp || CPU_CHARACTERS[Math.floor(Math.random() * CPU_CHARACTERS.length)];
+            applyOpponentHeader();
+            document.getElementById('cpu-name').textContent = activeCpu.name;
+
+            document.getElementById('score-display').textContent = score.toLocaleString();
+            document.getElementById('remaining-count').textContent = clearedCount;
+            document.getElementById('timer-display').textContent = '20';
+            document.getElementById('selected-emoji').textContent = '❓';
+            if (window.twemoji) twemoji.parse(document.getElementById('selected-emoji'));
+            updateHintButtonUI();
+
+            try {
+                await loadGameData();
+                await setupBoard();
+                startButton.onclick = closeStartModalAndStart;
+                startButton.disabled = false;
+                startButton.textContent = 'ゲームを始める';
+                window.__shiriReady = true;
+                if (window.__shiriStartRequested && !window.__shiriStarted) beginFromParent();
+            } catch (error) {
+                console.error(error);
+                document.getElementById('dq-message').textContent = error.message || 'データを読み込めませんでした。';
+                startButton.onclick = () => { startButton.onclick = null; initGame(); };
+                startButton.disabled = false;
+                startButton.textContent = '再読込する';
+                window.__shiriLoadError = error.message || 'データを読み込めませんでした。';
+                if (window.__shiriStartRequested) endGame('しりとりデータを読み込めませんでした');
+            }
+        }
+
+        function closeStartModalAndStart() {
+            document.getElementById('start-modal').classList.add('hidden');
+            if (window.__shiriMp && window.__shiriMp.role === 'p1') { try { window.parent.postMessage({ type:'EDOGAWA_SHIRI_MP_GO', game:'shiritori' }, '*'); } catch (_) {} }
+            
+            startOpeningCountdown();
+        }
+
+        function startOpeningCountdown() {
+            const overlay = document.getElementById('countdown-overlay');
+            const countdownText = document.getElementById('countdown-text');
+            overlay.classList.remove('hidden');
+
+            countdownText.innerHTML = `対戦相手が決める単語から<br>始まるパネルをさがそう！`;
+
+            setTimeout(() => {
+                let count = 3;
+                countdownText.innerHTML = `<span class="text-5xl font-black text-yellow-400">${count}</span>`;
+                playBeep();
+
+                let cdInterval = setInterval(() => {
+                    count--;
+                    if (count > 0) {
+                        countdownText.innerHTML = `<span class="text-5xl font-black text-yellow-400">${count}</span>`;
+                        playBeep();
+                    } else {
+                        clearInterval(cdInterval);
+                        overlay.classList.add('hidden');
+                        isGameActive = true;
+                        
+                        let startWordInfo = chainPath[0];
+                        let startTileIndex = boardGrid.findIndex(t => t.item.id === startWordInfo.id);
+                        if (startTileIndex === -1) startTileIndex = 0;
+                        
+                        let startTile = boardGrid[startTileIndex];
+                        startTile.cleared = true;
+                        clearedCount++;
+                        document.getElementById('remaining-count').textContent = clearedCount;
+                        renderGrid();
+
+                        let startReading = startWordInfo.reading;
+                        currentTargetChar = getLastChar(startReading);
+
+                        // The opening panel is chosen by the CPU; read it aloud just like every later CPU move.
+                        speakWord(startReading, true);
+                        if (window.__shiriMp && window.__shiriMp.role === 'p2') { window.__shiriMp.waitOpp(startReading, startTile.item.emoji); }
+                        else { startTurnTimer(); promptPlayerTurn(startReading, currentTargetChar, startTile.item.emoji); }
+                    }
+                }, 1000);
+            }, 1500);
+        }
+
+        function startTurnTimer() {
+            clearInterval(timerInterval);
+            clearHintHighlight();
+            timer = 20;
+            const timerEl = document.getElementById('timer-display');
+            timerEl.textContent = timer;
+            timerEl.classList.remove('timer-warning');
+
+            timerInterval = setInterval(() => {
+                if (!isGameActive) return;
+                timer--;
+                timerEl.textContent = timer;
+
+                // 【江戸川双六 ver1.1.11】残り5秒からカウントダウン（毎秒ピッ＋数字がはねる）、同時にヒントを表示
+                if (timer <= 5 && timer > 0) {
+                    playBeep();
+                    timerEl.classList.remove('timer-warning');
+                    void timerEl.offsetWidth;   // アニメーションを毎秒やり直す
+                    timerEl.classList.add('timer-warning');
+                    if (isPlayerTurn && !document.querySelector('.hint-blink')) {
+                        highlightHintTile();
+                    }
+                } else if (timer === 0) {
+                    clearInterval(timerInterval);
+                    clearHintHighlight();
+                    handleTimeoutEnd();
+                }
+            }, 1000);
+        }
+
+        function handleTimeoutEnd() {
+            isGameActive = false;
+            if (!isPlayerTurn) {
+                endGame("制限時間切れ！");
+                return;
+            }
+
+            let correctTile = boardGrid.find(t => 
+                !t.cleared && t.item.readings.some(r => getFirstChar(r) === currentTargetChar && getLastChar(r) !== 'ん')
+            );
+
+            if (correctTile) {
+                let matchedReading = chooseBestReading(correctTile, currentTargetChar) || matchingReadings(correctTile, currentTargetChar)[0];
+                typeMessage(`「${WR(matchedReading)}」が<br>あったんだけどね！惜しかったね！`, correctTile.item.emoji);
+            } else {
+                typeMessage(`時間切れ！<br>惜しかったね！またやろうね！`);
+            }
+
+            setTimeout(() => {
+                endGame("制限時間切れ！");
+            }, 3000);
+        }
+
+        function showCentralAlert(text, isFinal) {
+            const overlay = document.getElementById('countdown-overlay');
+            const countdownText = document.getElementById('countdown-text');
+            
+            if (isFinal) {
+                overlay.classList.remove('hidden');
+                countdownText.innerHTML = `<span class="text-5xl font-black text-red-500">${text}</span>`;
+            }
+        }
+
+        function promptPlayerTurn(prevWord, targetChar, emoji) {
+            updateStatusBadge(true);
+            recommendedChain = getRecommendedChain(targetChar, Math.max(1, boardGrid.length - clearedCount));
+            let playerHasMove = recommendedChain.length > 0;
+            if (!playerHasMove) {
+                playerHasMove = boardGrid.some(t => !t.cleared &&
+                    t.item.readings.some(r => getFirstChar(r) === targetChar && getLastChar(r) !== 'ん'));
+            }
+
+            if (!playerHasMove) {
+                clearInterval(timerInterval);
+                isGameActive = false;
+                score += 50000;
+                document.getElementById('score-display').textContent = score.toLocaleString();
+                typeMessage(`もう、つながるパネルがないみたいだね！<br>この勝負、${escHtml(oppName())}の勝ち！またやろうね！`, emoji);
+                setTimeout(() => {
+                    endGame("つながるパネルがないため終了！\n👏 敢闘賞ボーナス (+50,000点)");
+                }, 3000);
+                return;
+            }
+
+            currentInstructionHtml = (clearedCount === 1)
+                ? `最初は「${W(prevWord)}」だよ！<br>${charList(targetChar, false)}のパネルを探してね！`
+                : `「${W(prevWord)}」だよ！<br>${charList(targetChar, false)}のつくパネルを探してね！`;
+            
+            typeMessage(currentInstructionHtml, emoji);
+        }
+
+        function promptCpuTurn(playerWord, targetChar, emoji, item) {
+            updateStatusBadge(false);
+            const idx = readingIndexOf(item, playerWord);
+            if (idx >= 4) {
+                // タイプB（5つ目・6つ目の読み方）
+                currentInstructionHtml = `「${WR(playerWord)}」？！そんなのあり？！<br>これって「${W(item.readings[0])}」じゃないの？！`;
+            } else if (idx === 3) {
+                // タイプA（4つ目の読み方）
+                currentInstructionHtml = `「${WR(playerWord)}」？！珍しいね！<br>じゃあ${charList(targetChar, true)}のパネルを探すよ！`;
+            } else {
+                // 通常（1〜3つ目の読み方）
+                currentInstructionHtml = `「${WR(playerWord)}」だね！<br>じゃあ${charList(targetChar, true)}のパネルを探すよ！`;
+            }
+            window.__shiriLastType = idx >= 4 ? 'B' : idx === 3 ? 'A' : 'normal';
+
+            typeMessage(currentInstructionHtml, emoji);
+
+            const cpuDelay = Math.floor(Math.random() * 3000) + 5000;   // 5〜8秒考えます
+            window.__shiriLastCpuDelay = cpuDelay;
+            setTimeout(() => {
+                if (!isGameActive) return;
+                executeCpuMove(targetChar);
+            }, cpuDelay);
+        }
+
+        function updateStatusBadge(playerTurn) {
+            isPlayerTurn = playerTurn;
+            const badge = document.getElementById('game-status-badge');
+            if (playerTurn) {
+                badge.textContent = "あなたの番です";
+                badge.className = "px-2 py-0.5 rounded text-xs font-bold bg-blue-600 text-white animate-pulse";
+            } else {
+                badge.textContent = oppName() + "が考え中です";
+                badge.className = "px-2 py-0.5 rounded text-xs font-bold bg-yellow-600 text-white animate-pulse";
+            }
+        }
+
+        function matchingReadings(tile, targetChar) {
+            return tile.item.readings.filter(reading =>
+                getFirstChar(reading) === targetChar && getLastChar(reading) !== 'ん'
+            );
+        }
+
+        function chooseBestReading(tile, targetChar) {
+            const candidates = matchingReadings(tile, targetChar);
+            if (!candidates.length) return null;
+
+            // Use the recommended path's exact reading when the selected panel is its next step.
+            if (recommendedChain.length && recommendedChain[0].id === tile.item.id &&
+                (recommendedChain[0].tileIndex === null || recommendedChain[0].tileIndex === tile.gridIndex) &&
+                candidates.includes(recommendedChain[0].reading)) {
+                return recommendedChain[0].reading;
+            }
+
+            const otherTiles = boardGrid.filter(t => !t.cleared && t.gridIndex !== tile.gridIndex);
+            const movesNeededAfterThis = Math.max(0, boardGrid.length - (clearedCount + 1));
+            const scoreByLastChar = new Map();
+            const ranked = candidates.map(reading => {
+                const last = getLastChar(reading);
+                if (!scoreByLastChar.has(last)) {
+                    const suffix = getRecommendedChain(last, movesNeededAfterThis, otherTiles);
+                    scoreByLastChar.set(last, suffix.length);
+                }
+                return { reading, length: scoreByLastChar.get(last), random: Math.random() };
+            });
+            ranked.sort((a, b) => b.length - a.length || a.random - b.random);
+
+            // If this panel belongs to the prebuilt chain, retain its planned word when equally good.
+            if (tile.plannedReading && candidates.includes(tile.plannedReading)) {
+                const bestLength = ranked[0].length;
+                const planned = ranked.find(entry => entry.reading === tile.plannedReading);
+                if (planned && planned.length === bestLength) return planned.reading;
+            }
+            return ranked[0].reading;
+        }
+
+        function handleTileClick(index) {
+            if (!isGameActive || !isPlayerTurn) return;
+
+            const tile = boardGrid[index];
+            if (tile.cleared) return;
+
+            let matchedReading = window.__forceReading || chooseBestReading(tile, currentTargetChar);
+
+            if (matchedReading) {
+                // Player turn: speak in female voice
+                speakWord(matchedReading, false);
+                clearInterval(timerInterval);
+                const timerEl = document.getElementById('timer-display');
+                timerEl.classList.remove('timer-warning');
+
+                clearHintHighlight();
+                tile.cleared = true;
+                clearedCount++;
+                score += 1000;
+                document.getElementById('remaining-count').textContent = clearedCount;
+                applyProgressRewards();
+
+                renderGrid();
+                if (finishIfBoardComplete()) return;
+
+                let nextTarget = getLastChar(matchedReading);
+
+                if (nextTarget === 'ん') {
+                    isGameActive = false;
+                    typeMessage(`「${WR(matchedReading)}」で「ん」がついちゃった！<br>この勝負、${escHtml(oppName())}の勝ち！またやろうね！`, tile.item.emoji);
+                    setTimeout(() => endGame("「ん」がついたため終了！"), 3000);
+                    return;
+                }
+
+                currentTargetChar = nextTarget;
+                if (window.__shiriMp && window.__shiriMp.role) { try { window.parent.postMessage({ type:'EDOGAWA_SHIRI_MP_MOVE', game:'shiritori', tileIndex:index, reading:matchedReading }, '*'); } catch (_) {} }
+                promptCpuTurn(matchedReading, currentTargetChar, tile.item.emoji, tile.item);
+            } else {
+                playWrongSound();
+                missCount++;
+                score = Math.max(0, score - 100);
+                document.getElementById('score-display').textContent = score.toLocaleString();
+
+                const btn = document.getElementById(`tile-${index}`);
+                btn.classList.add('shake', 'bg-red-200');
+                setTimeout(() => {
+                    btn.classList.remove('shake', 'bg-red-200');
+                }, 400);
+
+                let randomIdle = IDLE_MESSAGES[Math.floor(Math.random() * IDLE_MESSAGES.length)];
+                typeMessage(`それは違うみたい！<br>${randomIdle}`);
+
+                setTimeout(() => {
+                    if (isGameActive && isPlayerTurn && currentInstructionHtml) {
+                        typeMessage(currentInstructionHtml);
+                    }
+                }, 2000);
+            }
+        }
+
+        function cpuGivesUp() {
+            isGameActive = false;
+            clearInterval(timerInterval);
+            score += 100000;
+            document.getElementById('score-display').textContent = score.toLocaleString();
+            typeMessage(`あれ？！もう、つながるパネルがないや！<br>この勝負、${escHtml(meName())}の勝ちだね！またやろうね！`);
+            setTimeout(() => endGame(oppName() + "がつながるパネルがなく降参！\n🎉 あなたの勝利！ (+100,000点)"), 3000);
+        }
+
+        function executeCpuMove(targetChar) {
+            if (!isGameActive) return;
+            if (window.__shiriMp && window.__shiriMp.role) return;
+
+            const remainingNeeded = Math.max(1, boardGrid.length - clearedCount);
+            // 【江戸川双六 ver1.1.10】CPUは 1～3個目の読み方を優先。1～3個目に出せる単語がないときだけ、
+            //   4個目 → 5個目 → 6個目（それ以降）の順に探します
+            let cpuPath = [];
+            {
+                const avail = boardGrid.filter(t => t && !t.cleared);
+                const idxs = [];
+                avail.forEach(t => t.item.readings.forEach((r, i) => {
+                    if (getFirstChar(r) === targetChar && getLastChar(r) !== 'ん') idxs.push(i);
+                }));
+                const tiers = [[0, 2]];
+                const maxIdx = idxs.length ? Math.max(...idxs) : -1;
+                for (let i = 3; i <= maxIdx; i++) tiers.push([i, i]);
+                for (const [lo, hi] of tiers) {
+                    if (!idxs.some(i => i >= lo && i <= hi)) continue;
+                    cpuPath = findBestChain(avail, remainingNeeded, targetChar, 18000, w => {
+                        const k = readingIndexOf(w.item, w.reading); return k >= lo && k <= hi;
+                    }).chain;
+                    if (cpuPath.length) break;
+                }
+                window.__shiriCpuPicks = (window.__shiriCpuPicks || []).concat(cpuPath.length ? [{
+                    reading: cpuPath[0].reading, index: readingIndexOf(cpuPath[0].item, cpuPath[0].reading),
+                    had: [...new Set(idxs)].sort((a, b) => a - b) }] : []);
+            }
+            if (!cpuPath.length) { cpuGivesUp(); return; }
+
+            const first = cpuPath[0];
+            const tileIndex = first.tileIndex;
+            const tile = boardGrid.find(t => !t.cleared && t.gridIndex === tileIndex && t.item.id === first.id);
+            if (!tile) {
+                // Defensive fallback in case a board mutation invalidates a calculated path.
+                const fallback = boardGrid.find(t => !t.cleared && matchingReadings(t, targetChar).length);
+                if (!fallback) { cpuGivesUp(); return; }
+                const fr = matchingReadings(fallback, targetChar).sort((a, b) => readingIndexOf(fallback.item, a) - readingIndexOf(fallback.item, b))[0];
+                performCpuSuccessMove({ tileIndex: fallback.gridIndex, tile: fallback, reading: fr });
+                return;
+            }
+
+            const chosenMove = { tileIndex: tile.gridIndex, tile, reading: first.reading };
+            const isCpuMistake = Math.random() < 0.20;
+            if (isCpuMistake) {
+                // 【江戸川双六 組み込み】間違えるパネルはランダムに選びます（つながらないパネルを優先）
+                const others = boardGrid.map((t, idx) => idx).filter(idx => !boardGrid[idx].cleared && idx !== chosenMove.tileIndex);
+                const wrongs = others.filter(idx => !matchingReadings(boardGrid[idx], targetChar).length);
+                const pool = wrongs.length ? wrongs : others;
+                const wrongIndex = pool.length ? pool[Math.floor(Math.random() * pool.length)] : -1;
+                window.__shiriCpuWrong = (window.__shiriCpuWrong || []).concat([wrongIndex]);
+                if (wrongIndex !== -1) {
+                    playWrongSound();
+                    const wrongBtn = document.getElementById(`tile-${wrongIndex}`);
+                    if (wrongBtn) {
+                        wrongBtn.classList.add('shake', 'bg-red-200');
+                        setTimeout(() => wrongBtn.classList.remove('shake', 'bg-red-200'), 400);
+                    }
+                    typeMessage(`あれれ？間違えちゃった！<br>もう一度考えるぞ...`);
+                    setTimeout(() => {
+                        if (isGameActive) performCpuSuccessMove(chosenMove);
+                    }, 1500);
+                    return;
+                }
+            }
+            performCpuSuccessMove(chosenMove);
+        }
+
+        function performCpuSuccessMove(chosenMove) {
+            const tile = boardGrid[chosenMove.tileIndex];
+            tile.cleared = true;
+            clearedCount++;
+            document.getElementById('remaining-count').textContent = clearedCount;
+
+            renderGrid();
+
+            let matchedReading = chosenMove.reading;
+            // CPU turn: speak in male voice
+            speakWord(matchedReading, true);
+            applyProgressRewards();
+            if (finishIfBoardComplete()) return;
+            let nextTarget = getLastChar(matchedReading);
+
+            currentTargetChar = nextTarget;
+            startTurnTimer();
+            promptPlayerTurn(matchedReading, currentTargetChar, tile.item.emoji);
+        }
+
+        // 【江戸川双六 組み込み】結果は双六の共通の結果モーダルで出します（ゲーム内の結果モーダル・リトライはなし）
+        let endSent = false;
+        function endGame(reasonText) {
+            isGameActive = false;
+            clearInterval(timerInterval);
+            clearHintHighlight();
+            document.getElementById('countdown-overlay').classList.add('hidden');
+            try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) {}
+            if (endSent) return;
+            endSent = true;
+            if (window.__shiriMp && window.__shiriMp.role && !window.__shiriMp.byOpp) { try { window.parent.postMessage({ type:'EDOGAWA_SHIRI_MP_END', game:'shiritori', reason:String(reasonText || '') }, '*'); } catch (_) {} }
+            const result = { score: Math.max(0, Math.round(score)), cleared: clearedCount, total: boardGrid.length || 60,
+                miss: missCount, reason: String(reasonText || '').replace(/\s+/g, ' ').trim() };
+            window.__shiriResult = result;
+            setTimeout(() => {
+                try { window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_RESULT', game: 'shiritori', shiritori: result, score: result.score }, '*'); } catch (e) {}
+                try { window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_CLOSE', game: 'shiritori' }, '*'); } catch (e) {}
+            }, 1200);
+        }
+
+        function restartGame() {}
+
+        function beginFromParent() {
+            if (window.__shiriStarted) return;
+            if (window.__shiriMp && window.__shiriMp.role === 'p2' && !window.__shiriMp.board) { window.__shiriStartRequested = true; return; }
+            if (window.__shiriLoadError) { endGame('しりとりデータを読み込めませんでした'); return; }
+            if (!window.__shiriReady) { window.__shiriStartRequested = true; return; }
+            window.__shiriStarted = true;
+            closeStartModalAndStart();
+        }
+
+        window.addEventListener('message', (e) => {
+            const d = e.data || {};
+            if (d.type === 'EDOGAWA_SHIRITORI_SETUP') {
+                if (d.opp) { window.__shiriOpp = { name: String(d.opp.name || 'あいて'), icon: String(d.opp.icon || '🙂'), image: d.opp.image || null };
+                    activeCpu = window.__shiriOpp; applyOpponentHeader(); }
+                if (typeof d.speech === 'boolean') window.__shiriSpeech = d.speech;
+                if (d.me) window.__shiriMe = String(d.me);
+            }
+            if (d.type === 'EDOGAWA_COMMON_MINIGAME_START') { window.__shiriStartRequested = true; beginFromParent(); }
+            if (d.type === 'EDOGAWA_FORCE_END') { if (!endSent) endGame('途中でやめました'); }
+            if (d.type === 'EDOGAWA_MINIGAME_TEARDOWN') {
+                isGameActive = false; clearInterval(timerInterval);
+                try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (err) {}
+            }
+        });
+
+        // 点検用
+        window.__EDOGAWA_SHIRITORI = () => ({ 準備: !!window.__shiriReady, はじまった: !!window.__shiriStarted, 遊び中: isGameActive,
+            自分の番: isPlayerTurn, 得点: score, 枚数: clearedCount, 全部: boardGrid.length, 相手: oppName(),
+            相手の表示: (document.getElementById('cpu-name') || {}).textContent, つぎの字: currentTargetChar,
+            番の表示: (document.getElementById('game-status-badge') || {}).textContent, 結果: window.__shiriResult || null });
+        window.__EDOGAWA_SHIRITORI_TEST = {
+            tapCorrect: () => { const i = boardGrid.findIndex(t => !t.cleared && matchingReadings(t, currentTargetChar).length); if (i >= 0) handleTileClick(i); return i; },
+            achieve: (n) => showAchievement(n || 10),
+            message: () => (document.getElementById('dq-message') || {}).textContent || '',
+            lines: () => [...document.querySelectorAll('#dq-message .msg-line')].map(l => ({ t: l.textContent, html: l.innerHTML, fs: parseFloat(l.style.fontSize || getComputedStyle(l).fontSize), fits: l.scrollWidth <= l.clientWidth + 1, h: l.getBoundingClientRect().height })),
+            tapReading: (idx) => { // 指定の読み方（何番目か）で取れるパネルを、いまの字から探して取ります
+                for (let i = 0; i < boardGrid.length; i++) { const t = boardGrid[i]; if (t.cleared) continue;
+                    const r = t.item.readings[idx]; if (r && getFirstChar(r) === currentTargetChar && getLastChar(r) !== 'ん') { window.__forceReading = r; handleTileClick(i); window.__forceReading = null; return r; } }
+                return null; },
+            state: () => ({ type: window.__shiriLastType || null, delay: window.__shiriLastCpuDelay || null }),
+            timeout: () => { timer = 1; },
+            cpuGiveUp: () => cpuGivesUp(),
+            playerStuck: () => { boardGrid.forEach(t => { if (!t.cleared && matchingReadings(t, currentTargetChar).length) t.cleared = true; }); renderGrid(); promptPlayerTurn('テスト', currentTargetChar, '❓'); },
+            clearAll: () => { boardGrid.forEach(t => t.cleared = true); clearedCount = boardGrid.length; finishIfBoardComplete(); },
+            hint: () => { const i = boardGrid.findIndex(t => !t.cleared && matchingReadings(t, currentTargetChar).length); const b = document.getElementById('tile-' + i); if (b) b.classList.add('hint-blink'); return i; },
+            cpuWrongs: () => (window.__shiriCpuWrong || []).slice(),
+            cpuPicks: () => (window.__shiriCpuPicks || []).slice(),
+            opening: () => (chainPath && chainPath[0]) ? { reading: chainPath[0].reading, index: readingIndexOf(chainPath[0].item, chainPath[0].reading) } : null,
+            cpuMove: () => executeCpuMove(currentTargetChar),
+            tapWrong: () => { const i = boardGrid.findIndex(t => !t.cleared && !matchingReadings(t, currentTargetChar).length); if (i >= 0) handleTileClick(i); return i; },
+            end: (t) => endGame(t || 'テスト終了')
+        };
+
+        window.onload = function() {
+            loadVoices();
+            initGame();
+            try { window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_RENDERED', game: 'shiritori' }, '*'); } catch (e) {}
+            setInterval(() => { try { window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_ALIVE', game: 'shiritori' }, '*'); } catch (e) {} }, 20000);
+        };
+    </script>
+
+<script id="edogawa-shiri-mp">
+(function(){
+  'use strict';
+  // 【ver1.2.3】マルチプレイ：人間どうしのしりとり。盤面は先の人（1P）が作って、あとの人（2P）へ送ります。
+  //   おたがいの手（どのパネルを、どの読み方で）を送りあい、相手の手は「相手の番」として盤面に反映します。
+  const post = (m) => { try { window.parent.postMessage(Object.assign({ game:'shiritori' }, m), '*'); } catch (_) {} };
+  const mp = window.__shiriMp = { role:null, board:false, sentBoard:false, pend:null, byOpp:false };
+  const byId = (id) => RAW_DATA.find(x => Number(x.id) === Number(id));
+  mp.waitOpp = function(word, emoji){
+    updateStatusBadge(false);
+    clearInterval(timerInterval);
+    typeMessage('「' + WR(word) + '」から始まるよ！<br>' + escHtml(oppName()) + 'の番です', emoji);
+  };
+  function applyBoard(b){
+    if (!RAW_DATA.length || !window.__shiriReady){ mp.pend = b; return; }      // 自分の盤面づくりが終わってから入れかえます
+    const tiles = (b.tiles || []).map((t, i) => ({ gridIndex:i, item:byId(t[0]), plannedReading:t[1] || '', chainIndex:t[2], cleared:false }));
+    if (!tiles.length || tiles.some(t => !t.item)) return;
+    boardGrid = tiles;
+    chainPath = (b.chain || []).map(c => { const item = byId(c.id); return { id:Number(c.id), item, reading:c.reading, tileIndex:c.tileIndex != null ? c.tileIndex : null }; }).filter(c => c.item);
+    recommendedChain = [];
+    renderGrid();
+    mp.board = true; mp.pend = null;
+    post({ type:'EDOGAWA_SHIRI_MP_READY' });
+    if (window.__shiriStartRequested && !window.__shiriStarted) beginFromParent();
+  }
+  function sendBoard(){
+    if (mp.role !== 'p1' || mp.sentBoard || !window.__shiriReady || !boardGrid.length) return;
+    mp.sentBoard = true;
+    post({ type:'EDOGAWA_SHIRI_MP_BOARD', tiles: boardGrid.map(t => [t.item.id, t.plannedReading || '', t.chainIndex]),
+      chain: chainPath.map(c => ({ id:c.id, reading:c.reading, tileIndex:c.tileIndex != null ? c.tileIndex : null })) });
+  }
+  setInterval(function(){ sendBoard(); if (mp.pend && RAW_DATA.length && window.__shiriReady) applyBoard(mp.pend); }, 200);
+  // 相手が終わったとき（時間切れ・つながるパネルなし・やめた）は、こちらの勝ち
+  function oppEnded(reason){
+    if (endSent) return;
+    if (/全\d+枚クリア/.test(reason)) return;                  // 全部つないだ：こちらでも同じように終わります
+    mp.byOpp = true;
+    isGameActive = false; clearInterval(timerInterval);
+    score += 100000; updateScoreDisplay();
+    const why = /時間切れ/.test(reason) ? '時間切れ' : /つながるパネル/.test(reason) ? 'つながるパネルがなく降参' : /「ん」/.test(reason) ? '「ん」がついて終了' : '途中でやめました';
+    typeMessage(escHtml(oppName()) + 'が' + why + '！<br>この勝負、' + escHtml(meName()) + 'の勝ちだね！');
+    setTimeout(() => endGame(oppName() + 'が' + why + '！\n🎉 あなたの勝利！ (+100,000点)'), 2500);
+  }
+  window.addEventListener('message', function(e){
+    const d = e.data || {};
+    if (d.type === 'EDOGAWA_SHIRI_MP'){ mp.role = d.role === 'p2' ? 'p2' : 'p1'; sendBoard(); return; }
+    if (!mp.role) return;
+    if (d.type === 'EDOGAWA_SHIRI_MP_BOARD'){ if (mp.role === 'p2' && !mp.board) applyBoard(d); return; }
+    if (d.type === 'EDOGAWA_SHIRI_MP_GO'){ window.__shiriStartRequested = true; beginFromParent(); return; }
+    if (d.type === 'EDOGAWA_SHIRI_MP_OPP'){
+      if (!isGameActive || isPlayerTurn) return;
+      const t = boardGrid[d.tileIndex];
+      if (!t || t.cleared) return;
+      performCpuSuccessMove({ tileIndex:d.tileIndex, tile:t, reading:String(d.reading || '') });
+      return;
+    }
+    if (d.type === 'EDOGAWA_SHIRI_MP_END'){ oppEnded(String(d.reason || '')); return; }
+    if (d.type === 'EDOGAWA_SHIRI_MP_CPU'){
+      // 相手が応答しないので、ここからはCPUが相手をします
+      const wasWaiting = isGameActive && !isPlayerTurn;
+      mp.role = null;
+      if (wasWaiting) setTimeout(() => { if (isGameActive && !isPlayerTurn) executeCpuMove(currentTargetChar); }, 1500);
+      else if (!window.__shiriStarted && window.__shiriStartRequested) beginFromParent();
+      return;
+    }
+  });
+  window.__EDOGAWA_SHIRI_MP_TEST = { mp, state:()=>({ active:isGameActive, myTurn:isPlayerTurn, cleared:clearedCount, score, target:currentTargetChar,
+    board: boardGrid.map(t => t.item && t.item.id).join(','), clearedIdx: boardGrid.map((t, i) => t.cleared ? i : -1).filter(i => i >= 0) }) };
+})();
+</script>
+</body>
+</html>

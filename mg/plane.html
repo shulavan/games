@@ -1,0 +1,1488 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"plane",d2:false};</script><script src="mg/mg-common.js?v=1.8.1"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=true;</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>江戸川飛行隊 - 3Dフライトシミュレーター</title>
+    <!-- Tailwind CSS -->
+    <link rel="stylesheet" href="mg/mg-common.css?v=1.8.1">
+    <!-- Three.js Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Zen Kaku Gothic New', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+            overflow: hidden;
+            background-color: #050b14;
+            color: #ffffff;
+        }
+        .digital-font {
+            font-family: 'Orbitron', monospace;
+        }
+        /* Glassmorphism Panels */
+        .glass-panel {
+            background: rgba(10, 20, 38, 0.88);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+        }
+        /* Animated Alert Pulse */
+        @keyframes alert-pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.03); opacity: 0.92; filter: drop-shadow(0 0 15px #ef4444); }
+        }
+        .animate-alert {
+            animation: alert-pulse 0.8s infinite ease-in-out;
+        }
+        /* Touch Steering Control Overlay */
+        .control-btn {
+            background: rgba(15, 23, 42, 0.75);
+            border: 1px solid rgba(56, 189, 248, 0.4);
+            backdrop-filter: blur(8px);
+            touch-action: manipulation;
+        }
+        .control-btn:active {
+            background: rgba(56, 189, 248, 0.4);
+            transform: scale(0.95);
+        }
+    </style>
+
+<style id="edogawa-mini-common-modal-css">
+/* 江戸川双六：既存ミニゲームの開始／結果モーダルを同じCSSへ統一。モーダル自体は新規作成しない。 */
+/* 【ver1.0.13】カウントダウンはモーダルではないので、背景はぼかしません */
+#start-modal,#result-modal,#modal-overlay,#modal-intro,#modal-clear,#modal-gameover,#game-start-overlay,#game-over-overlay,#kingyo-result-screen{
+  backdrop-filter:blur(10px) !important;
+}
+#start-modal>div,#result-modal>div,#modal-overlay #modal-body,#modal-intro>div,#modal-clear>div,#modal-gameover>div,#game-start-overlay>div,#game-over-overlay>div,#kingyo-result-screen,
+#modal-overlay .modal-content,#modal-overlay .modal-dialog{
+  border:2px solid rgba(245,158,11,.60) !important;
+  border-radius:26px !important;
+  background:linear-gradient(160deg,#172554 0%,#0f172a 58%,#111827 100%) !important;
+  box-shadow:0 24px 70px rgba(0,0,0,.55) !important;
+}
+#start-modal button,#result-modal button,#modal-overlay button,#modal-intro button,#modal-clear button,#modal-gameover button,#game-start-overlay button,#game-over-overlay button,#kingyo-result-screen button{
+  border-radius:15px !important;
+  font-weight:900 !important;
+}
+.edogawa-common-result-info{
+  margin:12px 0 8px;padding:11px 12px;border-radius:15px;
+  background:rgba(2,8,23,.72);border:1px solid rgba(245,158,11,.28);
+  color:#e2e8f0;font-size:13px;line-height:1.65;font-weight:800;text-align:left;
+}
+.edogawa-common-result-info .r{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:7px 0}
+.edogawa-common-result-info .r+.r{border-top:1px solid rgba(148,163,184,.22)}
+.edogawa-common-result-info .k{font-size:12px;font-weight:900;color:#94a3b8;white-space:nowrap}
+.edogawa-common-result-info .v{font-weight:1000;white-space:nowrap;text-align:right}
+.edogawa-common-result-info .reward{color:#fcd34d;font-size:20px;font-weight:1000}
+.edogawa-common-result-info .money{color:#fbbf24;font-size:18px;font-weight:1000}
+.edogawa-common-result-info .delta{color:#cbd5e1;font-size:16px;font-weight:1000}
+.edogawa-common-result-info .delta.minus{color:#fb7185}
+.edogawa-common-result-info .who{font-size:11px;font-weight:800;color:#94a3b8;padding:7px 0 0;
+  border-top:1px solid rgba(148,163,184,.22);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</head>
+<body class="w-screen h-screen relative select-none bg-black overflow-hidden">
+
+    <!-- 3D Canvas Container -->
+    <div id="canvas-container" class="absolute inset-0 w-full h-full z-0"></div>
+
+    <!-- Flight HUD & Dashboard -->
+    <div id="game-hud" class="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-5" style="padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));">
+        
+        <!-- Top Status Banner -->
+        <div class="w-full flex justify-between items-start">
+            <div class="glass-panel rounded-xl px-4 py-2 border-l-4 border-cyan-400">
+                <div class="text-[10px] text-cyan-300 font-bold uppercase tracking-wider">STAGE</div>
+                <div id="hud-stage-name" class="text-sm sm:text-lg font-black text-white">1: 離陸ステージ</div>
+            </div>
+            
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button id="btn-quit-game" onclick="EdogawaPlaneGame.quitToMap()" class="glass-panel px-3 py-1.5 rounded-xl text-xs font-black text-rose-300 border-rose-400/50 hover:bg-rose-500/20 active:scale-95 transition-all" title="ゲームをやめる">
+                    ✕ ゲームをやめる
+                </button>
+                <button id="permission-btn" class="hidden glass-panel px-3 py-1.5 rounded-xl text-xs text-amber-300 border-amber-400/50 hover:bg-amber-500/20 active:scale-95 transition-all">
+                    📲 センサー許可
+                </button>
+                <div id="gyro-status" class="glass-panel rounded-xl px-3 py-1.5 text-xs text-emerald-400 flex items-center gap-1.5">
+                    <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span id="gyro-text">操作: スライド/ジャイロ</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Alerts & Prompts -->
+        <div id="center-alert-container" class="w-full flex flex-col justify-center items-center pointer-events-auto">
+            <!-- Countdown Display -->
+            <div id="countdown-display" class="hidden text-7xl sm:text-9xl font-black italic digital-font text-yellow-400 drop-shadow-[0_0_25px_rgba(250,204,21,0.8)]">
+                3
+            </div>
+
+            <!-- Takeoff Pull Back Alert -->
+            <div id="pull-back-alert" class="hidden glass-panel border-2 border-red-500 rounded-2xl p-5 text-center max-w-xs sm:max-w-sm animate-alert bg-red-950/90 shadow-2xl">
+                <div class="text-yellow-300 text-2xl sm:text-3xl font-black mb-1 animate-bounce">✈️ スマホを手前に倒せ！</div>
+                <div class="text-white text-xs sm:text-sm font-bold">速度120km/h・距離300m到達！</div>
+                <div class="text-[11px] text-red-200 mt-2 bg-red-900/60 p-2 rounded-lg">ゆっくり端末を手前に引くか、下の離陸ボタンを押してください</div>
+                <button id="takeoff-btn" class="mt-3 w-full py-3 bg-gradient-to-r from-yellow-400 to-amber-500 text-slate-950 font-black rounded-xl text-sm shadow-lg active:scale-95 transition-transform">
+                    🛫 画面タップで離陸開始！
+                </button>
+            </div>
+        </div>
+
+        <!-- On-Screen Touch Controls (Fallback / Assist) -->
+        <div id="touch-controls" class="w-full pointer-events-auto flex justify-between items-end mb-2 px-2">
+            <!-- Left/Right Steering Buttons -->
+            <div class="flex gap-2">
+                <button id="btn-steer-left" class="control-btn w-12 h-12 sm:w-14 sm:h-14 rounded-2xl text-xl sm:text-2xl font-black text-cyan-300 flex items-center justify-center shadow-lg active:bg-cyan-500/40">
+                    ◀
+                </button>
+                <button id="btn-steer-right" class="control-btn w-12 h-12 sm:w-14 sm:h-14 rounded-2xl text-xl sm:text-2xl font-black text-cyan-300 flex items-center justify-center shadow-lg active:bg-cyan-500/40">
+                    ▶
+                </button>
+            </div>
+            
+            <!-- Pitch Up Assist Button -->
+            <div>
+                <button id="btn-pitch-up" class="control-btn px-3 sm:px-4 h-12 sm:h-14 rounded-2xl text-[11px] sm:text-xs font-black text-amber-300 flex items-center justify-center gap-1 shadow-lg border-amber-400/40 active:bg-amber-500/40">
+                    <span>▲ 機首上げ (引く)</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Footer Instrument Dashboard (Lifted up significantly with safe area) -->
+        <div class="w-full glass-panel rounded-2xl p-2.5 sm:p-4 border-t-2 border-cyan-500/40 pointer-events-auto shadow-2xl" style="margin-bottom: calc(2.5rem + env(safe-area-inset-bottom, 0px));">
+            <div class="grid grid-cols-3 items-center gap-2">
+                <!-- Left: Analog Clock & Digital Timer -->
+                <div class="flex flex-col items-center justify-center border-r border-white/10 pr-1 sm:pr-2">
+                    <div class="relative w-10 h-10 sm:w-14 sm:h-14 rounded-full bg-slate-900 border-2 border-slate-600 flex items-center justify-center shadow-inner">
+                        <canvas id="analog-clock" width="56" height="56" class="w-full h-full"></canvas>
+                        <div class="absolute w-1.5 h-1.5 bg-red-500 rounded-full z-10"></div>
+                    </div>
+                    <div class="mt-0.5 sm:mt-1 text-center">
+                        <span class="text-[8px] sm:text-[9px] text-slate-400 block -mb-0.5 sm:-mb-1">経過時間</span>
+                        <span id="digital-timer" class="digital-font text-[11px] sm:text-sm font-bold text-cyan-300">00:00.0</span>
+                    </div>
+                </div>
+
+                <!-- Center: Airspeed Gauge (Knots) -->
+                <div class="flex flex-col items-center justify-center px-0.5 sm:px-1">
+                    <span class="text-[8px] sm:text-xs text-cyan-400 font-bold uppercase tracking-widest">AIRSPEED</span>
+                    <div class="flex items-baseline gap-0.5 sm:gap-1 my-0.5">
+                        <span id="speed-knots" class="digital-font text-xl sm:text-4xl font-black text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.5)]">0</span>
+                        <span class="text-[10px] sm:text-sm font-bold text-slate-300">KTS</span>
+                    </div>
+                    <div class="text-[9px] sm:text-[10px] text-slate-400">時速 <span id="speed-kmh" class="text-white font-bold">0</span> km/h</div>
+                </div>
+
+                <!-- Right: Altitude Gauge (Feet) -->
+                <div class="flex flex-col items-center justify-center border-l border-white/10 pl-1 sm:pl-2">
+                    <span class="text-[8px] sm:text-xs text-cyan-400 font-bold uppercase tracking-widest">ALTITUDE</span>
+                    <div class="flex items-baseline gap-0.5 sm:gap-1 my-0.5">
+                        <span id="altitude-feet" class="digital-font text-xl sm:text-4xl font-black text-emerald-400 drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]">0</span>
+                        <span class="text-[10px] sm:text-sm font-bold text-slate-300">FT</span>
+                    </div>
+                    <div class="text-[9px] sm:text-[10px] text-slate-400">距離 <span id="distance-meter" class="text-white font-bold">0</span> m</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Backdrop & Dialog System -->
+    <div id="modal-overlay" class="absolute inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        
+        <!-- Dialog Card -->
+        <div class="glass-panel w-full max-w-md rounded-3xl border border-cyan-500/30 overflow-hidden shadow-2xl flex flex-col justify-between max-h-[90vh]">
+            
+            <!-- Header -->
+            <div class="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 p-4 sm:p-5 border-b border-white/10 text-center relative">
+                <div class="inline-block px-3 py-0.5 bg-cyan-500/20 text-cyan-300 text-[10px] font-bold rounded-full mb-1">
+                    江戸川区上空シミュレーター
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-white to-amber-300">
+                    江戸川飛行隊
+                </h1>
+                <div id="modal-stage-subtitle" class="text-xs text-slate-300 mt-1 font-semibold">STAGE 1 : 街中特別滑走路 離陸ミッション</div>
+            </div>
+
+            <!-- Modal Content Body -->
+            <div id="modal-body" class="p-5 overflow-y-auto space-y-4 text-xs sm:text-sm text-slate-200">
+                <!-- Content Injected Dynamically -->
+            </div>
+
+            <!-- Footer & Auto Close Timer -->
+            <div class="p-4 bg-slate-950/80 border-t border-white/10 flex flex-col items-center gap-2">
+                <button id="modal-close-btn" class="w-full py-3 px-6 rounded-xl font-bold text-sm sm:text-base bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 active:scale-95 text-white shadow-lg shadow-cyan-500/30 transition-all flex items-center justify-center gap-2">
+                    <span>閉じる</span>
+                    <span id="close-timer-tag" class="text-xs bg-black/30 px-2 py-0.5 rounded-full font-normal">(3秒後に自動で閉じます)</span>
+                </button>
+                <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                    <div id="modal-progress-bar" class="bg-cyan-400 h-full w-full transition-all duration-100 ease-linear"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Web Audio API Sound Synthesizer
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.propellerNode = null;
+                this.propellerGain = null;
+                this.isPropellerPlaying = false;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) {
+                        this.ctx = new AudioContext();
+                    }
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
+            }
+
+            playBeep(isHigh = false) {
+                try {
+                    this.init();
+                    if (!this.ctx) return;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(isHigh ? 880 : 440, this.ctx.currentTime);
+                    
+                    gain.gain.setValueAtTime(0.2, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + (isHigh ? 0.5 : 0.2));
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    
+                    osc.start();
+                    osc.stop(this.ctx.currentTime + (isHigh ? 0.5 : 0.2));
+                } catch(e) {}
+            }
+
+            startPropeller() {
+                try {
+                    this.init();
+                    if (!this.ctx || this.isPropellerPlaying) return;
+
+                    const bufferSize = this.ctx.sampleRate * 1;
+                    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                    const data = buffer.getChannelData(0);
+                    for (let i = 0; i < bufferSize; i++) {
+                        data[i] = Math.random() * 2 - 1;
+                    }
+
+                    const noise = this.ctx.createBufferSource();
+                    noise.buffer = buffer;
+                    noise.loop = true;
+
+                    const filter = this.ctx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.value = 180;
+
+                    this.propellerGain = this.ctx.createGain();
+                    this.propellerGain.gain.setValueAtTime(0.01, this.ctx.currentTime);
+                    this.propellerGain.gain.linearRampToValueAtTime(0.2, this.ctx.currentTime + 0.8);
+
+                    noise.connect(filter);
+                    filter.connect(this.propellerGain);
+                    this.propellerGain.connect(this.ctx.destination);
+
+                    noise.start();
+                    this.propellerNode = noise;
+                    this.isPropellerPlaying = true;
+                } catch(e) {}
+            }
+
+            updateEngineRPM(speedKmh) {
+                if (this.propellerGain && this.ctx) {
+                    const targetGain = Math.min(0.35, 0.12 + (speedKmh / 200) * 0.2);
+                    this.propellerGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.1);
+                }
+            }
+
+            stopPropeller() {
+                if (this.propellerGain && this.ctx) {
+                    try {
+                        this.propellerGain.gain.linearRampToValueAtTime(0.001, this.ctx.currentTime + 0.3);
+                        setTimeout(() => {
+                            if (this.propellerNode) {
+                                try { this.propellerNode.stop(); } catch(e){}
+                                this.propellerNode = null;
+                            }
+                            this.isPropellerPlaying = false;
+                        }, 300);
+                    } catch(e) { this.isPropellerPlaying = false; }
+                }
+            }
+
+            playFanfare() {
+                try {
+                    this.init();
+                    if (!this.ctx) return;
+                    const notes = [523.25, 659.25, 783.99, 1046.50];
+                    notes.forEach((freq, idx) => {
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        osc.frequency.setValueAtTime(freq, this.ctx.currentTime + idx * 0.1);
+                        gain.gain.setValueAtTime(0.15, this.ctx.currentTime + idx * 0.1);
+                        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + idx * 0.1 + 0.35);
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+                        osc.start(this.ctx.currentTime + idx * 0.1);
+                        osc.stop(this.ctx.currentTime + idx * 0.1 + 0.35);
+                    });
+                } catch(e) {}
+            }
+        }
+
+        const audio = new SoundEngine();
+
+        // Game State Enum
+        const GameState = {
+            STAGE1_MODAL: 0,
+            STAGE1_COUNTDOWN: 1,
+            STAGE1_RUNNING: 2,
+            STAGE1_ALERT: 3,
+            STAGE1_FLYING: 4,
+            STAGE1_RESULT: 5,
+            STAGE2_MODAL: 6,
+            STAGE2_COUNTDOWN: 7,
+            STAGE2_APPROACH: 8,
+            STAGE2_BRAKING: 9,
+            STAGE2_RESULT: 10
+        };
+
+        let currentStageState = GameState.STAGE1_MODAL;
+        let gameTime = 0;
+        let timerInterval = null;
+        let modalAutoCloseTimer = null;
+        let countdownTimer = null;
+        let autoCloseCountdown = 3;
+
+        // Aircraft Telemetry
+        let cessnaPosition = { x: 0, y: 1.2, z: 0 };
+        let cessnaRotation = { pitch: 0, yaw: 0, roll: 0 };
+        let speedKmh = 0;
+        let distanceMeters = 0;
+        let altitudeFeet = 0;
+        let crosswindX = 0;
+
+        // Sensor Input (-1.0 to 1.0)
+        let gyroInput = { roll: 0, pitch: 0 };
+        let buttonSteer = 0;
+        let buttonPitch = 0;
+
+        // DOM Elements
+        const modalOverlay = document.getElementById('modal-overlay');
+        const modalBody = document.getElementById('modal-body');
+        const modalCloseBtn = document.getElementById('modal-close-btn');
+        const closeTimerTag = document.getElementById('close-timer-tag');
+        const modalProgressBar = document.getElementById('modal-progress-bar');
+        const modalStageSubtitle = document.getElementById('modal-stage-subtitle');
+        
+        const countdownDisplay = document.getElementById('countdown-display');
+        const pullBackAlert = document.getElementById('pull-back-alert');
+        const takeoffBtn = document.getElementById('takeoff-btn');
+        const permissionBtn = document.getElementById('permission-btn');
+        
+        const speedKnotsEl = document.getElementById('speed-knots');
+        const speedKmhEl = document.getElementById('speed-kmh');
+        const altitudeFeetEl = document.getElementById('altitude-feet');
+        const distanceMeterEl = document.getElementById('distance-meter');
+        const digitalTimerEl = document.getElementById('digital-timer');
+        const hudStageNameEl = document.getElementById('hud-stage-name');
+
+        function initSensors() {
+            // iOS DeviceOrientation Permission Handler
+            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                permissionBtn.classList.remove('hidden');
+                permissionBtn.addEventListener('click', () => {
+                    DeviceOrientationEvent.requestPermission().then(state => {
+                        if (state === 'granted') {
+                            permissionBtn.classList.add('hidden');
+                            document.getElementById('gyro-text').innerText = "センサー: 稼働中";
+                        }
+                    }).catch(console.error);
+                });
+            }
+
+            window.addEventListener('deviceorientation', (e) => {
+                if (e.gamma !== null && e.beta !== null) {
+                    // 左右(roll): 右に傾ける(gamma>0) -> 正の値
+                    // 上下(pitch): スマホを手前に倒す/引き寄せる(beta>35) -> 正の値(機首上げ/離陸)
+                    gyroInput.roll = Math.max(-1, Math.min(1, e.gamma / 25));
+                    gyroInput.pitch = Math.max(-1, Math.min(1, (e.beta - 35) / 30));
+                }
+            });
+
+            // Touch Drag Handling with Fallback Pointer capture
+            let isTouching = false;
+            let startX = 0, startY = 0;
+
+            window.addEventListener('pointerdown', (e) => {
+                audio.init();
+                if (e.target.closest('#modal-overlay') || e.target.closest('button')) return;
+                isTouching = true;
+                startX = e.clientX;
+                startY = e.clientY;
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!isTouching) return;
+                const dx = (e.clientX - startX) / (window.innerWidth * 0.25);
+                const dy = (e.clientY - startY) / (window.innerHeight * 0.25);
+                // ドラッグ操作: 右にドラッグ->右ステアリング, 下(手前)にドラッグ->機首上げ
+                gyroInput.roll = Math.max(-1, Math.min(1, dx));
+                gyroInput.pitch = Math.max(-1, Math.min(1, dy));
+            });
+
+            const stopTouch = () => { isTouching = false; };
+            window.addEventListener('pointerup', stopTouch);
+            window.addEventListener('pointercancel', stopTouch);
+
+            // On-screen Steering Buttons
+            const btnLeft = document.getElementById('btn-steer-left');
+            const btnRight = document.getElementById('btn-steer-right');
+            const btnPitch = document.getElementById('btn-pitch-up');
+
+            const bindButton = (btn, onPress, onRelease) => {
+                btn.addEventListener('pointerdown', (e) => { e.preventDefault(); audio.init(); onPress(); });
+                btn.addEventListener('pointerup', (e) => { e.preventDefault(); onRelease(); });
+                btn.addEventListener('pointercancel', (e) => { e.preventDefault(); onRelease(); });
+            };
+
+            bindButton(btnLeft, () => { buttonSteer = -1.0; }, () => { buttonSteer = 0; });
+            bindButton(btnRight, () => { buttonSteer = 1.0; }, () => { buttonSteer = 0; });
+            bindButton(btnPitch, () => { buttonPitch = 0.8; }, () => { buttonPitch = 0; });
+
+            takeoffBtn.addEventListener('click', () => {
+                gyroInput.pitch = 0.8;
+                buttonPitch = 0.8;
+            });
+        }
+
+        let scene, camera, renderer;
+        let cessnaGroup;
+        let propellerMeshes = [];
+        let trafficCars = [];
+        let pedestrians = [];
+        let trafficLights = [];
+
+        function init3DWorld() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x60a5fa);
+            scene.fog = new THREE.FogExp2(0x93c5fd, 0.0018);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1500);
+            
+            // 【ver1.0.6】高精細な端末ではアンチエイリアスを切ります
+            renderer = new THREE.WebGLRenderer({ antialias: (window.devicePixelRatio || 1) < 1.5, powerPreference: "high-performance" });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));   // 【ver1.0.6】1.5→1.25
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFShadowMap;
+            container.appendChild(renderer.domElement);
+
+            // Lights
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+            scene.add(ambientLight);
+
+            const sunLight = new THREE.DirectionalLight(0xfffaed, 0.85);
+            sunLight.position.set(100, 200, 80);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 1024;
+            sunLight.shadow.mapSize.height = 1024;
+            scene.add(sunLight);
+
+            // Construct Environment & Aircraft
+            buildEdogawaCity();
+            buildCessnaPlane();
+
+            window.addEventListener('resize', onWindowResize);
+
+            // WebGL Context Loss Recovery
+            renderer.domElement.addEventListener('webglcontextlost', (e) => {
+                e.preventDefault();
+                console.warn('WebGL context lost, recovering...');
+            }, false);
+            renderer.domElement.addEventListener('webglcontextrestored', () => {
+                console.log('WebGL context restored');
+            }, false);
+        }
+
+        function onWindowResize() {
+            if (!camera || !renderer) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function buildEdogawaCity() {
+            // Main Runway Road
+            const roadGeo = new THREE.PlaneGeometry(24, 2000);
+            const roadMat = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.8 });
+            const road = new THREE.Mesh(roadGeo, roadMat);
+            road.rotation.x = -Math.PI / 2;
+            road.position.z = 800;
+            road.receiveShadow = true;
+            scene.add(road);
+
+            // Center Stripes
+            const lineGeo = new THREE.PlaneGeometry(0.8, 10);
+            const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            for (let z = -100; z < 1700; z += 30) {
+                const line = new THREE.Mesh(lineGeo, lineMat);
+                line.rotation.x = -Math.PI / 2;
+                line.position.set(0, 0.02, z);
+                scene.add(line);
+            }
+
+            // Sidewalks
+            const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.9 });
+            [-13.5, 13.5].forEach(x => {
+                const sidewalkGeo = new THREE.BoxGeometry(3, 0.3, 2000);
+                const sidewalk = new THREE.Mesh(sidewalkGeo, sidewalkMat);
+                sidewalk.position.set(x, 0.15, 800);
+                sidewalk.receiveShadow = true;
+                scene.add(sidewalk);
+            });
+
+            // Intersection at Z = 300m
+            buildIntersectionAndTraffic(300);
+
+            // Buildings (Optimized count for high performance)
+            const buildingColors = [0xe2e8f0, 0xc5d3e8, 0xfef3c7, 0xdcfce7];
+            for (let z = -50; z < 1650; z += 55) {
+                [-1, 1].forEach(side => {
+                    if (Math.abs(z - 300) < 40) return;
+
+                    const x = side * (24 + Math.random() * 10);
+                    const width = 16 + Math.random() * 6;
+                    const height = 15 + Math.random() * 25;
+                    const depth = 18 + Math.random() * 6;
+
+                    const bldgGeo = new THREE.BoxGeometry(width, height, depth);
+                    const color = buildingColors[Math.floor(Math.random() * buildingColors.length)];
+                    const bldgMat = new THREE.MeshStandardMaterial({ color: color, roughness: 0.6 });
+                    const building = new THREE.Mesh(bldgGeo, bldgMat);
+                    building.position.set(x, height / 2, z);
+                    building.castShadow = true;
+                    building.receiveShadow = true;
+                    scene.add(building);
+                });
+            }
+
+            // Fleeing Pedestrians
+            for (let i = 0; i < 15; i++) {
+                const pedGroup = new THREE.Group();
+                const bodyGeo = new THREE.CylinderGeometry(0.3, 0.3, 1.4);
+                const headGeo = new THREE.SphereGeometry(0.35);
+                const mat = new THREE.MeshStandardMaterial({ color: Math.floor(Math.random() * 0xffffff) });
+                
+                const body = new THREE.Mesh(bodyGeo, mat);
+                body.position.y = 0.7;
+                const head = new THREE.Mesh(headGeo, mat);
+                head.position.y = 1.6;
+                
+                pedGroup.add(body, head);
+                const side = Math.random() > 0.5 ? 1 : -1;
+                pedGroup.position.set(side * (13.5 + Math.random() * 2), 0.3, Math.random() * 600);
+                scene.add(pedGroup);
+                pedestrians.push({ mesh: pedGroup, speed: 0.12 + Math.random() * 0.1 });
+            }
+        }
+
+        function buildIntersectionAndTraffic(intersectionZ) {
+            const crossRoadGeo = new THREE.PlaneGeometry(250, 20);
+            const crossRoadMat = new THREE.MeshStandardMaterial({ color: 0x22252a });
+            const crossRoad = new THREE.Mesh(crossRoadGeo, crossRoadMat);
+            crossRoad.rotation.x = -Math.PI / 2;
+            crossRoad.position.set(0, 0.01, intersectionZ);
+            scene.add(crossRoad);
+
+            [-14, 14].forEach(x => {
+                const poleGeo = new THREE.CylinderGeometry(0.18, 0.18, 6);
+                const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569 });
+                const pole = new THREE.Mesh(poleGeo, poleMat);
+                pole.position.set(x, 3, intersectionZ - 12);
+                scene.add(pole);
+
+                const lightBoxGeo = new THREE.BoxGeometry(2.8, 1, 0.8);
+                const lightBoxMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+                const lightBox = new THREE.Mesh(lightBoxGeo, lightBoxMat);
+                lightBox.position.set(x > 0 ? x - 1 : x + 1, 5.8, intersectionZ - 12);
+                scene.add(lightBox);
+
+                const bulbGeo = new THREE.SphereGeometry(0.35);
+                const bulbMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+                const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+                bulb.position.set(lightBox.position.x, 5.8, intersectionZ - 11.5);
+                scene.add(bulb);
+
+                trafficLights.push(bulbMat);
+            });
+
+            const carModels = [
+                { size: [2.2, 1.4, 4.2], color: 0xef4444 },
+                { size: [2.5, 2.2, 6.8], color: 0x2563eb },
+                { size: [2.6, 2.8, 9.5], color: 0xf59e0b }
+            ];
+
+            [-110, -70, 70, 110].forEach((posX, idx) => {
+                const spec = carModels[idx % carModels.length];
+                const carGeo = new THREE.BoxGeometry(spec.size[0], spec.size[1], spec.size[2]);
+                const carMat = new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.3 });
+                const carMesh = new THREE.Mesh(carGeo, carMat);
+                
+                const dir = posX < 0 ? 1 : -1;
+                carMesh.position.set(posX, spec.size[1] / 2, intersectionZ);
+                carMesh.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+                carMesh.castShadow = true;
+                scene.add(carMesh);
+
+                trafficCars.push({ mesh: carMesh, direction: dir });
+            });
+        }
+
+        function buildCessnaPlane() {
+            cessnaGroup = new THREE.Group();
+            propellerMeshes = [];
+
+            const bodyGroup = new THREE.Group();
+
+            const bodyGeo = new THREE.CylinderGeometry(0.75, 0.45, 6.2, 12);
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2, metalness: 0.1 });
+            const fuselage = new THREE.Mesh(bodyGeo, bodyMat);
+            fuselage.rotation.x = Math.PI / 2;
+            fuselage.position.z = 0;
+            fuselage.castShadow = true;
+            bodyGroup.add(fuselage);
+
+            const noseGeo = new THREE.ConeGeometry(0.75, 1.6, 12);
+            const noseMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 });
+            const nose = new THREE.Mesh(noseGeo, noseMat);
+            nose.rotation.x = Math.PI / 2;
+            nose.position.z = 3.9;
+            bodyGroup.add(nose);
+
+            const glassGeo = new THREE.SphereGeometry(0.7, 12, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+            const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x0f172a, transparent: true, opacity: 0.8, roughness: 0.1, metalness: 0.9 });
+            const glass = new THREE.Mesh(glassGeo, glassMat);
+            glass.rotation.x = -Math.PI / 3;
+            glass.position.set(0, 0.5, 1.0);
+            glass.scale.set(0.85, 0.75, 1.7);
+            bodyGroup.add(glass);
+
+            const wingGeo = new THREE.BoxGeometry(11.8, 0.14, 1.8);
+            const wingMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
+            const wings = new THREE.Mesh(wingGeo, wingMat);
+            wings.position.set(0, 0.2, 0.8);
+            wings.castShadow = true;
+            bodyGroup.add(wings);
+
+            const tailGeo = new THREE.BoxGeometry(0.12, 1.7, 1.4);
+            const tailMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 });
+            const tail = new THREE.Mesh(tailGeo, tailMat);
+            tail.position.set(0, 1.1, -2.5);
+            tail.rotation.x = -Math.PI / 6;
+            bodyGroup.add(tail);
+
+            const hTailGeo = new THREE.BoxGeometry(3.6, 0.1, 0.9);
+            const hTail = new THREE.Mesh(hTailGeo, wingMat);
+            hTail.position.set(0, 0.35, -2.7);
+            bodyGroup.add(hTail);
+
+            const nacelleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3 });
+            const propBladeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8 });
+            const spinnerMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.2 });
+
+            [-2.6, 2.6].forEach(xPos => {
+                const nacelleGeo = new THREE.CylinderGeometry(0.42, 0.38, 2.0, 10);
+                const nacelle = new THREE.Mesh(nacelleGeo, nacelleMat);
+                nacelle.rotation.x = Math.PI / 2;
+                nacelle.position.set(xPos, 0.2, 1.0);
+                nacelle.castShadow = true;
+                bodyGroup.add(nacelle);
+
+                const spinnerGeo = new THREE.ConeGeometry(0.4, 0.6, 10);
+                const spinner = new THREE.Mesh(spinnerGeo, spinnerMat);
+                spinner.rotation.x = Math.PI / 2;
+                spinner.position.set(xPos, 0.2, 2.1);
+                bodyGroup.add(spinner);
+
+                const propGroup = new THREE.Group();
+                propGroup.position.set(xPos, 0.2, 2.25);
+
+                for (let b = 0; b < 3; b++) {
+                    const bladeGeo = new THREE.BoxGeometry(0.1, 1.25, 0.03);
+                    const blade = new THREE.Mesh(bladeGeo, propBladeMat);
+                    blade.rotation.z = (b * Math.PI * 2) / 3;
+                    propGroup.add(blade);
+                }
+
+                bodyGroup.add(propGroup);
+                propellerMeshes.push(propGroup);
+            });
+
+            cessnaGroup.add(bodyGroup);
+            cessnaGroup.position.set(cessnaPosition.x, cessnaPosition.y, cessnaPosition.z);
+            scene.add(cessnaGroup);
+        }
+
+        function drawAnalogClock() {
+            const canvas = document.getElementById('analog-clock');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width;
+            const h = canvas.height;
+            const radius = w / 2 - 2;
+
+            ctx.clearRect(0, 0, w, h);
+            
+            ctx.beginPath();
+            ctx.arc(w / 2, h / 2, radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#0f172a';
+            ctx.fill();
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            const now = new Date();
+            const seconds = now.getSeconds() + now.getMilliseconds() / 1000;
+            const angle = (seconds / 60) * Math.PI * 2 - Math.PI / 2;
+
+            ctx.beginPath();
+            ctx.moveTo(w / 2, h / 2);
+            ctx.lineTo(w / 2 + Math.cos(angle) * (radius - 4), h / 2 + Math.sin(angle) * (radius - 4));
+            ctx.strokeStyle = '#ef4444';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+
+        function showModal(titleSubtitle, bodyHTML, closeBtnText, autoCloseSecs, onCloseCallback) {
+            let closed = false;
+            modalStageSubtitle.innerText = titleSubtitle;
+            modalBody.innerHTML = bodyHTML;
+            modalCloseBtn.querySelector('span:first-child').innerText = closeBtnText;
+            
+            modalOverlay.classList.remove('hidden');
+            autoCloseCountdown = autoCloseSecs;
+            closeTimerTag.innerText = `(${autoCloseCountdown}秒後に自動で閉じます)`;
+            modalProgressBar.style.width = '100%';
+
+            if (modalAutoCloseTimer) clearInterval(modalAutoCloseTimer);
+
+            const startTime = Date.now();
+            const totalDuration = autoCloseSecs * 1000;
+
+            const doClose = () => {
+                if (closed) return;
+                closed = true;
+                if (modalAutoCloseTimer) clearInterval(modalAutoCloseTimer);
+                modalOverlay.classList.add('hidden');
+                if (onCloseCallback) onCloseCallback();
+            };
+
+            modalAutoCloseTimer = setInterval(() => {
+                const elapsed = Date.now() - startTime;
+                const remainingRatio = Math.max(0, 1 - elapsed / totalDuration);
+                modalProgressBar.style.width = `${remainingRatio * 100}%`;
+                
+                const secsLeft = Math.ceil((totalDuration - elapsed) / 1000);
+                closeTimerTag.innerText = `(${Math.max(0, secsLeft)}秒後に自動で閉じます)`;
+
+                if (elapsed >= totalDuration) {
+                    doClose();
+                }
+            }, 50);
+
+            modalCloseBtn.onclick = () => {
+                doClose();
+            };
+        }
+
+        function startStage1() {
+            currentStageState = GameState.STAGE1_MODAL;
+            hudStageNameEl.innerText = "1: 離陸ステージ";
+
+            const instructionsHTML = `
+                <div class="space-y-3">
+                    <div class="p-3 bg-blue-950/60 rounded-xl border border-blue-500/30">
+                        <div class="font-bold text-cyan-300 text-sm mb-1">🛫 離陸ミッションルール</div>
+                        <p class="text-xs text-slate-300 leading-relaxed">
+                            江戸川区の道路を特別滑走路としてセスナ機を滑走させます。アクセルは自動で加速します。
+                        </p>
+                    </div>
+                    <ul class="text-xs space-y-2 text-slate-300 list-disc list-inside bg-slate-900/50 p-3 rounded-xl">
+                        <li><strong class="text-white">距離300m・時速120km</strong>で離陸可能！</li>
+                        <li>アラートが出たら<strong class="text-yellow-300">スマホを手前に倒すかボタンを押し</strong>離陸！</li>
+                        <li>画面左右の◀ ▶ボタンやタッチスライドでも操作可能です。</li>
+                    </ul>
+                </div>
+            `;
+
+            showModal("STAGE 1 : 街中特別滑走路 離陸ミッション", instructionsHTML, "閉じる", 3, () => {
+                triggerCountdown(() => {
+                    currentStageState = GameState.STAGE1_RUNNING;
+                    audio.startPropeller();
+                    startStopwatch();
+                });
+            });
+        }
+
+        function triggerCountdown(onComplete) {
+            currentStageState = GameState.STAGE1_COUNTDOWN;
+            countdownDisplay.classList.remove('hidden');
+            let count = 3;
+            
+            countdownDisplay.innerText = count;
+            audio.playBeep(false);
+
+            if (countdownTimer) clearInterval(countdownTimer);
+            countdownTimer = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    countdownDisplay.innerText = count;
+                    audio.playBeep(false);
+                } else if (count === 0) {
+                    countdownDisplay.innerText = "GO!";
+                    audio.playBeep(true);try{if(navigator.vibrate)navigator.vibrate(200);}catch(_ev){}
+                } else {
+                    clearInterval(countdownTimer);
+                    countdownDisplay.classList.add('hidden');
+                    if (onComplete) onComplete();
+                }
+            }, 1000);
+        }
+
+        function startStopwatch() {
+            gameTime = 0;
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                gameTime += 0.1;
+                const mins = Math.floor(gameTime / 60).toString().padStart(2, '0');
+                const secs = (gameTime % 60).toFixed(1).padStart(4, '0');
+                digitalTimerEl.innerText = `${mins}:${secs}`;
+            }, 100);
+        }
+
+        function stopStopwatch() {
+            if (timerInterval) clearInterval(timerInterval);
+        }
+
+        function startStage2() {
+            currentStageState = GameState.STAGE2_MODAL;
+            hudStageNameEl.innerText = "2: 着陸ステージ";
+
+            cessnaPosition = { x: 0, y: 120, z: -400 };
+            cessnaRotation = { pitch: -0.1, yaw: 0, roll: 0 };
+            speedKmh = 120;
+            distanceMeters = 0;
+            crosswindX = (Math.random() > 0.5 ? 1 : -1) * (0.16 + Math.random() * 0.1);
+
+            const instructionsHTML = `
+                <div class="space-y-3">
+                    <div class="p-3 bg-indigo-950/60 rounded-xl border border-indigo-500/30">
+                        <div class="font-bold text-amber-300 text-sm mb-1">🛬 着陸ミッションルール</div>
+                        <p class="text-xs text-slate-300 leading-relaxed">
+                            上空から江戸川滑走路へ進入します。横風に耐えて滑走路中心をキープしてください！
+                        </p>
+                    </div>
+                    <ul class="text-xs space-y-2 text-slate-300 list-disc list-inside bg-slate-900/50 p-3 rounded-xl">
+                        <li><strong class="text-white">ジャイロ/スライド/左右ボタン</strong>で中心を維持。</li>
+                        <li>接地後は自動ブレーキにより<strong class="text-emerald-400">時速0kmで完全停止</strong>すれば成功！</li>
+                    </ul>
+                </div>
+            `;
+
+            showModal("STAGE 2 : 横風攻略 街中着陸ミッション", instructionsHTML, "閉じる", 3, () => {
+                triggerCountdown(() => {
+                    currentStageState = GameState.STAGE2_APPROACH;
+                    audio.startPropeller();
+                    startStopwatch();
+                });
+            });
+        }
+
+        /* 【ver1.4.2】遅い端末でも、動きの速さ（1秒あたり）が60fpsのときと同じになるように、進める回数を経過時間で決めます */
+ var __edoFS=(function(){let last=0,acc=0.5;return function(ts){const t=(typeof ts==='number'&&ts>0)?ts:performance.now();if(!last){last=t;return 1;}let e=(t-last)/(1000/60);last=t;if(!(e>0))return 0;if(e>8)e=8;acc+=e;let n=Math.floor(acc);if(n>6){n=6;acc=0.5;}else acc-=n;return n;};})();
+        function animate(ts) {
+            requestAnimationFrame(animate);
+            const __n = __edoFS(ts);
+
+            try {
+                drawAnalogClock();
+                for (let __s = 0; __s < __n; __s++) {
+
+                const effectiveRoll = buttonSteer !== 0 ? buttonSteer : gyroInput.roll;
+                const effectivePitch = buttonPitch !== 0 ? buttonPitch : gyroInput.pitch;
+
+                // Twin Propellers Rotation
+                if (propellerMeshes.length > 0 && (currentStageState === GameState.STAGE1_RUNNING || currentStageState === GameState.STAGE1_ALERT || currentStageState === GameState.STAGE1_FLYING || currentStageState === GameState.STAGE2_APPROACH)) {
+                    const spinSpeed = 0.4 + (speedKmh / 200) * 0.6;
+                    propellerMeshes.forEach(p => { p.rotation.z += spinSpeed; });
+                }
+
+                // STAGE 1 RUNNING
+                if (currentStageState === GameState.STAGE1_RUNNING || currentStageState === GameState.STAGE1_ALERT) {
+                    if (speedKmh < 140) speedKmh += 0.45;
+                    audio.updateEngineRPM(speedKmh);
+
+                    distanceMeters += (speedKmh / 3.6) * (1 / 60);
+                    cessnaPosition.z = distanceMeters;
+
+                    cessnaPosition.x += effectiveRoll * 0.15;
+                    cessnaRotation.roll = effectiveRoll * 0.25;
+                    cessnaRotation.yaw = -effectiveRoll * 0.1;
+
+                    if (distanceMeters > 220) {
+                        trafficLights.forEach(mat => mat.color.setHex(0xff0000));
+                        trafficCars.forEach(car => { car.mesh.position.x += car.direction * 0.35; });
+                    }
+
+                    if (distanceMeters >= 300 && speedKmh >= 120) {
+                        currentStageState = GameState.STAGE1_ALERT;
+                        pullBackAlert.classList.remove('hidden');
+
+                        if (effectivePitch > 0.3) {
+                            pullBackAlert.classList.add('hidden');
+                            currentStageState = GameState.STAGE1_FLYING;
+                            audio.playFanfare();
+                        }
+                    }
+                }
+
+                // STAGE 1 FLYING
+                if (currentStageState === GameState.STAGE1_FLYING) {
+                    speedKmh = Math.min(160, speedKmh + 0.3);
+                    distanceMeters += (speedKmh / 3.6) * (1 / 60);
+                    cessnaPosition.z = distanceMeters;
+
+                    cessnaPosition.y += 0.85;
+                    altitudeFeet = Math.floor((cessnaPosition.y - 1.2) * 3.28084);
+                    cessnaRotation.pitch = -0.22;
+
+                    if (altitudeFeet > 150) {
+                        stopStopwatch();
+                        currentStageState = GameState.STAGE1_RESULT;
+                        showStage1Results();
+                    }
+                }
+
+                // STAGE 2 APPROACH
+                if (currentStageState === GameState.STAGE2_APPROACH) {
+                    speedKmh = Math.max(100, speedKmh - 0.15);
+                    audio.updateEngineRPM(speedKmh);
+
+                    distanceMeters += (speedKmh / 3.6) * (1 / 60);
+                    cessnaPosition.z = -400 + distanceMeters;
+
+                    cessnaPosition.y = Math.max(1.2, 120 - (distanceMeters / 400) * 118.8);
+                    altitudeFeet = Math.floor((cessnaPosition.y - 1.2) * 3.28084);
+
+                    cessnaPosition.x += crosswindX + (effectiveRoll * 0.28);
+                    cessnaRotation.roll = effectiveRoll * 0.3;
+
+                    if (cessnaPosition.y <= 1.25 && distanceMeters >= 400) {
+                        currentStageState = GameState.STAGE2_BRAKING;
+                    }
+                }
+
+                // STAGE 2 BRAKING
+                if (currentStageState === GameState.STAGE2_BRAKING) {
+                    speedKmh = Math.max(0, speedKmh - 0.85);
+                    audio.updateEngineRPM(speedKmh);
+
+                    distanceMeters += (speedKmh / 3.6) * (1 / 60);
+                    cessnaPosition.z = distanceMeters - 400;
+                    cessnaPosition.y = 1.2;
+                    altitudeFeet = 0;
+
+                    cessnaRotation.pitch = 0;
+                    cessnaRotation.roll = 0;
+
+                    if (speedKmh === 0) {
+                        stopStopwatch();
+                        audio.stopPropeller();
+                        audio.playFanfare();
+                        currentStageState = GameState.STAGE2_RESULT;
+                        showStage2Results();
+                    }
+                }
+
+                // Update Camera & Transforms
+                if (cessnaGroup) {
+                    cessnaGroup.position.set(cessnaPosition.x, cessnaPosition.y, cessnaPosition.z);
+                    cessnaGroup.rotation.set(cessnaRotation.pitch, cessnaRotation.yaw, cessnaRotation.roll);
+
+                    const camOffset = new THREE.Vector3(0, 3.2, -10.5);
+                    camOffset.applyEuler(cessnaGroup.rotation);
+                    camera.position.copy(cessnaGroup.position).add(camOffset);
+                    camera.lookAt(cessnaGroup.position.x, cessnaGroup.position.y + 0.8, cessnaGroup.position.z + 8.0);
+                }
+
+                // Animate Pedestrians
+                pedestrians.forEach(p => {
+                    p.mesh.position.z += p.speed;
+                    if (p.mesh.position.z > 1600) p.mesh.position.z = 0;
+                });
+
+                }
+                // Update UI Gauges
+                const speedKnots = Math.round(speedKmh * 0.539957);
+                speedKnotsEl.innerText = speedKnots;
+                speedKmhEl.innerText = Math.round(speedKmh);
+                altitudeFeetEl.innerText = altitudeFeet;
+                distanceMeterEl.innerText = Math.max(0, Math.round(distanceMeters));
+
+                if (renderer && scene && camera) {
+                    renderer.render(scene, camera);
+                }
+            } catch(e) {
+                console.error("Render loop error caught gracefully:", e);
+            }
+        }
+
+        function showStage1Results() {
+            const finalDist = Math.round(distanceMeters);
+            const finalSpeed = Math.round(speedKmh);
+            const finalTime = gameTime.toFixed(1);
+
+            // 【ver1.3.6】操縦評価点は 100.0点満点（小数第一位まで）。離陸時間が短いほど高くなります
+            //   8秒以内 100.0点 → 1秒おそくなるごとに 3.0点ずつ下がります（最低 10.0点）
+            const t = Math.max(0, Number(gameTime) || 0);
+            const pts = Math.round(Math.max(10, Math.min(100, 100 - Math.max(0, t - 8) * 3)) * 10) / 10;
+            const score = pts.toFixed(1);
+            let rankLetter = "S";
+            let color = "text-yellow-400";
+            if (pts < 80) { rankLetter = "A"; color = "text-emerald-400"; }
+            if (pts < 60) { rankLetter = "B"; color = "text-cyan-400"; }
+            const reward = Math.round(pts * 100);          // 評価点 × ￥100（100.0点で ￥10,000）
+
+            const resultsHTML = `
+                <div class="text-center py-2 space-y-4">
+                    <div class="inline-block px-4 py-1.5 bg-emerald-500/20 border border-emerald-500/40 rounded-full text-emerald-300 font-bold text-xs">
+                        ミッションクリア！ 離陸成功
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 bg-slate-900/80 p-3 rounded-2xl border border-white/10 text-center">
+                        <div>
+                            <div class="text-[10px] text-slate-400">離陸距離</div>
+                            <div class="text-base sm:text-lg font-black text-white digital-font">${finalDist} m</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-slate-400">最高速度</div>
+                            <div class="text-base sm:text-lg font-black text-amber-400 digital-font">${finalSpeed} km/h</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-slate-400">離陸時間</div>
+                            <div class="text-base sm:text-lg font-black text-cyan-300 digital-font">${finalTime} 秒</div>
+                        </div>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-slate-900 to-blue-950 p-4 rounded-2xl border border-cyan-500/30 flex items-center justify-around">
+                        <span class="text-xs sm:text-sm font-bold text-slate-300">操縦評価点<br><span class="text-[10px] text-slate-500">100.0点満点</span></span>
+                        <span class="text-4xl sm:text-5xl font-black italic digital-font ${color} drop-shadow-[0_0_15px_rgba(250,204,21,0.6)]">${score}<span class="text-base">点</span></span>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-slate-900 to-emerald-950 p-4 rounded-2xl border border-emerald-500/30 flex items-center justify-around">
+                        <span class="text-xs sm:text-sm font-bold text-slate-300">出動手当</span>
+                        <span class="text-2xl sm:text-3xl font-black digital-font text-emerald-300">¥${reward.toLocaleString()}</span>
+                    </div>
+                </div>
+            `;
+
+            showModal("STAGE 1 離陸結果発表", resultsHTML, "閉じる", 5, () => {
+                try {
+                    window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_RESULT', game: 'plane', delta: reward, rank: rankLetter, score: pts, seconds: t,
+                        detail: `操縦評価点 ${score}点（100.0点満点）× ￥100` }, '*');
+                } catch (e) {}
+                setTimeout(() => {
+                    try { window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_CLOSE', game: 'plane' }, '*'); } catch (e) {}
+                }, 150);
+            });
+        }
+
+        function showStage2Results() {
+            const deviation = Math.abs(cessnaPosition.x).toFixed(1);
+            const landingSpeed = 100;
+            const stopTime = gameTime.toFixed(1);
+
+            let score = "S";
+            let color = "text-yellow-400";
+            if (deviation > 2) { score = "A"; color = "text-emerald-400"; }
+            if (deviation > 4) { score = "B"; color = "text-cyan-400"; }
+
+            const resultsHTML = `
+                <div class="text-center py-2 space-y-4">
+                    <div class="inline-block px-4 py-1.5 bg-cyan-500/20 border border-cyan-500/40 rounded-full text-cyan-300 font-bold text-xs">
+                        全ミッションコンプリート！
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 bg-slate-900/80 p-3 rounded-2xl border border-white/10 text-center">
+                        <div>
+                            <div class="text-[10px] text-slate-400">着陸安定性</div>
+                            <div class="text-base sm:text-lg font-black text-white digital-font">ブレ ${deviation}m</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-slate-400">接地速度</div>
+                            <div class="text-base sm:text-lg font-black text-amber-400 digital-font">${landingSpeed} km/h</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-slate-400">停止時間</div>
+                            <div class="text-base sm:text-lg font-black text-cyan-300 digital-font">${stopTime} 秒</div>
+                        </div>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-slate-900 to-indigo-950 p-4 rounded-2xl border border-amber-500/30 flex items-center justify-around">
+                        <span class="text-xs sm:text-sm font-bold text-slate-300">総合パイロット評価</span>
+                        <span class="text-4xl sm:text-5xl font-black italic digital-font ${color} drop-shadow-[0_0_15px_rgba(250,204,21,0.6)]">${score}</span>
+                    </div>
+                </div>
+            `;
+
+            showModal("STAGE 2 着陸結果発表", resultsHTML, "閉じる", 5, () => {
+                cessnaPosition = { x: 0, y: 1.2, z: 0 };
+                cessnaRotation = { pitch: 0, yaw: 0, roll: 0 };
+                speedKmh = 0;
+                distanceMeters = 0;
+                altitudeFeet = 0;
+                startStage1();
+            });
+        }
+
+        window.EdogawaPlaneGame = {
+            quitToMap() {
+                try { window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_CLOSE', game: 'plane' }, '*'); } catch (e) {}
+            }
+        };
+        window.addEventListener('message', (ev) => {
+            if (ev.data && ev.data.type === 'EDOGAWA_MINIGAME_QUIT') {
+                window.EdogawaPlaneGame.quitToMap();
+            }
+        });
+
+        window.addEventListener('load', () => {
+            init3DWorld();
+            initSensors();
+            animate();
+            startStage1();
+        });
+    </script>
+
+
+
+<script id="edogawa-common-start-bridge">
+window.__EDOGAWA_COMMON_START_SENT=false;
+(function(){
+  // 親から「スタート」の合図が来たら、開始ボタンを押してゲームを始める。
+  // 実際に押せるまで最大12秒くりかえし探します（以前は1回で諦めていました）。
+  var IDS=["takeoff-btn"];                 // このゲームの開始ボタン
+  var MODALS=["modal-overlay"];           // このゲームの開始モーダル
+  var RE=/(ゲーム開始|ゲームスタート|スタート|始める|開始|出発|プレイ|勤務開始|業務を開始|離陸|ミッション|とじる|閉じる|すくい始める|はじめる|OK)/;
+  var timer=null, tries=0, asked=false;
+  function shown(el){
+    if(!el) return false;
+    try{
+      var cs=getComputedStyle(el);
+      if(cs.display==='none'||cs.visibility==='hidden'||cs.opacity==='0') return false;
+      if(el.classList.contains('hidden')||el.classList.contains('opacity-0')) return false;
+      return true;
+    }catch(e){ return false; }
+  }
+  function clickable(el){ return !!el && !el.disabled && shown(el); }
+  function pick(){
+    var i,el;
+    for(i=0;i<IDS.length;i++){ el=document.getElementById(IDS[i]); if(clickable(el)) return el; }
+    var all=[].slice.call(document.querySelectorAll('button,[role="button"]')).filter(clickable);
+    for(i=0;i<all.length;i++){
+      if(RE.test(String(all[i].innerText||all[i].textContent||'').replace(/\s+/g,''))) return all[i];
+    }
+    // 最後の手段：開始モーダルの中にある最後のボタン（たいてい主ボタン）
+    for(i=0;i<MODALS.length;i++){
+      var m=document.getElementById(MODALS[i]);
+      if(!shown(m)) continue;
+      var bs=[].slice.call(m.querySelectorAll('button,[role="button"]')).filter(clickable);
+      if(bs.length) return bs[bs.length-1];
+    }
+    return null;
+  }
+  function attempt(){
+    tries++;
+    var t=null;
+    try{ t=pick(); }catch(err){ t=null; }
+    if(t){
+      try{ t.click(); }catch(err){ console.error('[Edogawa start bridge]',err); }
+      window.__EDOGAWA_COMMON_START_SENT=true;
+      if(timer){clearInterval(timer);timer=null;}
+      return true;
+    }
+    if(tries>60){                 // 12秒あきらめ。親に知らせて画面が止まるのを防ぐ。
+      if(timer){clearInterval(timer);timer=null;}
+      try{ window.parent.postMessage({type:'EDOGAWA_MINIGAME_START_FAILED',game:"plane"},'*'); }catch(err){}
+    }
+    return false;
+  }
+  window.addEventListener('message',function(e){
+    var d=e.data||{};
+    if(d.type!=='EDOGAWA_COMMON_MINIGAME_START' && !(d.type==='EDOGAWA_AUTO_START'&&d.auto)) return;
+    if(window.__EDOGAWA_COMMON_START_SENT||asked) return;
+    asked=true; tries=0;
+    if(attempt()) return;
+    timer=setInterval(attempt,200);
+  });
+})();
+</script>
+
+<script id="edogawa-common-result-bridge">
+(function(){
+  'use strict';
+  const GAME="plane";
+  const resultIds=["modal-overlay"];
+  function visible(el){if(!el)return false;const cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&!el.classList.contains('hidden')&&!el.classList.contains('opacity-0');}
+  function findResult(){let first=null;for(const id of resultIds){const el=document.getElementById(id);if(!el)continue;if(!first)first=el;if(visible(el)||el.classList.contains('show')||el.classList.contains('active'))return el;}return first;}
+  function fmt(n){n=Math.round(Number(n)||0);return n<0?`-￥${Math.abs(n).toLocaleString('ja-JP')}`:`￥${n.toLocaleString('ja-JP')}`;}
+  function ensureInfo(d){const modal=findResult();if(!modal)return;let box=modal.querySelector('.edogawa-common-result-info');if(!box){box=document.createElement('div');box.className='edogawa-common-result-info';const bs=modal.querySelectorAll('button');const last=bs.length?bs[bs.length-1]:null;if(last&&last.parentNode)last.parentNode.insertBefore(box,last);else modal.appendChild(box);}const reward=Number(d.reward??d.prize??0),money=Number(d.money??0),delta=Number(d.delta??reward);const rewardText=reward>0?`＋${fmt(reward)}`:fmt(reward);const deltaText=delta>0?`＋${fmt(delta)}`:fmt(delta);box.innerHTML=`<div class="r"><span class="k">賞金・報酬</span><span class="v reward">${rewardText}</span></div>`+`<div class="r"><span class="k">今回の収支</span><span class="v delta${delta<0?' minus':''}">${deltaText}</span></div>`+`<div class="r"><span class="k">所持金</span><span class="v money">${fmt(money)}</span></div>`+`<div class="who">${d.playerName||'プレイヤー'}</div>`;}
+  function revealExistingResult(d){
+    if(GAME==='hide'){
+      const rm=document.getElementById('resultModal');
+      if(rm){rm.style.display='block';rm.classList.add('show');const tx=document.getElementById('resultText');if(tx)tx.innerHTML=`${d.success===false?'時間切れ':'結果'}：<b>${String(d.detail||'').replace(/[<>]/g,'')}</b>`;ensureInfo(d);return;}
+      const lm=document.getElementById('loading');if(lm){lm.style.display='flex';ensureInfo(d);}
+      return;
+    }
+    const modal=findResult();if(!modal)return;
+    modal.classList.remove('hidden');modal.classList.add('show');modal.classList.add('active');
+    if(GAME==='delivery'){document.getElementById('result-emoji')?.replaceChildren(document.createTextNode(d.success===false?'⚠️':'🎉'));document.getElementById('result-title')?.replaceWith(Object.assign(document.getElementById('result-title').cloneNode(true),{textContent:d.success===false?'配達終了':'配達クリア！'}));document.getElementById('retry-btn')?.classList.add('hidden');document.getElementById('res-next-info')?.classList.add('hidden');document.getElementById('hud-overlay')?.classList.add('hidden');}
+    if(GAME==='kanken'){document.getElementById('start-modal')?.classList.add('hidden');const sc=document.getElementById('final-score-display');if(sc)sc.innerHTML=`${Number(d.score)||0} <span class="text-base text-slate-600">点</span>`;}
+    ensureInfo(d);
+  }
+  function postResult(d){try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_RESULT',game:GAME,score:Number(d.score)||0,delta:Number(d.delta??d.reward)||0,prize:Number(d.reward??d.prize)||0,success:d.success!==false,detail:d.detail||'CPU自動結果'},'*')}catch(e){}}
+  function showCpuResult(d){revealExistingResult(d);postResult(d);}
+  function hideAndNotify(){
+    if(GAME==='hide'){document.getElementById('loading')?.style.setProperty('display','none');const rm=document.getElementById('resultModal');if(rm){rm.classList.remove('show');rm.style.display='none';}}
+    else if(GAME==='bus'){document.getElementById('modal-clear')?.classList.add('hidden');document.getElementById('modal-gameover')?.classList.add('hidden');}
+    else if(GAME==='kingyo'){document.getElementById('kingyo-result-screen')?.classList.add('hidden');document.getElementById('game-over-overlay')?.classList.add('hidden');}
+    else {const modal=findResult();if(modal){modal.classList.add('hidden');modal.classList.remove('show');modal.classList.remove('active');modal.style.display='none';}}
+    try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_CLOSE',game:GAME},'*')}catch(e){}
+  }
+  window.addEventListener('message',function(e){const d=e.data||{};if(d.type==='EDOGAWA_COMMON_RESULT_INFO'&&d.game===GAME){ensureInfo(d);return;}if(d.type==='EDOGAWA_COMMON_CPU_RESULT'&&d.game===GAME){showCpuResult(d);return;}if(d.type==='EDOGAWA_COMMON_RESULT_CLOSE'&&d.game===GAME)hideAndNotify();});
+})();
+</script>
+<script id="edogawa-plane-v138">
+(function(){
+  'use strict';
+  // v138: 結果モーダルは「閉じる」ボタンをやめ、ヘッダー右上の「✕」にそろえます
+  function header(){
+    try{ return document.querySelector('#modal-overlay .glass-panel > div'); }catch(e){ return null; }
+  }
+  function ensureX(onClose){
+    const h = header(); if(!h) return null;
+    let x = document.getElementById('edo-plane-x');
+    if(!x){
+      x = document.createElement('button');
+      x.id = 'edo-plane-x'; x.type = 'button'; x.setAttribute('aria-label','\u9589\u3058\u308b');
+      x.textContent = '\u2715';
+      x.style.cssText = 'position:absolute;top:8px;right:10px;width:32px;height:32px;border-radius:11px;'
+        + 'background:#1e293b;border:1px solid #475569;color:#e2e8f0;font-size:16px;font-weight:900;'
+        + 'line-height:1;z-index:5;cursor:pointer;';
+      h.appendChild(x);
+    }
+    x.onclick = onClose;
+    return x;
+  }
+  const orig = window.showModal;
+  if(typeof orig !== 'function') return;
+  window.showModal = function(titleSubtitle){
+    const isResult = /\u7d50\u679c\u767a\u8868/.test(String(titleSubtitle || ''));
+    const r = orig.apply(this, arguments);
+    try{
+      const btn = document.getElementById('modal-close-btn');
+      const old = document.getElementById('edo-plane-x');
+      if(isResult){
+        if(btn) btn.style.display = 'none';
+        ensureX(function(){ try{ btn && btn.click(); }catch(e){} });
+      }else{
+        if(btn) btn.style.display = '';
+        if(old) old.remove();
+      }
+    }catch(e){}
+    return r;
+  };
+})();
+</script>
+
+<script id="edogawa-modal-ghost">
+(function(){
+  'use strict';
+  // v140: 双六に組み込んで遊ぶときは、このゲーム自身の「開始」「結果」モーダルを
+  //   画面の外へ逃がします。親（双六）が共通のモーダル（✕＋プログレスバー）を
+  //   出すので、子のモーダルが一瞬ちらつくのを防ぎます。
+  //   ※押せる状態は保つので、親からの自動スタートはこれまでどおり動きます。
+  if (window.parent === window) return;
+  var START = ["modal-overlay"];
+  var RESULT = ["modal-overlay"];
+  var SHARED = START.some(function(x){ return RESULT.indexOf(x) >= 0; });
+  var st = document.createElement('style');
+  st.textContent = '.edo-mg-ghost{position:fixed !important;left:-20000px !important;top:0 !important;'
+    + 'width:100vw !important;height:100vh !important;pointer-events:none !important;}';
+  (document.head || document.documentElement).appendChild(st);
+  var phase = 'start';
+  function set(list, on){
+    for (var i = 0; i < list.length; i++){
+      var el = document.getElementById(list[i]);
+      if (!el) continue;
+      if (on) el.classList.add('edo-mg-ghost'); else el.classList.remove('edo-mg-ghost');
+    }
+  }
+  function apply(){
+    if (phase === 'start' || phase === 'result'){ set(START, true); set(RESULT, true); return; }
+    set(START, true);                       // 開始モーダルはもう出しません
+    set(RESULT, !SHARED);                   // 兼用の画面は、結果が出るまでそのまま
+  }
+  apply();
+  setInterval(apply, 120);
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || (d.type === 'EDOGAWA_AUTO_START' && d.auto)){
+      setTimeout(function(){ if (phase === 'start'){ phase = 'play'; apply(); } }, 700);
+      return;
+    }
+    if (d.type === 'EDOGAWA_COMMON_RESULT_INFO' || d.type === 'EDOGAWA_COMMON_CPU_RESULT'){
+      phase = 'result'; apply(); return;
+    }
+  });
+  window.__EDOGAWA_MODAL_GHOST = function(){ return {phase: phase, start: START, result: RESULT}; };
+})();
+</script>
+
+<script id="edogawa-3d-guard">
+(function(){
+  'use strict';
+  // ver1.0.10：3D（Three.js）のミニゲームが万一止まっても、
+  //   だまって終わらないようにします。（ver1.0.6 の見張りを作り直しました）
+  var GAME = 'plane';
+  var RESULT_IDS = ["modal-overlay"];   // 「結果が出た」とみなす画面
+  var SHARED = true;           // 開始と結果が同じ画面のゲームでは見張りません
+  var tearing = false;
+  var startedAt = 0;                 // 双六から「はじめ」の合図が来た時刻
+
+  function sendEnd(reason){
+    if (tearing) return;
+    if (window.parent === window) return;
+    if (window.__EDOGAWA_RESULT_SENT) return;
+    window.__EDOGAWA_RESULT_SENT = true;
+    try{
+      window.parent.postMessage({ type:'EDOGAWA_MINIGAME_RESULT', game:GAME,
+        score:0, delta:0, prize:0, success:false, detail:reason }, '*');
+    }catch(e){}
+  }
+
+  // ① 3D画面（WebGL）が落ちたとき
+  function arm(){
+    var c = document.querySelector('canvas');
+    if (!c){ setTimeout(arm, 500); return; }
+    if (c.__edoGuard) return;
+    c.__edoGuard = true;
+    c.addEventListener('webglcontextlost', function(ev){
+      try{ ev.preventDefault(); }catch(e){}
+      sendEnd('3D画面が止まってしまいました。');
+    }, false);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arm);
+  else arm();
+
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || d.type === 'EDOGAWA_AUTO_START'){
+      if (!startedAt) startedAt = Date.now();
+    }
+    if (d.type === 'EDOGAWA_MINIGAME_TEARDOWN') dispose();
+  });
+
+  // ② 結果画面が出たのに、何も知らせないまま終わりそうなとき
+  //    ※「かくれている（display:none など）」画面を出ていると数えないよう、
+  //      見た目でたしかめます。ここを取りちがえると、始まってすぐ
+  //      結果モーダルが出てしまいます。
+  function shown(el){
+    try{
+      if (el.classList && el.classList.contains('hidden')) return false;
+      var w = el.ownerDocument && el.ownerDocument.defaultView ? el.ownerDocument.defaultView : window;
+      var cs = w.getComputedStyle(el);
+      if (!cs) return false;
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      if (parseFloat(cs.opacity) === 0) return false;
+      var r = el.getBoundingClientRect();
+      return (r.width > 10 && r.height > 10);
+    }catch(e){ return false; }
+  }
+  if (!SHARED && RESULT_IDS.length){
+    setInterval(function(){
+      if (window.__EDOGAWA_RESULT_SENT || window.parent === window) return;
+      if (!startedAt || Date.now() - startedAt < 3000) return;   // 始まる前は見ません
+      for (var i = 0; i < RESULT_IDS.length; i++){
+        var el = document.getElementById(RESULT_IDS[i]);
+        if (!el) continue;
+        if (!shown(el)) { el.__edoSince = 0; continue; }
+        if (!el.__edoSince) el.__edoSince = Date.now();
+        // 結果画面が2.5秒出ているのに知らせがないときは、こちらから知らせます
+        if (Date.now() - el.__edoSince > 2500) sendEnd('ゲームが終了しました。');
+      }
+    }, 500);
+  }
+
+  // ③ かたづけ：3Dの部品をきちんと捨てて、メモリを返します
+  function dispose(){
+    if (tearing) return;
+    tearing = true;
+    try{
+      var s = null, r = null;
+      try{ s = (typeof scene !== 'undefined') ? scene : null; }catch(e){}
+      try{ r = (typeof renderer !== 'undefined') ? renderer : null; }catch(e){}
+      if (s && s.traverse) s.traverse(function(o){
+        try{
+          if (o.geometry && o.geometry.dispose) o.geometry.dispose();
+          var m = o.material;
+          if (m){
+            (Array.isArray(m) ? m : [m]).forEach(function(mm){
+              try{
+                for (var k in mm){
+                  var v = mm[k];
+                  if (v && v.isTexture && v.dispose) v.dispose();
+                }
+                if (mm.dispose) mm.dispose();
+              }catch(e){}
+            });
+          }
+        }catch(e){}
+      });
+      if (r){
+        try{ if (r.dispose) r.dispose(); }catch(e){}
+        try{ if (r.forceContextLoss) r.forceContextLoss(); }catch(e){}
+      }
+    }catch(e){}
+  }
+  window.addEventListener('pagehide', dispose);
+
+  window.__EDOGAWA_3D_GUARD = function(){
+    return { ゲーム: GAME, 見張る画面: SHARED ? [] : RESULT_IDS,
+      はじまった: !!startedAt, 知らせた: !!window.__EDOGAWA_RESULT_SENT, かたづけ中: tearing,
+      いま出ている: (SHARED ? [] : RESULT_IDS).filter(function(id){
+        var el = document.getElementById(id); return el && shown(el); }) };
+  };
+})();
+</script>
+
+</body>
+</html>

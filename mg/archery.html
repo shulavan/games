@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"archery",d2:false};</script><script src="mg/mg-common.js?v=1.8.1"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=true;</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ガキんちょ果実射撃</title>
+    <link rel="stylesheet" href="mg/mg-common.css?v=1.8.1">
+    <style>
+        body {
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow: hidden;
+            background-color: #0f172a;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen m-0 p-0">
+
+    <!-- ゲーム画面 Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- 結果モーダル：各ステージで刺さった矢の様子を並べて見せる -->
+    <div id="resultOverlay" class="absolute inset-0 hidden flex-col items-center justify-center bg-black/80 backdrop-blur-sm z-20 p-4">
+        <div class="bg-slate-800 border-2 border-amber-500/60 rounded-2xl p-5 max-w-sm w-full text-center shadow-2xl">
+            <div class="text-4xl mb-1">🏹</div>
+            <h2 class="text-xl font-bold text-amber-400 mb-1">射撃 結果</h2>
+            <div id="resultShots" class="flex justify-center gap-2 my-3"></div>
+            <div id="resultRows" class="text-xs text-slate-300 text-left bg-slate-900/70 rounded-xl p-3 space-y-1 mb-3"></div>
+            <div class="bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2 mb-3 flex justify-between items-center">
+                <span class="text-sm font-bold text-amber-200">合計</span>
+                <span id="resultTotal" class="text-2xl font-black text-amber-300">0 本</span>
+            </div>
+            <p id="resultNote" class="text-xs font-bold text-slate-400">結果をマップへ反映しています…</p>
+        </div>
+    </div>
+
+    <!-- UI Overlay: スタート＆結果表示用 -->
+    <div id="uiOverlay" class="absolute inset-0 flex flex-col items-center justify-center bg-black/75 backdrop-blur-sm z-10 transition-opacity duration-300">
+        <div class="bg-slate-800 border-2 border-amber-500/50 rounded-2xl p-6 m-4 max-w-sm w-full text-center shadow-2xl">
+            <div id="modalIcon" class="text-6xl mb-3">🎯</div>
+            <h1 id="modalTitle" class="text-2xl font-bold text-amber-400 mb-2">ガキんちょ果実射撃</h1>
+            <p id="modalDesc" class="text-slate-300 text-sm mb-6 leading-relaxed">
+                回転する果物に矢を刺し込もう！<br>
+                刺さった矢やメタルガードを避けて、60秒でできるだけ多くの矢を刺そう！<br>はじかれたら1回ミス、ミス3回で終了です。<br>刺さった矢1本につき ￥200 もらえます。
+            </p>
+            <button id="startBtn" class="w-full py-3 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold rounded-xl shadow-lg transform active:scale-95 transition-all text-lg">
+                ゲームスタート
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const _baseCtx = canvas.getContext('2d');
+        // 結果用の小さな画像を作るとき、一時的に描画先を差し替えられるようにする
+        const ctxProxy = new Proxy({}, {
+            get(_, k) { const t = (typeof ctxOverride !== 'undefined' && ctxOverride) ? ctxOverride : _baseCtx; const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; },
+            set(_, k, v) { const t = (typeof ctxOverride !== 'undefined' && ctxOverride) ? ctxOverride : _baseCtx; t[k] = v; return true; }
+        });
+        const ctx = ctxProxy;
+        const uiOverlay = document.getElementById('uiOverlay');
+        const startBtn = document.getElementById('startBtn');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalDesc = document.getElementById('modalDesc');
+        const modalIcon = document.getElementById('modalIcon');
+
+        // デバイスピクセル比対応
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+            }
+            init() {
+                if (!this.ctx) {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+            }
+            playShoot() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(400, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(100, this.ctx.currentTime + 0.15);
+                gain.gain.setValueAtTime(0.3, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, this.ctx.currentTime + 0.15);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.15);
+            }
+            playHit() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(350, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(120, this.ctx.currentTime + 0.1);
+                gain.gain.setValueAtTime(0.5, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, this.ctx.currentTime + 0.1);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.1);
+            }
+            playBounce() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(220, this.ctx.currentTime);
+                osc.frequency.setValueAtTime(60, this.ctx.currentTime + 0.1);
+                gain.gain.setValueAtTime(0.4, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, this.ctx.currentTime + 0.2);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.2);
+            }
+            playSuccess() {
+                if (!this.ctx) return;
+                [261.63, 329.63, 392.00, 523.25].forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.frequency.value = freq;
+                    gain.gain.setValueAtTime(0.2, this.ctx.currentTime + idx * 0.08);
+                    gain.gain.linearRampToValueAtTime(0, this.ctx.currentTime + idx * 0.08 + 0.2);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(this.ctx.currentTime + idx * 0.08);
+                    osc.stop(this.ctx.currentTime + idx * 0.08 + 0.2);
+                });
+            }
+            playFail() {
+                if (!this.ctx) return;
+                [200, 180, 150].forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.value = freq;
+                    gain.gain.setValueAtTime(0.3, this.ctx.currentTime + idx * 0.12);
+                    gain.gain.linearRampToValueAtTime(0, this.ctx.currentTime + idx * 0.12 + 0.2);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(this.ctx.currentTime + idx * 0.12);
+                    osc.stop(this.ctx.currentTime + idx * 0.12 + 0.2);
+                });
+            }
+        }
+
+        const soundFX = new SoundFX();
+
+        // 全3ステージ（江戸川双六に組み込むにあたり、10→3に短縮）
+        const STAGE_CONFIGS = [
+            { fruit: 'watermelon', target: 6, totalArrows: 8,  speed: 0.022, guards: [], variableSpeed: false },
+            { fruit: 'apple',      target: 6, totalArrows: 8,  speed: 0.028, guards: [{ angle: 0, length: 0.4 }, { angle: 2.1, length: 0.4 }], variableSpeed: false },
+            { fruit: 'orange',     target: 7, totalArrows: 9,  speed: -0.034, guards: [{ angle: 0, length: 0.45 }, { angle: 3.14, length: 0.45 }], variableSpeed: true }
+        ];
+
+        // 【ver1.3.6】60秒の制限時間で、刺した矢の本数を競います（矢の数の制限はなし・ステージはくり返し）
+        const GAME_SEC = 60;
+        let gameEndAt = 0, stageNo = 1, totalStuck = 0, timeUp = false;
+        // 【江戸川双六 ver1.4.2】はじかれたら1回ミス。3回ミスで終わります（連打だけで続けられないように）
+        const MISS_MAX = 3; let missCount = 0, missOut = false;
+        function startClock() { gameEndAt = Date.now() + (window.__EDOGAWA_SOLO ? 1e12 : GAME_SEC * 1000); stageNo = 1; totalStuck = 0; timeUp = false; missCount = 0; missOut = false; stageShots.length = 0; }
+        function secLeft() { return gameEndAt ? Math.max(0, Math.ceil((gameEndAt - Date.now()) / 1000)) : GAME_SEC; }
+        let currentStageIndex = 0;
+        let gameState = 'START'; // START, PLAYING, MODAL, GAME_OVER
+        let currentAngle = 0;
+        let baseSpeed = 0;
+        let speedMultiplier = 1;
+        let speedTimer = 0;
+
+        let targetHits = 0;
+        let remainingArrows = 0;
+        let hitArrows = []; // { angleOnFruit }
+        let flyingArrow = null; // { x, y, speed }
+        let bouncingArrows = [];
+
+        let fruitRadius = 110;
+        let fruitCenter = { x: 0, y: 0 };
+        let bowPosition = { x: 0, y: 0 };
+
+        // 3倍サイズのパラメータ設定
+        const ARROW_LENGTH = 110;
+        const ARROW_WIDTH = 12;
+        const ARROW_HEAD_SIZE = 22;
+        const BOW_RADIUS = 75;
+        const BOW_LINE_WIDTH = 10;
+
+        function initStage(stageIdx) {
+            currentStageIndex = stageIdx;
+            const config = STAGE_CONFIGS[currentStageIndex];
+            
+            targetHits = 0;
+            remainingArrows = Infinity;                  // 矢はいくらでも撃てます
+            hitArrows = [];
+            flyingArrow = null;
+            bouncingArrows = [];
+            currentAngle = 0;
+            baseSpeed = config.speed * (1 + Math.floor((stageNo - 1) / STAGE_CONFIGS.length) * 0.18);   // 2周目からだんだん速く
+            speedMultiplier = 1;
+            speedTimer = 0;
+
+            updateLayout();
+        }
+
+        function updateLayout() {
+            fruitCenter = { x: canvas.width / 2, y: canvas.height * 0.28 };
+            fruitRadius = Math.min(canvas.width, canvas.height) * 0.22;
+            bowPosition = { x: canvas.width / 2, y: canvas.height * 0.84 };
+        }
+
+        function handleInput(e) {
+            if (gameState !== 'PLAYING') return;
+            const tgt = e && e.target;
+            if (tgt && typeof tgt.closest === 'function' && (tgt.closest('#uiOverlay') || tgt.closest('#resultOverlay'))) return;
+
+            soundFX.init();
+            if (flyingArrow !== null) return;
+            if (remainingArrows <= 0) return;
+            if (missCount >= MISS_MAX) return;
+
+            remainingArrows--;
+            flyingArrow = {
+                x: bowPosition.x,
+                y: bowPosition.y - BOW_RADIUS,
+                speed: 34
+            };
+            soundFX.playShoot();try{if(navigator.vibrate)navigator.vibrate(40);}catch(_ev){}
+        }
+
+        window.addEventListener('pointerdown', handleInput);
+
+        startBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            soundFX.init();
+            if (gameState === 'GAME_OVER') {
+                currentStageIndex = 0;
+            }
+            startClock();
+            initStage(0);
+            gameState = 'PLAYING';
+            uiOverlay.classList.add('hidden');
+        });
+
+        function checkCollision() {
+            if (!flyingArrow) return;
+
+            // 矢の先端 Tip の位置は (flyingArrow.x, flyingArrow.y - 8)
+            const tipY = flyingArrow.y - 8;
+            const targetY = fruitCenter.y + fruitRadius;
+
+            // 矢の先端が果物の表面に到達したか
+            if (tipY <= targetY) {
+                // 着弾時の果物の真下（6時方向 = 90度）に対する果物上の相対角度
+                const hitAngleOnFruit = normalizeAngle(Math.PI / 2 - currentAngle);
+                const config = STAGE_CONFIGS[currentStageIndex];
+
+                let isBlocked = false;
+
+                // 1. メタルガード衝突判定
+                for (let guard of config.guards) {
+                    const guardStart = normalizeAngle(guard.angle);
+                    const guardEnd = normalizeAngle(guard.angle + guard.length);
+                    const margin = (ARROW_WIDTH / fruitRadius) * 0.6;
+                    
+                    if (isAngleBetween(hitAngleOnFruit, guardStart - margin, guardEnd + margin)) {
+                        isBlocked = true;
+                        break;
+                    }
+                }
+
+                // 2. 刺さっている他の矢との衝突判定 (矢の幅考慮)
+                if (!isBlocked) {
+                    const margin = (ARROW_WIDTH / fruitRadius) * 1.3;
+                    for (let stuckArrow of hitArrows) {
+                        const diff = Math.abs(normalizeAngle(stuckArrow.angleOnFruit - hitAngleOnFruit));
+                        const minDiff = Math.min(diff, Math.PI * 2 - diff);
+                        
+                        if (minDiff < margin) {
+                            isBlocked = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (isBlocked) {
+                    // はじき返される
+                    soundFX.playBounce();
+                    bouncingArrows.push({
+                        x: fruitCenter.x,
+                        y: fruitCenter.y + fruitRadius,
+                        vx: (Math.random() - 0.5) * 12,
+                        vy: 6 + Math.random() * 6,
+                        rot: (Math.random() - 0.5) * 1,
+                        vRot: (Math.random() - 0.5) * 0.3
+                    });
+                    flyingArrow = null;
+                    missCount++;
+                    try { if (navigator.vibrate) navigator.vibrate([60, 40, 60]); } catch (_) {}
+                    if (missCount >= MISS_MAX) {
+                        missOut = true;
+                        setTimeout(() => { if (gameState !== 'PLAYING') return; try { soundFX.playFail(); } catch (e) {} finishArchery(); }, 700);
+                    }
+
+                    checkGameProgressLater();
+
+                } else {
+                    // 成功：果物に突き刺さる！
+                    soundFX.playHit();
+                    hitArrows.push({ angleOnFruit: hitAngleOnFruit });
+                    targetHits++;
+                    totalStuck++;
+                    flyingArrow = null;
+
+                    if (targetHits >= config.target) {
+                        setTimeout(() => {
+                            if (gameState !== 'PLAYING') return;
+                            soundFX.playSuccess();
+                            captureStage();
+                            stageNo++;
+                            initStage((currentStageIndex + 1) % STAGE_CONFIGS.length);   // 次の果物へ（くり返し）
+                        }, 300);
+                    }
+                }
+            }
+        }
+
+        function checkGameProgressLater() {
+            return;   // 【ver1.3.6】矢の数の制限はなくなりました（60秒で終わります）
+            const config = STAGE_CONFIGS[currentStageIndex];
+            if (targetHits < config.target && remainingArrows <= 0 && flyingArrow === null && bouncingArrows.length === 0) {
+                setTimeout(() => {
+                    if (gameState === 'PLAYING') {
+                        soundFX.playFail();
+                        captureStage();
+                        // 矢切れでも、そこまでの成果を持って結果へ進む
+                        if (currentStageIndex + 1 < STAGE_CONFIGS.length) {
+                            currentStageIndex++;
+                            initStage(currentStageIndex);
+                        } else {
+                            finishArchery();
+                        }
+                    }
+                }, 450);
+            }
+        }
+
+        function normalizeAngle(a) {
+            a = a % (Math.PI * 2);
+            if (a < 0) a += Math.PI * 2;
+            return a;
+        }
+
+        function isAngleBetween(target, start, end) {
+            target = normalizeAngle(target);
+            start = normalizeAngle(start);
+            end = normalizeAngle(end);
+            if (start <= end) {
+                return target >= start && target <= end;
+            } else {
+                return target >= start || target <= end;
+            }
+        }
+
+        // そのステージの「刺さった矢」の様子を小さな画像として残す
+        const stageShots = [];   // { img, hits }
+        function captureStage() {
+            try {
+                const r = fruitRadius, pad = ARROW_LENGTH + 30, size = (r + pad) * 2;
+                const off = document.createElement('canvas');
+                off.width = off.height = size;
+                const c = off.getContext('2d');
+                c.translate(size / 2, size / 2);
+                const cfg = STAGE_CONFIGS[currentStageIndex];
+                drawOn(c, () => {
+                    drawFruit(cfg.fruit, r);
+                    if (cfg.guards.length) drawGuards(cfg.guards, r);
+                    for (const a of hitArrows) drawStuckArrow(a.angleOnFruit, r);
+                });
+                stageShots.push({ img: off.toDataURL('image/png'), hits: hitArrows.length, stage: stageNo });
+            } catch (e) { stageShots.push({ img: null, hits: hitArrows.length, stage: stageNo }); }
+        }
+        // drawFruit などは module scope の ctx を直接使うため、描画先を一時的に差し替える
+        let ctxOverride = null;
+        function drawOn(target, fn) { ctxOverride = target; try { fn(); } finally { ctxOverride = null; } }
+
+        function finishArchery() {
+            if (gameState === 'GAME_OVER') return;
+            gameState = 'GAME_OVER';
+            flyingArrow = null;
+            if (hitArrows.length && !(stageShots.length && stageShots[stageShots.length - 1].stage === stageNo)) captureStage();   // 途中の果物も
+            const total = totalStuck;
+            const prize = total * 200;    // 【ver1.3.6】60秒になって本数が増えたので、1本あたり￥200
+            const shots = document.getElementById('resultShots');
+            const rows  = document.getElementById('resultRows');
+            const tot   = document.getElementById('resultTotal');
+            if (shots) shots.innerHTML = stageShots.slice(-4).map(sh => sh.img
+                ? `<img src="${sh.img}" alt="ステージ${sh.stage}" style="width:88px;height:88px;object-fit:contain;background:#0f172a;border:1px solid #475569;border-radius:12px">`
+                : `<div style="width:88px;height:88px;display:flex;align-items:center;justify-content:center;background:#0f172a;border:1px solid #475569;border-radius:12px;font-size:28px">🏹</div>`).join('');
+            if (rows) rows.innerHTML = stageShots.map(sh =>
+                `<div class="flex justify-between"><span>${sh.stage}個目の果物</span><span class="font-bold text-amber-300">${sh.hits} 本</span></div>`).join('')
+                || '<div class="text-center text-slate-400">1本も刺さりませんでした…</div>';
+            if (tot) tot.textContent = `${total} 本`;
+            if (rows && missOut) rows.insertAdjacentHTML('afterbegin', `<div class="text-center font-bold text-rose-300">ミス ${MISS_MAX}回で終了しました</div>`);
+            uiOverlay.classList.add('hidden');
+            const ro = document.getElementById('resultOverlay');
+            if (ro) { ro.classList.remove('hidden'); ro.classList.add('flex'); }
+            try {
+                parent.postMessage({ type: 'EDOGAWA_MINIGAME_RESULT', game: 'archery',
+                    score: total, delta: prize, prize: prize,
+                    arrows: total, seconds: GAME_SEC,
+                    miss: missCount, missOut: missOut,
+                    detail: (missOut ? `ミス${MISS_MAX}回で終了：矢 ${total}本 × ￥200` : `${(window.__EDOGAWA_SOLO?'':'60秒で ')}矢 ${total}本 × ￥200`) }, '*');
+            } catch (e) {}
+        }
+
+        function showModal(title, desc, icon, btnText) {
+            modalTitle.textContent = title;
+            modalDesc.textContent = desc;
+            modalIcon.textContent = icon;
+            startBtn.textContent = btnText;
+            uiOverlay.classList.remove('hidden');
+            gameState = 'MODAL';
+        }
+
+        function drawFruit(type, radius) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(0, 0, radius, 0, Math.PI * 2);
+            ctx.clip();
+
+            if (type === 'watermelon') {
+                ctx.fillStyle = '#22c55e';
+                ctx.fill();
+                ctx.lineWidth = radius * 0.12;
+                ctx.strokeStyle = '#15803d';
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, radius * 0.88, 0, Math.PI * 2);
+                ctx.fillStyle = '#ef4444';
+                ctx.fill();
+
+                ctx.fillStyle = '#1e293b';
+                for (let i = 0; i < 8; i++) {
+                    const seedAngle = (i * Math.PI) / 4;
+                    const r = radius * 0.55;
+                    ctx.beginPath();
+                    ctx.arc(Math.cos(seedAngle) * r, Math.sin(seedAngle) * r, radius * 0.05, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            } else if (type === 'apple') {
+                ctx.fillStyle = '#dc2626';
+                ctx.fill();
+                ctx.lineWidth = radius * 0.08;
+                ctx.strokeStyle = '#991b1b';
+                ctx.stroke();
+
+                const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+                grad.addColorStop(0, '#fef08a');
+                grad.addColorStop(0.7, '#ef4444');
+                grad.addColorStop(1, '#b91c1c');
+                ctx.fillStyle = grad;
+                ctx.fill();
+
+                ctx.fillStyle = '#78350f';
+                for (let i = 0; i < 5; i++) {
+                    const sa = (i * Math.PI * 2) / 5;
+                    ctx.beginPath();
+                    ctx.ellipse(Math.cos(sa) * radius * 0.25, Math.sin(sa) * radius * 0.25, 6, 3, sa, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            } else if (type === 'orange') {
+                ctx.fillStyle = '#f97316';
+                ctx.fill();
+                
+                ctx.beginPath();
+                ctx.arc(0, 0, radius * 0.9, 0, Math.PI * 2);
+                ctx.fillStyle = '#ffedd5';
+                ctx.fill();
+
+                ctx.fillStyle = '#ea580c';
+                const segments = 10;
+                for (let i = 0; i < segments; i++) {
+                    const a1 = (i * Math.PI * 2) / segments + 0.05;
+                    const a2 = ((i + 1) * Math.PI * 2) / segments - 0.05;
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.arc(0, 0, radius * 0.82, a1, a2);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+            } else if (type === 'kiwi') {
+                ctx.fillStyle = '#78350f';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, radius * 0.9, 0, Math.PI * 2);
+                ctx.fillStyle = '#84cc16';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, radius * 0.3, 0, Math.PI * 2);
+                ctx.fillStyle = '#fef08a';
+                ctx.fill();
+
+                ctx.fillStyle = '#1c1917';
+                for (let i = 0; i < 16; i++) {
+                    const sa = (i * Math.PI * 2) / 16;
+                    ctx.beginPath();
+                    ctx.arc(Math.cos(sa) * radius * 0.45, Math.sin(sa) * radius * 0.45, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            } else if (type === 'melon') {
+                ctx.fillStyle = '#15803d';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, radius * 0.92, 0, Math.PI * 2);
+                ctx.fillStyle = '#86efac';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, radius * 0.85, 0, Math.PI * 2);
+                ctx.fillStyle = '#22c55e';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, radius * 0.3, 0, Math.PI * 2);
+                ctx.fillStyle = '#fde047';
+                ctx.fill();
+            } else if (type === 'pineapple') {
+                ctx.fillStyle = '#eab308';
+                ctx.fill();
+
+                ctx.strokeStyle = '#ca8a04';
+                ctx.lineWidth = 3;
+                for (let x = -radius; x < radius; x += 20) {
+                    ctx.beginPath();
+                    ctx.moveTo(x, -radius);
+                    ctx.lineTo(x + radius * 2, radius);
+                    ctx.stroke();
+
+                    ctx.beginPath();
+                    ctx.moveTo(x, radius);
+                    ctx.lineTo(x + radius * 2, -radius);
+                    ctx.stroke();
+                }
+
+                ctx.beginPath();
+                ctx.arc(0, 0, radius * 0.2, 0, Math.PI * 2);
+                ctx.fillStyle = '#fef08a';
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+
+        function drawGuards(guards, radius) {
+            ctx.save();
+            for (let guard of guards) {
+                ctx.beginPath();
+                ctx.arc(0, 0, radius + 8, guard.angle, guard.angle + guard.length);
+                ctx.lineWidth = 14;
+                ctx.strokeStyle = '#94a3b8';
+                ctx.lineCap = 'round';
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, radius + 8, guard.angle + 0.05, guard.angle + guard.length - 0.05);
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = '#f8fafc';
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        // 矢の描画 (原点が先端Tip (0, -8)、シャフトは+Y方向へ伸びる)
+        function drawArrowShape() {
+            ctx.save();
+
+            // シャフト (軸)
+            ctx.fillStyle = '#78350f';
+            ctx.fillRect(-ARROW_WIDTH / 2, 0, ARROW_WIDTH, ARROW_LENGTH);
+
+            // 矢尻 (金属先端)
+            ctx.beginPath();
+            ctx.moveTo(0, -8);
+            ctx.lineTo(-ARROW_HEAD_SIZE / 2, 14);
+            ctx.lineTo(ARROW_HEAD_SIZE / 2, 14);
+            ctx.closePath();
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fill();
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // 矢羽 (お尻部分)
+            ctx.fillStyle = '#ef4444';
+            const featherY = ARROW_LENGTH - 28;
+            
+            // 左羽
+            ctx.beginPath();
+            ctx.moveTo(-ARROW_WIDTH / 2, featherY);
+            ctx.lineTo(-ARROW_WIDTH / 2 - 14, featherY + 28);
+            ctx.lineTo(-ARROW_WIDTH / 2, featherY + 22);
+            ctx.closePath();
+            ctx.fill();
+
+            // 右羽
+            ctx.beginPath();
+            ctx.moveTo(ARROW_WIDTH / 2, featherY);
+            ctx.lineTo(ARROW_WIDTH / 2 + 14, featherY + 28);
+            ctx.lineTo(ARROW_WIDTH / 2, featherY + 22);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        // 刺さった矢を描画 (果物中心からの相対回転と半径移動)
+        function drawStuckArrow(angleOnFruit, radius) {
+            ctx.save();
+            // 果物中心から angleOnFruit 方向へ回転し、外周に移動
+            ctx.rotate(angleOnFruit - Math.PI / 2);
+            ctx.translate(0, radius);
+            drawArrowShape();
+            ctx.restore();
+        }
+
+        function drawBow() {
+            ctx.save();
+            ctx.translate(bowPosition.x, bowPosition.y);
+
+            // 弓アーチ
+            ctx.beginPath();
+            ctx.arc(0, 0, BOW_RADIUS, Math.PI * 0.2, Math.PI * 0.8, false);
+            ctx.lineWidth = BOW_LINE_WIDTH;
+            ctx.strokeStyle = '#b45309';
+            ctx.stroke();
+
+            // グリップ
+            ctx.beginPath();
+            ctx.arc(0, 0, BOW_RADIUS, Math.PI * 0.45, Math.PI * 0.55, false);
+            ctx.lineWidth = BOW_LINE_WIDTH + 4;
+            ctx.strokeStyle = '#1e293b';
+            ctx.stroke();
+
+            // 弦
+            const startX = Math.cos(Math.PI * 0.2) * BOW_RADIUS;
+            const startY = Math.sin(Math.PI * 0.2) * BOW_RADIUS;
+            const endX = Math.cos(Math.PI * 0.8) * BOW_RADIUS;
+            const endY = Math.sin(Math.PI * 0.8) * BOW_RADIUS;
+
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            if (flyingArrow === null && remainingArrows > 0 && gameState === 'PLAYING') {
+                ctx.lineTo(0, BOW_RADIUS + 15);
+            } else {
+                ctx.lineTo(0, BOW_RADIUS * 0.6);
+            }
+            ctx.lineTo(endX, endY);
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#f8fafc';
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        function drawHUD() {
+            const config = STAGE_CONFIGS[currentStageIndex];
+
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+            ctx.fillRect(0, 0, canvas.width, 70);
+
+            ctx.fillStyle = '#fbbf24';
+            ctx.font = 'bold 18px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(`${stageNo}個目 ${targetHits}/${config.target}`, 20, 42);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.fillText(`刺した矢: ${totalStuck}本`, canvas.width / 2, 42);
+
+            const left = secLeft();
+            ctx.textAlign = 'right';
+            ctx.fillStyle = (!window.__EDOGAWA_SOLO && left <= 10) ? '#f87171' : '#ffffff';
+            ctx.fillText(window.__EDOGAWA_SOLO ? '時間無制限' : `のこり ${left}秒`, canvas.width - 20, 42);
+            // ミスの数（はじかれた回数）
+            ctx.textAlign = 'left';
+            ctx.font = 'bold 16px sans-serif';
+            ctx.fillStyle = missCount ? '#f87171' : '#cbd5e1';
+            ctx.fillText('ミス ' + '✕'.repeat(missCount) + '○'.repeat(Math.max(0, MISS_MAX - missCount)) + `（${MISS_MAX}回で終了）`, 20, 98);
+            ctx.font = 'bold 18px sans-serif';
+
+            const iconYStart = 100;
+            for (let i = 0; i < 0; i++) {
+                const y = iconYStart + i * 28;
+                ctx.save();
+                ctx.translate(25, y);
+                
+                if (i < remainingArrows) {
+                    ctx.fillStyle = '#38bdf8';
+                } else if (i < config.totalArrows - (config.target - targetHits)) {
+                    ctx.fillStyle = '#22c55e';
+                } else {
+                    ctx.fillStyle = '#475569';
+                }
+
+                ctx.fillRect(-2, -10, 4, 20);
+                ctx.beginPath();
+                ctx.moveTo(0, -15);
+                ctx.lineTo(-5, -8);
+                ctx.lineTo(5, -8);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        /* 【ver1.4.2】遅い端末でも、動きの速さ（1秒あたり）が60fpsのときと同じになるように、進める回数を経過時間で決めます */
+ var __edoFS=(function(){let last=0,acc=0.5;return function(ts){const t=(typeof ts==='number'&&ts>0)?ts:performance.now();if(!last){last=t;return 1;}let e=(t-last)/(1000/60);last=t;if(!(e>0))return 0;if(e>8)e=8;acc+=e;let n=Math.floor(acc);if(n>6){n=6;acc=0.5;}else acc-=n;return n;};})();
+        function update(ts) {
+            const __n = __edoFS(ts);
+            updateLayout();
+
+            if (gameState === 'PLAYING' && gameEndAt && Date.now() >= gameEndAt) {
+                timeUp = true;
+                try { soundFX.playSuccess(); } catch (e) {}
+                finishArchery();
+            }
+            for (let __s = 0; __s < __n; __s++) if (gameState === 'PLAYING') {
+                const config = STAGE_CONFIGS[currentStageIndex];
+
+                if (config.variableSpeed) {
+                    speedTimer += 0.02;
+                    speedMultiplier = Math.sin(speedTimer) * 1.5 + 0.5;
+                } else {
+                    speedMultiplier = 1;
+                }
+
+                currentAngle += baseSpeed * speedMultiplier;
+
+                if (flyingArrow) {
+                    flyingArrow.y -= flyingArrow.speed;
+                    checkCollision();
+                }
+
+                for (let i = bouncingArrows.length - 1; i >= 0; i--) {
+                    let ba = bouncingArrows[i];
+                    ba.x += ba.vx;
+                    ba.y += ba.vy;
+                    ba.vy += 0.8;
+                    ba.rot += ba.vRot;
+
+                    if (ba.y > canvas.height + 100) {
+                        bouncingArrows.splice(i, 1);
+                        checkGameProgressLater();
+                    }
+                }
+            }
+
+            // 背景
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            bgGrad.addColorStop(0, '#0f172a');
+            bgGrad.addColorStop(1, '#1e1b4b');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const config = STAGE_CONFIGS[currentStageIndex];
+
+            // 1. 果物・刺さった矢・メタルガード
+            ctx.save();
+            ctx.translate(fruitCenter.x, fruitCenter.y);
+            ctx.rotate(currentAngle);
+
+            drawFruit(config.fruit, fruitRadius);
+
+            if (config.guards.length > 0) {
+                drawGuards(config.guards, fruitRadius);
+            }
+
+            for (let stuckArrow of hitArrows) {
+                drawStuckArrow(stuckArrow.angleOnFruit, fruitRadius);
+            }
+
+            ctx.restore();
+
+            // 2. 待機中の矢
+            if (flyingArrow === null && remainingArrows > 0 && gameState === 'PLAYING') {
+                ctx.save();
+                ctx.translate(bowPosition.x, bowPosition.y - BOW_RADIUS + 10);
+                drawArrowShape();
+                ctx.restore();
+            }
+
+            // 3. 飛行中の矢
+            if (flyingArrow) {
+                ctx.save();
+                ctx.translate(flyingArrow.x, flyingArrow.y);
+                drawArrowShape();
+                ctx.restore();
+            }
+
+            // 4. はじかれた矢
+            for (let ba of bouncingArrows) {
+                ctx.save();
+                ctx.translate(ba.x, ba.y);
+                ctx.rotate(ba.rot);
+                drawArrowShape();
+                ctx.restore();
+            }
+
+            // 5. 弓
+            drawBow();
+
+            // 6. UI
+            drawHUD();
+
+            requestAnimationFrame(update);
+        }
+
+        // ── 親（江戸川双六）との連携 ───────────────────────────
+        window.addEventListener('message', (e) => {
+            const d = e.data || {};
+            if (d.type === 'EDOGAWA_COMMON_MINIGAME_START') {
+                soundFX.init();
+                currentStageIndex = 0; startClock();
+                initStage(0); gameState = 'PLAYING';
+                uiOverlay.classList.add('hidden');
+                return;
+            }
+            if (d.type === 'EDOGAWA_FORCE_END') { if (gameState === 'PLAYING' || gameState === 'MODAL') finishArchery(); return; }   // 【ver1.6.2】「終了」
+            if (d.type === 'EDOGAWA_COMMON_RESULT_INFO') {
+                const note = document.getElementById('resultNote');
+                if (note) note.textContent = `賞金 ＋￥${Number(d.reward || 0).toLocaleString('ja-JP')} ／ 5秒後にマップへ戻ります`;
+                return;
+            }
+            if (d.type === 'EDOGAWA_COMMON_RESULT_CLOSE') {
+                try { parent.postMessage({ type: 'EDOGAWA_MINIGAME_CLOSE', game: 'archery' }, '*'); } catch (err) {}
+                return;
+            }
+            if (d.type === 'EDOGAWA_COMMON_CPU_RESULT' || d.type === 'EDOGAWA_AUTO_START') {
+                gameState = 'GAME_OVER';
+                const sc = 25 + Math.floor(Math.random() * 36);
+                try { parent.postMessage({ type: 'EDOGAWA_MINIGAME_RESULT', game: 'archery', score: sc, delta: sc * 200, prize: sc * 200, detail: `CPUが 60秒で 矢${sc}本 × ￥200` }, '*'); } catch (err) {}
+                return;
+            }
+        });
+        try { parent.postMessage({ type: 'EDOGAWA_MINIGAME_RENDERED', game: 'archery' }, '*'); } catch (e) {}
+
+        initStage(0);
+        requestAnimationFrame(update);
+
+    </script>
+<script id="edogawa-solo-unlimited">
+/* 【ver1.6.2】ミニゲーム集（minigames.html 単体）だけ制限時間なし。終わるときは上の「■ 終了」（または ✕）で、そこまでの結果になります */
+(function(){ if(!window.__EDOGAWA_SOLO) return; function f(){ var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT); var n; while((n=w.nextNode())){ if(n.nodeValue.indexOf('60秒で')>=0) n.nodeValue=n.nodeValue.replace('60秒で','時間無制限で'); } } if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',f); else f(); })();
+</script>
+</body>
+</html>

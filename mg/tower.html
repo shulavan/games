@@ -1,0 +1,1325 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"tower",d2:false};</script><script src="mg/mg-common.js?v=1.8.1"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=true;</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>🏗増築 船堀タワー</title>
+    <!-- Tailwind CSS -->
+    <link rel="stylesheet" href="mg/mg-common.css?v=1.8.1">
+    <!-- FontAwesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;800;900&display=swap');
+        
+        * {
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            background-color: #1e293b;
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* Responsive Mobile Container Aspect Ratio */
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            max-width: 480px;
+            max-height: 900px;
+            margin: 0 auto;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 100%);
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Bounce animation for Click hint */
+        @keyframes bounce-slow {
+            0%, 100% { transform: translate(-50%, 0); }
+            50% { transform: translate(-50%, -12px); }
+        }
+        .animate-bounce-slow {
+            animation: bounce-slow 1.2s infinite ease-in-out;
+        }
+
+        /* Modal styles with smooth glassmorphism */
+        .modal-bg {
+            background: rgba(15, 23, 42, 0.75);
+            backdrop-filter: blur(4px);
+        }
+
+        /* Pulse for Active Event */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); opacity: 0.8; }
+            50% { transform: scale(1.05); opacity: 1; }
+            100% { transform: scale(0.95); opacity: 0.8; }
+        }
+        .event-active {
+            animation: pulse-ring 1s infinite ease-in-out;
+        }
+    </style>
+
+<style id="edogawa-mini-common-modal-css">
+/* 江戸川双六：既存ミニゲームの開始／結果モーダルを同じCSSへ統一。モーダル自体は新規作成しない。 */
+/* 【ver1.0.13】カウントダウンはモーダルではないので、背景はぼかしません */
+#start-modal,#result-modal,#modal-overlay,#modal-intro,#modal-clear,#modal-gameover,#game-start-overlay,#game-over-overlay,#kingyo-result-screen{
+  backdrop-filter:blur(10px) !important;
+}
+#start-modal>div,#result-modal>div,#modal-overlay #modal-body,#modal-intro>div,#modal-clear>div,#modal-gameover>div,#game-start-overlay>div,#game-over-overlay>div,#kingyo-result-screen,
+#modal-overlay .modal-content,#modal-overlay .modal-dialog{
+  border:2px solid rgba(245,158,11,.60) !important;
+  border-radius:26px !important;
+  background:linear-gradient(160deg,#172554 0%,#0f172a 58%,#111827 100%) !important;
+  box-shadow:0 24px 70px rgba(0,0,0,.55) !important;
+}
+#start-modal button,#result-modal button,#modal-overlay button,#modal-intro button,#modal-clear button,#modal-gameover button,#game-start-overlay button,#game-over-overlay button,#kingyo-result-screen button{
+  border-radius:15px !important;
+  font-weight:900 !important;
+}
+.edogawa-common-result-info{
+  margin:12px 0 8px;padding:11px 12px;border-radius:15px;
+  background:rgba(2,8,23,.72);border:1px solid rgba(245,158,11,.28);
+  color:#e2e8f0;font-size:13px;line-height:1.65;font-weight:800;text-align:left;
+}
+.edogawa-common-result-info .r{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:7px 0}
+.edogawa-common-result-info .r+.r{border-top:1px solid rgba(148,163,184,.22)}
+.edogawa-common-result-info .k{font-size:12px;font-weight:900;color:#94a3b8;white-space:nowrap}
+.edogawa-common-result-info .v{font-weight:1000;white-space:nowrap;text-align:right}
+.edogawa-common-result-info .reward{color:#fcd34d;font-size:20px;font-weight:1000}
+.edogawa-common-result-info .money{color:#fbbf24;font-size:18px;font-weight:1000}
+.edogawa-common-result-info .delta{color:#cbd5e1;font-size:16px;font-weight:1000}
+.edogawa-common-result-info .delta.minus{color:#fb7185}
+.edogawa-common-result-info .who{font-size:11px;font-weight:800;color:#94a3b8;padding:7px 0 0;
+  border-top:1px solid rgba(148,163,184,.22);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</head>
+<body class="flex items-center justify-center min-h-screen">
+
+    <div id="game-container">
+        <!-- Canvas for Game World -->
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Top HUD (Score, Money, Blocks Left, Life) -->
+        <div id="hud" class="absolute top-0 left-0 right-0 p-4 flex justify-between items-start pointer-events-none z-10">
+            <!-- Left Side: Floor & Remaining Blocks -->
+            <div class="flex flex-col gap-1">
+                <div class="bg-amber-500/90 text-white px-3 py-1.5 rounded-2xl shadow-lg border-2 border-white flex items-center gap-2">
+                    <span class="text-xs font-bold">階数:</span>
+                    <span id="hud-floor" class="text-2xl font-black text-yellow-100">0</span>
+                    <span class="text-xs">F</span>
+                </div>
+                <div class="bg-blue-600/90 text-white px-3 py-1 rounded-2xl shadow-md border border-white/50 text-xs font-bold">
+                    のこり時間: <span id="hud-left" class="text-base text-yellow-300 font-extrabold">60</span>秒
+                </div>
+            </div>
+
+            <!-- Right Side: Money & Status -->
+            <div class="flex flex-col items-end gap-1">
+                <div class="bg-emerald-600/90 text-white px-3 py-1.5 rounded-2xl shadow-lg border-2 border-white flex items-center gap-1.5">
+                    <span class="text-xs font-bold">所持金:</span>
+                    <span id="hud-money" class="text-lg font-black text-emerald-200">¥100,000</span>
+                </div>
+                <!-- Active Event Badge -->
+                <div id="event-badge" class="hidden bg-purple-600 text-white px-2.5 py-0.5 rounded-full text-xs font-bold shadow-md event-active flex items-center gap-1">
+                    <span id="event-icon">🕊️</span>
+                    <span id="event-text">ハト襲来!</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Tap Hint (Shown on 1st block, positioned below crane block) -->
+        <div id="tap-hint" class="hidden absolute top-[38%] left-1/2 text-center pointer-events-none z-10 animate-bounce-slow">
+            <span class="bg-amber-400 text-slate-900 text-xl font-black px-6 py-2 rounded-full border-4 border-white shadow-xl inline-block">
+                Tap! 👇
+            </span>
+        </div>
+
+        <!-- F1 Style Countdown Overlay -->
+        <div id="countdown-overlay" class="hidden absolute inset-0 flex items-center justify-center pointer-events-none z-20">
+            <div id="countdown-text" class="text-7xl font-black text-amber-400 drop-shadow-[0_8px_0_rgba(0,0,0,0.5)] scale-150 transition-all duration-300">
+                3
+            </div>
+        </div>
+
+        <!-- Start Modal -->
+        <div id="start-modal" class="absolute inset-0 modal-bg flex items-center justify-center p-4 z-30">
+            <div class="bg-slate-800 border-4 border-amber-400 rounded-3xl p-5 w-full max-w-xs text-white text-center shadow-2xl relative flex flex-col justify-between max-h-[85vh]">
+                <div class="space-y-3 overflow-y-auto pr-1">
+                    <div class="inline-block bg-amber-400 text-slate-900 px-4 py-1 rounded-full font-black text-lg shadow">
+                        🏗️ 増築 船堀タワー
+                    </div>
+                    
+                    <p class="text-xs text-slate-300 leading-relaxed pt-1">
+                        江戸川区のシンボル「船堀タワー」をさらに高層化せよ！クレーンからタイミングよくブロックを落として積み上げよう！
+                    </p>
+
+                    <div class="bg-slate-700/80 rounded-2xl p-3 text-left text-xs space-y-1.5 border border-slate-600">
+                        <div class="font-bold text-amber-300 border-b border-slate-600 pb-1 flex items-center gap-1">
+                            <span>📋</span> ルール＆条件
+                        </div>
+                        <ul class="space-y-1 text-slate-200 list-disc list-inside">
+                            <li>初期資金: <span class="text-emerald-400 font-bold">¥100,000</span></li>
+                            <li>制限時間: <span class="text-yellow-300 font-bold">60秒</span>でできるだけ高く積み上げよう！</li>
+                            <li>1階積むごとに: <span class="text-amber-300 font-bold">＋¥3,000</span></li>
+                            <li>崩落ミス修繕費: <span class="text-rose-400 font-bold">▲¥2,000</span></li>
+                            <li>5手目から<span class="text-purple-300 font-bold">風・鳥・雨・UFO</span>等ハプニング発生！</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="pt-4 border-t border-slate-700 mt-2">
+                    <button id="btn-start" class="w-full bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-slate-900 font-black text-lg py-3 rounded-2xl shadow-lg active:scale-95 transition-transform flex items-center justify-center gap-2">
+                        <span>閉じる（スタート）</span>
+                        <span id="start-timer-text" class="text-xs bg-slate-900/30 text-slate-900 px-2 py-0.5 rounded-full">(3)</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Result Modal -->
+        <div id="result-modal" class="hidden absolute inset-0 modal-bg flex items-center justify-center p-4 z-30">
+            <div class="bg-slate-800 border-4 border-amber-400 rounded-3xl p-5 w-full max-w-xs text-white text-center shadow-2xl relative flex flex-col justify-between max-h-[85vh]">
+                <div class="space-y-3 overflow-y-auto">
+                    <!-- Result Title Header -->
+                    <div id="result-badge" class="inline-block bg-emerald-500 text-white px-5 py-1.5 rounded-full font-black text-xl shadow-lg">
+                        CLEAR! 🎉
+                    </div>
+
+                    <p id="result-comment" class="text-xs text-slate-300">
+                        素晴らしい増築工事でした！
+                    </p>
+
+                    <!-- Breakdown Table -->
+                    <div class="bg-slate-700/80 rounded-2xl p-3 text-xs space-y-2 border border-slate-600 text-left">
+                        <div class="font-bold text-amber-300 border-b border-slate-600 pb-1 flex justify-between">
+                            <span>🏗️ 施工実績内訳（60秒）</span>
+                            <span id="res-blocks-summary" class="text-white">10/12個</span>
+                        </div>
+                        
+                        <div class="flex justify-between text-slate-300">
+                            <span>積み上げ成功:</span>
+                            <span id="res-success-count" class="font-bold text-emerald-400">10 階</span>
+                        </div>
+                        <div class="flex justify-between text-slate-300">
+                            <span>落下ミス (修繕費):</span>
+                            <span id="res-miss-cost" class="font-bold text-rose-400">-¥6,000</span>
+                        </div>
+                        
+                        <!-- Foreman Bonus Section -->
+                        <div id="foreman-box" class="bg-amber-500/20 border border-amber-400/50 rounded-xl p-2 mt-2 flex items-center gap-2">
+                            <span class="text-2xl">👷‍♂️</span>
+                            <div class="text-[11px] leading-tight">
+                                <span class="font-bold text-amber-300">現場監督ボーナス!</span><br>
+                                「見事な増築だな！特別給付だ！」<br>
+                                <span class="text-emerald-300 font-black text-xs">+¥100,000</span>
+                            </div>
+                        </div>
+
+                        <div class="border-t border-slate-600 pt-1.5 flex justify-between items-center font-bold text-sm">
+                            <span class="text-slate-200">最終所持金:</span>
+                            <span id="res-final-money" class="text-emerald-300 text-base font-black">¥154,000</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pt-3 border-t border-slate-700 mt-2">
+                    <button id="btn-result-close" class="w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-lg py-3 rounded-2xl shadow-lg active:scale-95 transition-transform flex items-center justify-center gap-2">
+                        <span>閉じる</span>
+                        <span id="result-timer-text" class="text-xs bg-black/20 text-white px-2 py-0.5 rounded-full">(5)</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* -------------------------------------------------------------------------
+         * Web Audio API Synthesizer (No External Audio Files)
+         * ------------------------------------------------------------------------- */
+        class SoundSystem {
+            constructor() {
+                this.ctx = null;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+            }
+
+            playBeep(freq = 440, duration = 0.15, type = 'sine', volume = 0.3) {
+                if (!this.ctx) return;
+                try {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                    gain.gain.setValueAtTime(volume, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start();
+                    osc.stop(this.ctx.currentTime + duration);
+                } catch(e){}
+            }
+
+            // F1 Start Beeps
+            playCountdownBeep(isGo = false) {
+                this.init();
+                if (isGo) {
+                    this.playBeep(880, 0.4, 'triangle', 0.5); // High pitch for GO
+                } else {
+                    this.playBeep(440, 0.15, 'square', 0.3); // Low pitch for 3,2,1
+                }
+            }
+
+            // Drop sound
+            playDropSound() {
+                this.init();
+                this.playBeep(200, 0.1, 'sine', 0.2);
+            }
+
+            // Land sound (Thud)
+            playLandSound(isGood = true) {
+                this.init();
+                if (!this.ctx) return;
+                try {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(isGood ? 180 : 90, this.ctx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(40, this.ctx.currentTime + 0.2);
+                    gain.gain.setValueAtTime(0.4, this.ctx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0.01, this.ctx.currentTime + 0.2);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start();
+                    osc.stop(this.ctx.currentTime + 0.2);
+                } catch(e){}
+            }
+
+            // Miss sound (Buzzer)
+            playMissSound() {
+                this.init();
+                this.playBeep(120, 0.3, 'sawtooth', 0.4);
+            }
+
+            // Fanfare for Clear
+            playClearSound() {
+                this.init();
+                const notes = [523.25, 659.25, 783.99, 1046.50]; // C E G C
+                notes.forEach((freq, i) => {
+                    setTimeout(() => {
+                        this.playBeep(freq, 0.25, 'triangle', 0.4);
+                    }, i * 120);
+                });
+            }
+        }
+
+        const sounds = new SoundSystem();
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Dimensions
+        let width = 0;
+        let height = 0;
+
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+            width = canvas.width;
+            height = canvas.height;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Game Configuration & Parameters
+        const INITIAL_MONEY = 100000;
+        const BLOCK_COST = 5000;
+        const REPAIR_COST = 3000;
+        const TOTAL_BLOCKS = 12;
+        const CLEAR_THRESHOLD = Infinity;   // 【ver1.3.6】階数の目標はなく、60秒で何階積めるかを競います
+        const GAME_SEC = 60;
+        const FLOOR_PAY = 3000, MISS_COST = 2000;
+        let gameEndAt = 0, clockTimer = null;
+        function secLeft() { return gameEndAt ? Math.max(0, Math.ceil((gameEndAt - Date.now()) / 1000)) : GAME_SEC; }
+        function startClock() {
+            gameEndAt = Date.now() + (window.__EDOGAWA_SOLO ? 1e12 : GAME_SEC * 1000);   // 【ver1.6.2】ミニゲーム集は時間無制限
+            clearInterval(clockTimer);
+            clockTimer = setInterval(() => {
+                updateHUD();
+                if (secLeft() <= 0 && state === 'PLAYING' && !crane.isDropping) timeUp();
+            }, 200);
+        }
+        function timeUp() {
+            if (state !== 'PLAYING') return;
+            clearInterval(clockTimer); clockTimer = null;
+            state = 'COMPLETED';
+            eventBadge.classList.add('hidden');
+            if (successCount > 0) { showVictoryFlag = true; sounds.playClearSound(); }
+            setTimeout(showResultModal, successCount > 0 ? 1600 : 600);
+        }
+        const BLOCK_WIDTH = 110;
+        const BLOCK_HEIGHT = 60;
+        const BASE_Y_OFFSET = 150; // Base building height offset from bottom
+        const BASE_LANDING_Y_OFFSET = 208; // Total height offset including tower stalk & platform
+
+        // State Variables
+        let state = 'START_MODAL'; // START_MODAL, COUNTDOWN, PLAYING, COMPLETED, RESULT_MODAL
+        let money = INITIAL_MONEY;
+        let parentStartingMoney = INITIAL_MONEY;
+        window.addEventListener('message',(e)=>{if(e.data?.type==='EDOGAWA_SET_MONEY'){money=Number(e.data.money)||0;parentStartingMoney=money;updateHUD();}if(e.data?.type==='EDOGAWA_AUTO_START'){setTimeout(()=>btnStart.click(),400);setTimeout(()=>{const iv=setInterval(()=>{if(state!=='PLAYING'){clearInterval(iv);return;}handleTap();},1200)},3600);}});
+        let blocksUsed = 0;
+        let successCount = 0;
+        let missCount = 0;
+        let cameraY = 0;
+        let targetCameraY = 0;
+        let showVictoryFlag = false;
+
+        // Current Crane Block State
+        let crane = {
+            x: 0,
+            y: 160,
+            angle: 0,
+            swingSpeed: 0.03,
+            amplitude: 0,
+            isDropping: false,
+            dropY: 0,
+            dropSpeed: 0
+        };
+
+        // Stacked Blocks array
+        let stackedBlocks = [];
+
+        // Active Event / Gimmick State
+        let currentEvent = null; // null, 'pigeon', 'wind', 'rain', 'ufo'
+        let pigeons = [];
+        let rainParticles = [];
+        let ufo = { active: false, x: 0, y: 0, targetX: 0, speed: 2 };
+
+        // Modal Timers
+        let startModalTimer = null;
+        let startCount = 3;
+        let resultModalTimer = null;
+        let resultCount = 5;
+
+        // UI Elements
+        const startModalEl = document.getElementById('start-modal');
+        const resultModalEl = document.getElementById('result-modal');
+        const btnStart = document.getElementById('btn-start');
+        const btnResultClose = document.getElementById('btn-result-close');
+        const startTimerText = document.getElementById('start-timer-text');
+        const resultTimerText = document.getElementById('result-timer-text');
+        const countdownOverlay = document.getElementById('countdown-overlay');
+        const countdownText = document.getElementById('countdown-text');
+        const tapHintEl = document.getElementById('tap-hint');
+        const eventBadge = document.getElementById('event-badge');
+        const eventIcon = document.getElementById('event-icon');
+        const eventText = document.getElementById('event-text');
+
+        // HUD Elements
+        const hudFloor = document.getElementById('hud-floor');
+        const hudLeft = document.getElementById('hud-left');
+        const hudMoney = document.getElementById('hud-money');
+
+        // Start Auto Close Timer (3 seconds)
+        function startModalAutoClose() {
+            startCount = 3;
+            startTimerText.innerText = `(${startCount})`;
+            clearInterval(startModalTimer);
+            startModalTimer = setInterval(() => {
+                startCount--;
+                if (startCount > 0) {
+                    startTimerText.innerText = `(${startCount})`;
+                } else {
+                    clearInterval(startModalTimer);
+                    closeStartModalAndStart();
+                }
+            }, 1000);
+        }
+
+        function closeStartModalAndStart() {
+            clearInterval(startModalTimer);
+            startModalEl.classList.add('hidden');
+            sounds.init();
+            startCountdown();
+        }
+
+        btnStart.addEventListener('click', closeStartModalAndStart);
+
+        // Result Auto Close Timer (5 seconds)
+        function startResultModalTimer() {
+            resultCount = 5;
+            resultTimerText.innerText = `(${resultCount})`;
+            clearInterval(resultModalTimer);
+            resultModalTimer = setInterval(() => {
+                resultCount--;
+                if (resultCount > 0) {
+                    resultTimerText.innerText = `(${resultCount})`;
+                } else {
+                    clearInterval(resultModalTimer);
+                    if(window.parent!==window) window.parent.postMessage({type:'EDOGAWA_MINIGAME_CLOSE',game:'tower'},'*'); else resetToStartModal();
+                }
+            }, 1000);
+        }
+
+        btnResultClose.addEventListener('click', () => { clearInterval(resultModalTimer); if(window.parent!==window) window.parent.postMessage({type:'EDOGAWA_MINIGAME_CLOSE',game:'tower'},'*'); else resetToStartModal(); });
+
+        function resetToStartModal() {
+            resultModalEl.classList.add('hidden');
+            startModalEl.classList.remove('hidden');
+            state = 'START_MODAL';
+            initGameData();
+            startModalAutoClose();
+        }
+
+        function initGameData() {
+            money = INITIAL_MONEY;
+            blocksUsed = 0;
+            successCount = 0;
+            missCount = 0;
+            cameraY = 0;
+            targetCameraY = 0;
+            showVictoryFlag = false;
+            stackedBlocks = [];
+            currentEvent = null;
+            pigeons = [];
+            rainParticles = [];
+            ufo.active = false;
+            eventBadge.classList.add('hidden');
+
+            updateHUD();
+            resetCraneBlock();
+        }
+
+        function updateHUD() {
+            hudFloor.innerText = successCount;
+            hudLeft.innerText = window.__EDOGAWA_SOLO ? '∞' : secLeft();
+            hudLeft.style.color = (!window.__EDOGAWA_SOLO && secLeft() <= 10) ? '#fca5a5' : '';
+            hudMoney.innerText = `¥${money.toLocaleString()}`;
+        }
+
+        function startCountdown() {
+            state = 'COUNTDOWN';
+            countdownOverlay.classList.remove('hidden');
+            let count = 3;
+            countdownText.innerText = count;
+            countdownText.className = "text-7xl font-black text-amber-400 scale-150 transition-all duration-300 drop-shadow-[0_8px_0_rgba(0,0,0,0.5)]";
+            sounds.playCountdownBeep(false);
+
+            const timer = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    countdownText.innerText = count;
+                    sounds.playCountdownBeep(false);
+                } else if (count === 0) {
+                    countdownText.innerText = "GO!";
+                    countdownText.className = "text-8xl font-black text-emerald-400 scale-125 transition-all duration-300 drop-shadow-[0_8px_0_rgba(0,0,0,0.5)]";
+                    sounds.playCountdownBeep(true);
+                } else {
+                    clearInterval(timer);
+                    countdownOverlay.classList.add('hidden');
+                    state = 'PLAYING';
+                    startClock();
+                    if (blocksUsed === 0) {
+                        tapHintEl.classList.remove('hidden');
+                    }
+                }
+            }, 900);
+        }
+
+        function resetCraneBlock() {
+            crane.isDropping = false;
+
+            // Position hanging block at upper-middle section of viewport (~24% of screen height from top)
+            const hangingY = -targetCameraY + Math.min(170, height * 0.24);
+            crane.y = hangingY;
+
+            crane.dropY = crane.y;
+            crane.dropSpeed = 0;
+            crane.angle = 0;
+
+            const turn = blocksUsed + 1; // 1-indexed for logic
+
+            // Turn 1: Stationary (No swing)
+            if (turn === 1) {
+                crane.amplitude = 0;
+                crane.swingSpeed = 0;
+            } 
+            // Turn 2: Normal swing
+            else if (turn === 2) {
+                crane.amplitude = 70;
+                crane.swingSpeed = 0.035;
+            } 
+            // Turn 3-4: Faster/wider swing
+            else if (turn <= 4) {
+                crane.amplitude = 110;
+                crane.swingSpeed = 0.055;
+            } 
+            // Turn 5+: Events & crazy dynamics
+            else {
+                crane.amplitude = 130;
+                crane.swingSpeed = 0.065;
+                triggerRandomGimmick();
+            }
+
+            crane.x = width / 2;
+        }
+
+        // Random Gimmick Dispatcher for Turn >= 5
+        function triggerRandomGimmick() {
+            const events = ['pigeon', 'wind', 'rain', 'ufo'];
+            const chosen = events[Math.floor(Math.random() * events.length)];
+            currentEvent = chosen;
+            eventBadge.classList.remove('hidden');
+
+            if (chosen === 'pigeon') {
+                eventIcon.innerText = '🕊️';
+                eventText.innerText = 'ハトが停滞!';
+                // Spawn pigeons near crane
+                pigeons = [
+                    { x: -30, y: crane.y + 10, speed: 3, landed: false },
+                    { x: width + 30, y: crane.y + 15, speed: -2.5, landed: false }
+                ];
+            } else if (chosen === 'wind') {
+                eventIcon.innerText = '🍃';
+                eventText.innerText = '強風発生!';
+            } else if (chosen === 'rain') {
+                eventIcon.innerText = '🌧️';
+                eventText.innerText = '豪雨注意!';
+                // Create rain
+                rainParticles = Array.from({length: 40}, () => ({
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    length: 15 + Math.random() * 15,
+                    speed: 12 + Math.random() * 8
+                }));
+            } else if (chosen === 'ufo') {
+                eventIcon.innerText = '🛸';
+                eventText.innerText = 'UFO遭遇!';
+                ufo = { active: true, x: -50, y: crane.y - 30, targetX: width / 2, speed: 4 };
+            }
+        }
+
+        function handleTap() {
+            if (state !== 'PLAYING') return;
+            if (crane.isDropping) return; // Already dropping
+
+            if (blocksUsed === 0) {
+                tapHintEl.classList.add('hidden');
+            }
+
+            updateHUD();
+
+            crane.isDropping = true;
+            crane.dropSpeed = 12;
+            sounds.playDropSound();try{if(navigator.vibrate)navigator.vibrate(50);}catch(_ev){}
+        }
+
+        window.addEventListener('pointerdown', (e) => {
+            // Ignore tap if clicking modal buttons
+            if (e.target.closest('#start-modal') || e.target.closest('#result-modal')) return;
+            handleTap();
+        });
+
+        let time = 0;
+
+        function update() {
+            time += 0.05;
+
+            // Camera Smooth Interpolation
+            cameraY += (targetCameraY - cameraY) * 0.1;
+
+            if (state === 'PLAYING') {
+                // Crane Swinging calculation
+                if (!crane.isDropping) {
+                    let baseSwing = Math.sin(time * crane.swingSpeed * 20) * crane.amplitude;
+
+                    // Apply Gimmick modifications to swing
+                    if (currentEvent === 'wind') {
+                        baseSwing += Math.sin(time * 3) * 35 + 20; // Gusty sway
+                    } else if (currentEvent === 'ufo' && ufo.active) {
+                        baseSwing += (Math.random() - 0.5) * 25; // Magnetic jitter
+                    } else if (currentEvent === 'pigeon') {
+                        // Check if birds landed
+                        let weightEffect = 0;
+                        pigeons.forEach(p => {
+                            if (p.landed) weightEffect += 30;
+                        });
+                        baseSwing += weightEffect * Math.sin(time * 2);
+                    }
+
+                    crane.x = (width / 2) + baseSwing;
+                } else {
+                    // Block Dropping Downward Physics
+                    crane.dropY += crane.dropSpeed;
+                    crane.dropSpeed += 0.8; // Gravity acceleration
+
+                    // Target Landing Y Calculation: Block Top Edge position
+                    let targetLandingY = height - BASE_LANDING_Y_OFFSET - ((successCount + 1) * BLOCK_HEIGHT);
+
+                    if (crane.dropY >= targetLandingY) {
+                        crane.dropY = targetLandingY; // Lock precisely
+                        evaluateLanding(targetLandingY);
+                    }
+                }
+
+                // Update Pigeon Event
+                if (currentEvent === 'pigeon') {
+                    pigeons.forEach(p => {
+                        if (!p.landed) {
+                            p.x += p.speed;
+                            if (Math.abs(p.x - crane.x) < 20) {
+                                p.landed = true;
+                            }
+                        } else {
+                            p.x = crane.x + (p.speed > 0 ? 15 : -15);
+                            p.y = crane.dropY - 10;
+                        }
+                    });
+                }
+
+                // Update UFO Event
+                if (currentEvent === 'ufo' && ufo.active) {
+                    ufo.x += (ufo.targetX - ufo.x) * 0.05;
+                }
+
+                // Update Rain Particles
+                if (currentEvent === 'rain') {
+                    rainParticles.forEach(p => {
+                        p.y += p.speed;
+                        p.x -= 3;
+                        if (p.y > height) p.y = -20;
+                        if (p.x < 0) p.x = width;
+                    });
+                }
+            }
+        }
+
+        function evaluateLanding(targetY) {
+            crane.isDropping = false;
+            blocksUsed++;
+
+            // Previous top position
+            let prevX = width / 2;
+            if (stackedBlocks.length > 0) {
+                prevX = stackedBlocks[stackedBlocks.length - 1].x;
+            }
+
+            const currentX = crane.x;
+            const offset = Math.abs(currentX - prevX);
+            const maxAllowedOffset = BLOCK_WIDTH * 0.75; // 75% width overlap allowed
+
+            if (offset < maxAllowedOffset) {
+                // SUCCESS LANDING
+                successCount++;
+                money += FLOOR_PAY;
+                sounds.playLandSound(true);
+
+                // Add to stack
+                stackedBlocks.push({
+                    x: currentX,
+                    y: targetY,
+                    w: BLOCK_WIDTH,
+                    h: BLOCK_HEIGHT
+                });
+
+                // Smoothly scroll camera up as tower gets taller
+                targetCameraY = successCount * BLOCK_HEIGHT;
+            } else {
+                // MISS / FALL OFF
+                missCount++;
+                money -= MISS_COST;   // 【ver1.3.6】修繕費 ￥2,000
+                sounds.playMissSound();
+
+                // Add falling block particle effect
+                createFallingAnimation(currentX, crane.dropY);
+            }
+
+            updateHUD();
+
+            // Check Game Over / Clear Conditions
+            if (secLeft() <= 0) {
+                timeUp();
+            } else if (successCount >= CLEAR_THRESHOLD) {
+                // 10 Blocks Reached! Stop game immediately and display flag 🚩
+                state = 'COMPLETED';
+                showVictoryFlag = true;
+                sounds.playClearSound();
+                eventBadge.classList.add('hidden');
+
+                // Wait 2 seconds with flag displayed, then show result modal
+                setTimeout(showResultModal, 2000);
+            } else if (false) {
+                // 12 Blocks used without reaching 10 successes -> Game Over / Failed
+                state = 'COMPLETED';
+                eventBadge.classList.add('hidden');
+                setTimeout(showResultModal, 800);
+            } else {
+                // Next turn
+                setTimeout(() => {
+                    resetCraneBlock();
+                }, 400);
+            }
+        }
+
+        // Falling block effect on miss
+        let fallingBlocks = [];
+        function createFallingAnimation(x, y) {
+            fallingBlocks.push({
+                x: x,
+                y: y,
+                vx: (x > width/2 ? 4 : -4),
+                vy: -2,
+                rot: 0,
+                vRot: (Math.random() - 0.5) * 0.2
+            });
+        }
+
+        function showResultModal() {
+            state = 'RESULT_MODAL';
+            eventBadge.classList.add('hidden');
+
+            const resultBadge = document.getElementById('result-badge');
+            const resultComment = document.getElementById('result-comment');
+            const resBlocksSummary = document.getElementById('res-blocks-summary');
+            const resSuccessCount = document.getElementById('res-success-count');
+            const resMissCost = document.getElementById('res-miss-cost');
+            const foremanBox = document.getElementById('foreman-box');
+            const resFinalMoney = document.getElementById('res-final-money');
+
+            const isCleared = successCount > 0;
+            foremanBox.classList.add('hidden');
+            if (isCleared) {
+                resultBadge.innerText = `${successCount}階 積み上げ! 🎉`;
+                resultBadge.className = "inline-block bg-emerald-500 text-white px-5 py-1.5 rounded-full font-black text-xl shadow-lg";
+                resultComment.innerText = `${(window.__EDOGAWA_SOLO?'':'60秒で ')}${successCount}階 増築しました！（1階 ＋¥3,000）`;
+            } else {
+                sounds.playMissSound();
+                resultBadge.innerText = "タイムアップ... 😭";
+                resultBadge.className = "inline-block bg-rose-500 text-white px-5 py-1.5 rounded-full font-black text-xl shadow-lg";
+                resultComment.innerText = "1階も積めませんでした...";
+            }
+
+            resBlocksSummary.innerText = `${successCount}/${blocksUsed}個`;
+            resSuccessCount.innerText = `${successCount} 階`;
+            resMissCost.innerText = `-¥${(missCount * MISS_COST).toLocaleString()}`;
+            resFinalMoney.innerText = `¥${money.toLocaleString()}`;
+
+            resultModalEl.classList.remove('hidden');
+            if(window.parent!==window) window.parent.postMessage({type:'EDOGAWA_MINIGAME_RESULT',game:'tower',delta:money-parentStartingMoney,successCount,missCount,floors:successCount,seconds:GAME_SEC,detail:`${(window.__EDOGAWA_SOLO?'':'60秒で ')}${successCount}階 積み上げ（1階 ＋￥3,000）・ミス ${missCount}回（1回 −￥2,000）`},'*');
+            startResultModalTimer();
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+
+            ctx.save();
+            // Apply Camera Translation (Scroll Up as Tower Grows)
+            ctx.translate(0, cameraY);
+
+            // 1. Sky & Clouds Background
+            drawBackground();
+
+            // 2. Base Ground & Real Funabori Tower Base (タワーホール船堀)
+            drawFunaboriBaseBuilding();
+
+            // 3. Stacked Tower Blocks
+            drawStackedBlocks();
+
+            // 4. Draw Victory Flag 🚩 if 10 blocks reached
+            if (showVictoryFlag && stackedBlocks.length >= 10) {
+                drawVictoryFlagOnTop();
+            }
+
+            // 5. Falling Miss Blocks
+            drawFallingBlocks();
+
+            // 6. Crane Cable & Current Hanging Block
+            if ((state === 'PLAYING' || state === 'COUNTDOWN') && !showVictoryFlag) {
+                drawCraneAndBlock();
+            }
+
+            // 7. Active Events Draw
+            drawEventEffects();
+
+            ctx.restore();
+        }
+
+        // Draw Sky, Clouds & City Silhouette
+        function drawBackground() {
+            // Sky Gradient
+            const skyGrad = ctx.createLinearGradient(0, -cameraY, 0, height - cameraY);
+            skyGrad.addColorStop(0, '#38bdf8');
+            skyGrad.addColorStop(1, '#bae6fd');
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, -cameraY, width, height);
+
+            // Distant Clouds
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+            ctx.beginPath();
+            ctx.arc(60, 150 - cameraY * 0.2, 25, 0, Math.PI * 2);
+            ctx.arc(90, 140 - cameraY * 0.2, 35, 0, Math.PI * 2);
+            ctx.arc(120, 150 - cameraY * 0.2, 25, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(width - 80, 260 - cameraY * 0.2, 30, 0, Math.PI * 2);
+            ctx.arc(width - 50, 250 - cameraY * 0.2, 40, 0, Math.PI * 2);
+            ctx.fill();
+
+            // City Silhouette at Bottom
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillRect(10, height - 160, 50, 100);
+            ctx.fillRect(70, height - 200, 70, 140);
+            ctx.fillRect(width - 120, height - 180, 60, 120);
+            ctx.fillRect(width - 50, height - 140, 40, 80);
+        }
+
+        // Real Funabori Tower Base (タワーホール船堀 - Curved beige hall facade with white observation stalk)
+        function drawFunaboriBaseBuilding() {
+            const baseY = height - BASE_Y_OFFSET;
+            const baseW = 280;
+            const baseH = BASE_Y_OFFSET;
+            const x = (width - baseW) / 2;
+
+            // 1. Tower Hall Curved Main Building Body (Soft Pink-Gray / Beige tone)
+            ctx.fillStyle = '#e2d9d5';
+            ctx.beginPath();
+            ctx.moveTo(x + 10, baseY + baseH);
+            ctx.lineTo(x + 10, baseY + 35);
+            // Curved roof line matching the real hall facade
+            ctx.quadraticCurveTo(width / 2, baseY + 15, x + baseW - 10, baseY + 35);
+            ctx.lineTo(x + baseW - 10, baseY + baseH);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#b8acb1';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Curved Roof Glass Canopy Atrium
+            ctx.fillStyle = '#94a3b8';
+            ctx.beginPath();
+            ctx.arc(width / 2, baseY + 35, 80, Math.PI, 0);
+            ctx.fill();
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Rows of Small Square Windows on Main Base Facade
+            ctx.fillStyle = '#475569';
+            const rows = 3;
+            const cols = 9;
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    let wx = x + 30 + c * 26;
+                    let wy = baseY + 55 + r * 22;
+                    ctx.fillRect(wx, wy, 12, 10);
+                }
+            }
+
+            // Ground Entrance Base Trim
+            ctx.fillStyle = '#64748b';
+            ctx.fillRect(x, height - 25, baseW, 25);
+
+            // 2. Central Shaft Stalk (Real Funabori Tower Shaft)
+            const stalkW = 44;
+            const stalkX = (width - stalkW) / 2;
+            const stalkH = 50;
+            const stalkY = baseY - stalkH;
+
+            // White Tower Shaft
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(stalkX, stalkY, stalkW, stalkH);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(stalkX, stalkY, stalkW, stalkH);
+
+            // Center Dark Blue Vertical Glass Strip
+            ctx.fillStyle = '#0284c7';
+            ctx.fillRect(stalkX + 16, stalkY, 12, stalkH);
+
+            // 3. Foundation Observation Platform Roof Landing Surface (Where 1st block lands cleanly!)
+            const roofW = BLOCK_WIDTH + 20; // 130px
+            const roofX = (width - roofW) / 2;
+            const roofY = baseY - stalkH; // Exact target landing level height - BASE_Y_OFFSET!
+
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(roofX, roofY - 8, roofW, 8);
+            ctx.strokeStyle = '#0284c7';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(roofX, roofY - 8, roofW, 8);
+
+            // Signboard Text "船堀タワー 展望台"
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 12px "M PLUS Rounded 1c"';
+            ctx.textAlign = 'center';
+            ctx.fillText('🗼 船堀タワー 展望台', width / 2, baseY + 128);
+        }
+
+        // Custom Styled Building Blocks
+        function drawStackedBlocks() {
+            stackedBlocks.forEach((b, idx) => {
+                drawSingleBlock(b.x, b.y, idx + 1);
+            });
+        }
+
+        function drawSingleBlock(centerX, topY, floorNum) {
+            const x = centerX - BLOCK_WIDTH / 2;
+            const y = topY;
+
+            // Block Body - Match Funabori Tower Base Color (#f8fafc Off-white)
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(x, y, BLOCK_WIDTH, BLOCK_HEIGHT);
+
+            // Border & Highlights
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.strokeRect(x, y, BLOCK_WIDTH, BLOCK_HEIGHT);
+
+            // Blue Glass Accent Trim matching Tower Atrium
+            ctx.fillStyle = '#0284c7';
+            ctx.fillRect(x - 3, y, BLOCK_WIDTH + 6, 6);
+
+            // Glass Windows (Cool Sky Blue)
+            ctx.fillStyle = '#38bdf8';
+            ctx.strokeStyle = '#0284c7';
+            ctx.lineWidth = 2;
+
+            // Left Window
+            ctx.fillRect(x + 18, y + 18, 26, 28);
+            ctx.strokeRect(x + 18, y + 18, 26, 28);
+
+            // Right Window
+            ctx.fillRect(x + BLOCK_WIDTH - 44, y + 18, 26, 28);
+            ctx.strokeRect(x + BLOCK_WIDTH - 44, y + 18, 26, 28);
+
+            // Floor Number Badge
+            if (floorNum) {
+                ctx.fillStyle = '#f59e0b';
+                ctx.beginPath();
+                ctx.arc(centerX, y + BLOCK_HEIGHT / 2 + 2, 11, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 11px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(floorNum, centerX, y + BLOCK_HEIGHT / 2 + 2);
+            }
+        }
+
+        // Draw 🚩 Flag on top of the 10th block when clear is reached
+        function drawVictoryFlagOnTop() {
+            if (stackedBlocks.length < 10) return;
+            const topBlock = stackedBlocks[9]; // 10th block
+            const flagX = topBlock.x;
+            const flagY = topBlock.y;
+
+            ctx.save();
+            // Flag Pole
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(flagX, flagY);
+            ctx.lineTo(flagX, flagY - 50);
+            ctx.stroke();
+
+            // Pole Top Gold Ball
+            ctx.fillStyle = '#f59e0b';
+            ctx.beginPath();
+            ctx.arc(flagX, flagY - 52, 6, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Waving Red Victory Flag 🚩
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.moveTo(flagX, flagY - 50);
+            ctx.lineTo(flagX + 35, flagY - 36);
+            ctx.lineTo(flagX, flagY - 22);
+            ctx.closePath();
+            ctx.fill();
+
+            // Flag Label Text "10F COMPLETE!"
+            ctx.fillStyle = '#1e293b';
+            ctx.font = 'bold 14px "M PLUS Rounded 1c"';
+            ctx.textAlign = 'center';
+            ctx.fillText('🚩 10階 完成!', flagX, flagY - 62);
+
+            ctx.restore();
+        }
+
+        // Draw Missed/Falling Blocks
+        var __edoLastN = 1;
+        function drawFallingBlocks() {
+            for (let i = fallingBlocks.length - 1; i >= 0; i--) {
+                let fb = fallingBlocks[i];
+                for (let __s = 0; __s < __edoLastN; __s++) {
+                fb.x += fb.vx;
+                fb.y += fb.vy;
+                fb.vy += 0.8; // Gravity
+                fb.rot += fb.vRot;
+                }
+
+                ctx.save();
+                ctx.translate(fb.x, fb.y);
+                ctx.rotate(fb.rot);
+                drawSingleBlock(0, -BLOCK_HEIGHT / 2, null);
+                ctx.restore();
+
+                if (fb.y > height + 200) {
+                    fallingBlocks.splice(i, 1);
+                }
+            }
+        }
+
+        // Draw Crane Hook, Cable (extending from above screen top) & Current Hanging Block
+        function drawCraneAndBlock() {
+            const currentY = crane.isDropping ? crane.dropY : crane.y;
+
+            // Cable Line starts from well above the top of the visible screen (-cameraY - 100)
+            const cableStartY = -cameraY - 100;
+
+            ctx.beginPath();
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 3;
+            ctx.moveTo(crane.x, cableStartY);
+            ctx.lineTo(crane.x, currentY);
+            ctx.stroke();
+
+            // Crane Hook / Pulley
+            ctx.fillStyle = '#f59e0b';
+            ctx.fillRect(crane.x - 12, currentY - 14, 24, 14);
+            ctx.fillStyle = '#334155';
+            ctx.beginPath();
+            ctx.arc(crane.x, currentY - 14, 6, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Hanging Block
+            drawSingleBlock(crane.x, currentY);
+        }
+
+        // Draw Active Weather & Gimmick Effects
+        function drawEventEffects() {
+            // Pigeons (1.5x larger: 33px)
+            if (currentEvent === 'pigeon') {
+                pigeons.forEach(p => {
+                    ctx.font = '33px serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('🕊️', p.x, p.y);
+                });
+            }
+
+            // UFO (1.5x larger: 54px)
+            if (currentEvent === 'ufo' && ufo.active) {
+                ctx.font = '54px serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('🛸', ufo.x, ufo.y);
+            }
+
+            // Rain Lines
+            if (currentEvent === 'rain') {
+                ctx.strokeStyle = 'rgba(147, 197, 253, 0.7)';
+                ctx.lineWidth = 2;
+                rainParticles.forEach(p => {
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y - cameraY);
+                    ctx.lineTo(p.x - 4, p.y + p.length - cameraY);
+                    ctx.stroke();
+                });
+            }
+
+            // Wind Particles
+            if (currentEvent === 'wind') {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+                let windX = (time * 300) % (width + 100) - 50;
+                ctx.font = '28px serif';
+                ctx.fillText('🍃', windX, 200 - cameraY);
+                ctx.fillText('🍃', windX - 120, 350 - cameraY);
+            }
+        }
+
+        /* 【ver1.4.2】遅い端末でも、動きの速さ（1秒あたり）が60fpsのときと同じになるように、進める回数を経過時間で決めます */
+ var __edoFS=(function(){let last=0,acc=0.5;return function(ts){const t=(typeof ts==='number'&&ts>0)?ts:performance.now();if(!last){last=t;return 1;}let e=(t-last)/(1000/60);last=t;if(!(e>0))return 0;if(e>8)e=8;acc+=e;let n=Math.floor(acc);if(n>6){n=6;acc=0.5;}else acc-=n;return n;};})();
+        function gameLoop(ts) {
+            const __n = __edoFS(ts);
+            __edoLastN = __n;
+            for (let __s = 0; __s < __n; __s++) update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // On Page Load Init
+        window.onload = () => {
+            initGameData();
+            startModalAutoClose();
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+
+
+
+<script id="edogawa-common-start-bridge">
+window.__EDOGAWA_COMMON_START_SENT=false;
+(function(){
+  // 親から「スタート」の合図が来たら、開始ボタンを押してゲームを始める。
+  // 実際に押せるまで最大12秒くりかえし探します（以前は1回で諦めていました）。
+  var IDS=["btn-start"];                 // このゲームの開始ボタン
+  var MODALS=["start-modal"];           // このゲームの開始モーダル
+  var RE=/(ゲーム開始|ゲームスタート|スタート|始める|開始|出発|プレイ|勤務開始|業務を開始|離陸|ミッション|とじる|閉じる|すくい始める|はじめる|OK)/;
+  var timer=null, tries=0, asked=false;
+  function shown(el){
+    if(!el) return false;
+    try{
+      var cs=getComputedStyle(el);
+      if(cs.display==='none'||cs.visibility==='hidden'||cs.opacity==='0') return false;
+      if(el.classList.contains('hidden')||el.classList.contains('opacity-0')) return false;
+      return true;
+    }catch(e){ return false; }
+  }
+  function clickable(el){ return !!el && !el.disabled && shown(el); }
+  function pick(){
+    var i,el;
+    for(i=0;i<IDS.length;i++){ el=document.getElementById(IDS[i]); if(clickable(el)) return el; }
+    var all=[].slice.call(document.querySelectorAll('button,[role="button"]')).filter(clickable);
+    for(i=0;i<all.length;i++){
+      if(RE.test(String(all[i].innerText||all[i].textContent||'').replace(/\s+/g,''))) return all[i];
+    }
+    // 最後の手段：開始モーダルの中にある最後のボタン（たいてい主ボタン）
+    for(i=0;i<MODALS.length;i++){
+      var m=document.getElementById(MODALS[i]);
+      if(!shown(m)) continue;
+      var bs=[].slice.call(m.querySelectorAll('button,[role="button"]')).filter(clickable);
+      if(bs.length) return bs[bs.length-1];
+    }
+    return null;
+  }
+  function attempt(){
+    tries++;
+    var t=null;
+    try{ t=pick(); }catch(err){ t=null; }
+    if(t){
+      try{ t.click(); }catch(err){ console.error('[Edogawa start bridge]',err); }
+      window.__EDOGAWA_COMMON_START_SENT=true;
+      if(timer){clearInterval(timer);timer=null;}
+      return true;
+    }
+    if(tries>60){                 // 12秒あきらめ。親に知らせて画面が止まるのを防ぐ。
+      if(timer){clearInterval(timer);timer=null;}
+      try{ window.parent.postMessage({type:'EDOGAWA_MINIGAME_START_FAILED',game:"tower"},'*'); }catch(err){}
+    }
+    return false;
+  }
+  window.addEventListener('message',function(e){
+    var d=e.data||{};
+    if(d.type!=='EDOGAWA_COMMON_MINIGAME_START' && !(d.type==='EDOGAWA_AUTO_START'&&d.auto)) return;
+    if(window.__EDOGAWA_COMMON_START_SENT||asked) return;
+    asked=true; tries=0;
+    if(attempt()) return;
+    timer=setInterval(attempt,200);
+  });
+})();
+</script>
+
+<script id="edogawa-common-result-bridge">
+(function(){
+  'use strict';
+  const GAME="tower";
+  const resultIds=["result-modal"];
+  function visible(el){if(!el)return false;const cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&!el.classList.contains('hidden')&&!el.classList.contains('opacity-0');}
+  function findResult(){let first=null;for(const id of resultIds){const el=document.getElementById(id);if(!el)continue;if(!first)first=el;if(visible(el)||el.classList.contains('show')||el.classList.contains('active'))return el;}return first;}
+  function fmt(n){n=Math.round(Number(n)||0);return n<0?`-￥${Math.abs(n).toLocaleString('ja-JP')}`:`￥${n.toLocaleString('ja-JP')}`;}
+  function ensureInfo(d){const modal=findResult();if(!modal)return;let box=modal.querySelector('.edogawa-common-result-info');if(!box){box=document.createElement('div');box.className='edogawa-common-result-info';const bs=modal.querySelectorAll('button');const last=bs.length?bs[bs.length-1]:null;if(last&&last.parentNode)last.parentNode.insertBefore(box,last);else modal.appendChild(box);}const reward=Number(d.reward??d.prize??0),money=Number(d.money??0),delta=Number(d.delta??reward);const rewardText=reward>0?`＋${fmt(reward)}`:fmt(reward);const deltaText=delta>0?`＋${fmt(delta)}`:fmt(delta);box.innerHTML=`<div class="r"><span class="k">賞金・報酬</span><span class="v reward">${rewardText}</span></div>`+`<div class="r"><span class="k">今回の収支</span><span class="v delta${delta<0?' minus':''}">${deltaText}</span></div>`+`<div class="r"><span class="k">所持金</span><span class="v money">${fmt(money)}</span></div>`+`<div class="who">${d.playerName||'プレイヤー'}</div>`;}
+  function revealExistingResult(d){
+    if(GAME==='hide'){
+      const rm=document.getElementById('resultModal');
+      if(rm){rm.style.display='block';rm.classList.add('show');const tx=document.getElementById('resultText');if(tx)tx.innerHTML=`${d.success===false?'時間切れ':'結果'}：<b>${String(d.detail||'').replace(/[<>]/g,'')}</b>`;ensureInfo(d);return;}
+      const lm=document.getElementById('loading');if(lm){lm.style.display='flex';ensureInfo(d);}
+      return;
+    }
+    const modal=findResult();if(!modal)return;
+    modal.classList.remove('hidden');modal.classList.add('show');modal.classList.add('active');
+    if(GAME==='delivery'){document.getElementById('result-emoji')?.replaceChildren(document.createTextNode(d.success===false?'⚠️':'🎉'));document.getElementById('result-title')?.replaceWith(Object.assign(document.getElementById('result-title').cloneNode(true),{textContent:d.success===false?'配達終了':'配達クリア！'}));document.getElementById('retry-btn')?.classList.add('hidden');document.getElementById('res-next-info')?.classList.add('hidden');document.getElementById('hud-overlay')?.classList.add('hidden');}
+    if(GAME==='kanken'){document.getElementById('start-modal')?.classList.add('hidden');const sc=document.getElementById('final-score-display');if(sc)sc.innerHTML=`${Number(d.score)||0} <span class="text-base text-slate-600">点</span>`;}
+    ensureInfo(d);
+  }
+  function postResult(d){try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_RESULT',game:GAME,score:Number(d.score)||0,delta:Number(d.delta??d.reward)||0,prize:Number(d.reward??d.prize)||0,success:d.success!==false,detail:d.detail||'CPU自動結果'},'*')}catch(e){}}
+  function showCpuResult(d){revealExistingResult(d);postResult(d);}
+  function hideAndNotify(){
+    if(GAME==='hide'){document.getElementById('loading')?.style.setProperty('display','none');const rm=document.getElementById('resultModal');if(rm){rm.classList.remove('show');rm.style.display='none';}}
+    else if(GAME==='bus'){document.getElementById('modal-clear')?.classList.add('hidden');document.getElementById('modal-gameover')?.classList.add('hidden');}
+    else if(GAME==='kingyo'){document.getElementById('kingyo-result-screen')?.classList.add('hidden');document.getElementById('game-over-overlay')?.classList.add('hidden');}
+    else {const modal=findResult();if(modal){modal.classList.add('hidden');modal.classList.remove('show');modal.classList.remove('active');modal.style.display='none';}}
+    try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_CLOSE',game:GAME},'*')}catch(e){}
+  }
+  window.addEventListener('message',function(e){const d=e.data||{};if(d.type==='EDOGAWA_COMMON_RESULT_INFO'&&d.game===GAME){ensureInfo(d);return;}if(d.type==='EDOGAWA_COMMON_CPU_RESULT'&&d.game===GAME){showCpuResult(d);return;}if(d.type==='EDOGAWA_COMMON_RESULT_CLOSE'&&d.game===GAME)hideAndNotify();});
+})();
+</script>
+
+<script id="edogawa-modal-ghost">
+(function(){
+  'use strict';
+  // v140: 双六に組み込んで遊ぶときは、このゲーム自身の「開始」「結果」モーダルを
+  //   画面の外へ逃がします。親（双六）が共通のモーダル（✕＋プログレスバー）を
+  //   出すので、子のモーダルが一瞬ちらつくのを防ぎます。
+  //   ※押せる状態は保つので、親からの自動スタートはこれまでどおり動きます。
+  if (window.parent === window) return;
+  var START = ["start-modal"];
+  var RESULT = ["result-modal"];
+  var SHARED = START.some(function(x){ return RESULT.indexOf(x) >= 0; });
+  var st = document.createElement('style');
+  st.textContent = '.edo-mg-ghost{position:fixed !important;left:-20000px !important;top:0 !important;'
+    + 'width:100vw !important;height:100vh !important;pointer-events:none !important;}';
+  (document.head || document.documentElement).appendChild(st);
+  var phase = 'start';
+  function set(list, on){
+    for (var i = 0; i < list.length; i++){
+      var el = document.getElementById(list[i]);
+      if (!el) continue;
+      if (on) el.classList.add('edo-mg-ghost'); else el.classList.remove('edo-mg-ghost');
+    }
+  }
+  function apply(){
+    if (phase === 'start' || phase === 'result'){ set(START, true); set(RESULT, true); return; }
+    set(START, true);                       // 開始モーダルはもう出しません
+    set(RESULT, !SHARED);                   // 兼用の画面は、結果が出るまでそのまま
+  }
+  apply();
+  setInterval(apply, 120);
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || (d.type === 'EDOGAWA_AUTO_START' && d.auto)){
+      setTimeout(function(){ if (phase === 'start'){ phase = 'play'; apply(); } }, 700);
+      return;
+    }
+    if (d.type === 'EDOGAWA_COMMON_RESULT_INFO' || d.type === 'EDOGAWA_COMMON_CPU_RESULT'){
+      phase = 'result'; apply(); return;
+    }
+  });
+  window.__EDOGAWA_MODAL_GHOST = function(){ return {phase: phase, start: START, result: RESULT}; };
+})();
+</script>
+<script id="edogawa-solo-unlimited">
+/* 【ver1.6.2】ミニゲーム集（minigames.html 単体）だけ制限時間なし。終わるときは上の「■ 終了」（または ✕）で、そこまでの結果になります */
+(function(){ if(!window.__EDOGAWA_SOLO) return;
+ window.addEventListener('message',function(e){ var d=e.data||{}; if(d.type!=='EDOGAWA_FORCE_END') return;
+   var n=0; (function go(){ try{ if(state!=='PLAYING') return; if(crane.isDropping && n++<20){ setTimeout(go,150); return; } timeUp(); }catch(err){} })(); });
+ function f(){ var h=document.getElementById('hud-left'); if(h){ h.textContent='∞'; var p=h.parentNode; if(p){ [].forEach.call(p.childNodes,function(c){ if(c.nodeType===3){ c.nodeValue=c.nodeValue.replace('のこり時間','時間').replace('秒',''); } }); } }
+   var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),n; while((n=w.nextNode())){ if(n.nodeValue.indexOf('60秒で')>=0) n.nodeValue=n.nodeValue.replace('60秒で','時間無制限で'); }
+   [].forEach.call(document.querySelectorAll('li'),function(li){ if(/制限時間/.test(li.textContent)) li.innerHTML='制限時間: <span class="text-yellow-300 font-bold">なし</span>（終わるときは上の「■ 終了」）'; }); }
+ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',f); else f(); })();
+</script>
+</body>
+</html>

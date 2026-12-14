@@ -1,0 +1,2748 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"lunch",d2:false};</script><script src="mg/mg-common.js?v=1.8.1"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=true;</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>えどがわ給食当番</title>
+    <link rel="stylesheet" href="mg/mg-common.css?v=1.8.1">
+    <style>
+        body {
+            background-color: #1a2e1d;
+            font-family: 'Hiragino Kaku Gothic ProN', 'メイリオ', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        /* 教室・木目調の背景 */
+        .classroom-bg {
+            background: linear-gradient(to bottom, 
+                #183d29 0%, #183d29 25%, 
+                #8c5c32 25%, #6a401c 29%, 
+                #bc8852 100%
+            );
+        }
+
+        /* 黒板ボード */
+        .chalkboard {
+            background-color: #1e4530;
+            border: 5px solid #5a3717;
+            box-shadow: inset 0 0 12px rgba(0,0,0,0.6);
+        }
+
+        /* 木目テーブル枠 */
+        .wood-shelf {
+            background: #b68249;
+            border: 4px solid #5e3a18;
+            box-shadow: 0 6px 12px rgba(0,0,0,0.35), inset 0 2px 4px rgba(255,255,255,0.3);
+        }
+
+        .slot-base {
+            background: rgba(70, 40, 15, 0.28);
+            border: 3px dashed rgba(255, 255, 255, 0.5);
+            border-radius: 9999px;
+            transition: all 0.2s ease;
+        }
+
+        .speech-bubble {
+            position: relative;
+            background: #ffffff;
+            border-radius: 9999px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.25);
+        }
+        .speech-bubble:after {
+            content: '';
+            position: absolute;
+            bottom: -6px;
+            left: 50%;
+            transform: translateX(-50%);
+            border-width: 6px 6px 0;
+            border-style: solid;
+            border-color: #ffffff transparent;
+            display: block;
+            width: 0;
+        }
+
+        /* バスケット横の吹き出し */
+        .basket-speech-bubble {
+            position: relative;
+            background: #ffffff;
+            border: 2px solid #ca8a04;
+            color: #451a03;
+            border-radius: 9999px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+            animation: bounceIn 0.4s ease-out;
+        }
+        .basket-speech-bubble:after {
+            content: '';
+            position: absolute;
+            right: -8px;
+            top: 50%;
+            transform: translateY(-50%);
+            border-width: 6px 0 6px 8px;
+            border-style: solid;
+            border-color: transparent transparent transparent #ffffff;
+        }
+
+        /* フッター料理人吹き出し */
+        .chef-speech-bubble {
+            position: relative;
+            background: #ffffff;
+            border: 3px solid #713f12;
+            color: #451a03;
+            border-radius: 18px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.25);
+        }
+        .chef-speech-bubble:before {
+            content: '';
+            position: absolute;
+            left: -12px;
+            top: 50%;
+            transform: translateY(-50%);
+            border-width: 6px 12px 6px 0;
+            border-style: solid;
+            border-color: transparent #713f12 transparent transparent;
+        }
+        .chef-speech-bubble:after {
+            content: '';
+            position: absolute;
+            left: -8px;
+            top: 50%;
+            transform: translateY(-50%);
+            border-width: 4px 10px 4px 0;
+            border-style: solid;
+            border-color: transparent #ffffff transparent transparent;
+        }
+
+        @keyframes bounceIn {
+            0% { transform: scale(0.3); opacity: 0; }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        @keyframes popUp {
+            0% { transform: translateY(100%) scale(0.6); opacity: 0; }
+            100% { transform: translateY(0) scale(1); opacity: 1; }
+        }
+        .animal-enter {
+            animation: popUp 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        /* リアルお皿スタイル */
+        .real-plate {
+            border-radius: 50%;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3), 
+                        inset 0 3px 5px rgba(255,255,255,0.6), 
+                        inset 0 -3px 5px rgba(0,0,0,0.2);
+            position: absolute;
+            transition: transform 0.2s ease, bottom 0.2s ease;
+        }
+
+        .real-plate-inner {
+            width: 82%;
+            height: 78%;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.25);
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .lifted-plate-group {
+            transform: translateY(-30px) !important;
+            z-index: 30 !important;
+            /* 持ち上げた皿1枚ごとの影を作らない。重なりが黒くなるのを防止 */
+            box-shadow: none !important;
+        }
+
+        /* 動物前の皿スタック：枚数バッジは皿より常に前面に表示 */
+        .counter-plate-stack {
+            position: relative;
+            z-index: 200 !important;
+            overflow: visible !important;
+        }
+        .plate-stack-count {
+            position: absolute !important;
+            z-index: 9999 !important;
+            white-space: nowrap;
+            pointer-events: none;
+        }
+
+        /* 動物前の配膳台を縦方向に1.5倍（40px → 60px） */
+        .counter-slot-tall {
+            width: 60px !important;
+            height: 60px !important;
+            min-height: 60px !important;
+            max-height: 60px !important;
+            overflow: visible !important;
+        }
+
+        /* 「食材提供」吹き出しをバスケット側へ少し寄せる */
+        .basket-speech-cell {
+            transform: translateX(8px);
+        }
+
+        .plate-food-label-inline {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            line-height: .9;
+            pointer-events: none;
+        }
+        .plate-food-label-inline .plate-food-count {
+            margin-top: 1px;
+            min-width: 20px;
+            padding: 1px 5px 2px;
+            border-radius: 999px;
+            background: linear-gradient(180deg, #fff7ad 0%, #ffd166 100%);
+            color: #7c3f00;
+            border: 2px solid #fff0a6;
+            box-shadow: 0 1px 0 rgba(255,255,255,.8), 0 2px 4px rgba(124,63,0,.25);
+            font-size: 10px;
+            line-height: 1;
+            font-weight: 900;
+            text-shadow: 0 1px 0 rgba(255,255,255,.65);
+        }
+        /* 動物：動物の真上に吹き出し、真下に皿置き場を固定した配置 */
+        .animal-figure-wrap {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 42px;
+            order: 1;
+        }
+        .animal-requests-under {
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            gap: 4px;
+            order: 2;
+            margin-top: 1px;
+        }
+        .animal-request-unit {
+            position: relative;
+        }
+        .animal-request-bubble {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            min-width: 54px;
+            min-height: 23px;
+            padding: 2px 5px;
+            margin-bottom: 5px;
+            background: #fff8cf;
+            border: 2px solid #f3a83b;
+            border-radius: 14px;
+            color: #7a4200;
+            font-size: 9px;
+            font-weight: 900;
+            line-height: 1;
+            box-shadow: 0 2px 5px rgba(122,66,0,.18);
+        }
+        .animal-request-bubble::after {
+            content: '';
+            position: absolute;
+            bottom: -7px;
+            left: 50%;
+            transform: translateX(-50%);
+            border-style: solid;
+            border-width: 7px 6px 0;
+            border-color: #f3a83b transparent transparent;
+        }
+        .animal-request-bubble::before {
+            content: '';
+            position: absolute;
+            bottom: -4px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 1;
+            border-style: solid;
+            border-width: 5px 4px 0;
+            border-color: #fff8cf transparent transparent;
+        }
+        .animal-request-complete {
+            background: #e8f8df;
+            border-color: #65a30d;
+            color: #3f6212;
+        }
+        .animal-request-complete::after { border-top-color: #65a30d; }
+        .animal-request-complete::before { border-top-color: #e8f8df; }
+        .animal-plate-slot {
+            background: rgba(255,255,255,.22);
+            border: 2px dashed rgba(255,255,255,.75);
+            border-radius: 50%;
+            width: 60px !important;
+            height: 60px !important;
+            min-height: 60px !important;
+            max-height: 60px !important;
+            overflow: visible !important;
+        }
+        /* 動物側では皿そのものに影を重ねない */
+        .animal-plate-slot .real-plate {
+            box-shadow: inset 0 3px 5px rgba(255,255,255,.6), inset 0 -3px 5px rgba(0,0,0,.12) !important;
+        }
+
+
+        /* 動物の発言は動物の真上。吹き出し口は下向きで動物を指し、皿置き場は動物の真下。 */
+        .animal-request-bubbles { display:flex; align-items:flex-end; justify-content:center; gap:4px; width:100%; min-height:30px; order:1; }
+        .animal-figure-wrap { order:2; }
+        .animal-plate-row { display:flex; align-items:flex-start; justify-content:center; gap:4px; width:100%; order:3; margin-top:1px; }
+        .animal-request-bubble { margin-bottom:4px; }
+        .animal-request-bubble::after { bottom:-8px; border-width:8px 7px 0; border-color:#f3a83b transparent transparent; }
+        .animal-request-bubble::before { bottom:-5px; border-width:6px 5px 0; border-color:#fff8cf transparent transparent; }
+        .animal-request-complete::after { border-top-color:#65a30d; }
+        .animal-request-complete::before { border-top-color:#e8f8df; }
+        .secret-flash-overlay {
+            position: fixed; inset: 0; z-index: 99999; pointer-events: none;
+            background: white;
+            animation: secretFlash .72s steps(1,end) 1;
+        }
+        @keyframes secretFlash {
+            0%,100% { opacity: 0; }
+            12%,32%,52%,72%,92% { opacity: .92; }
+            22%,42%,62%,82% { opacity: 0; }
+        }
+
+        .wood-btn {
+            background: linear-gradient(to bottom, #fde047, #f59e0b);
+            border: 2px solid #78350f;
+            box-shadow: 0 4px 0 #78350f;
+        }
+        .wood-btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #78350f;
+        }
+
+        .item-btn {
+            background: linear-gradient(to bottom, #ffffff, #f3f4f6);
+            border: 2px solid #d1d5db;
+            box-shadow: 0 3px 0 #9ca3af;
+        }
+        .item-btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 #9ca3af;
+        }
+
+        @keyframes pulseGlow {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 10px #f59e0b; }
+            50% { transform: scale(1.05); box-shadow: 0 0 20px #fbbf24; }
+        }
+        .ready-unlock {
+            animation: pulseGlow 1.2s infinite;
+            border-color: #fbbf24 !important;
+            background: rgba(251, 191, 36, 0.35) !important;
+        }
+
+        /* シェフのヒント対象：食材皿の縁を目立って点滅 */
+        @keyframes hintPlateBlink {
+            0%, 100% { box-shadow: 0 0 0 3px rgba(250,204,21,.95), 0 0 8px rgba(250,204,21,.75); }
+            50% { box-shadow: 0 0 0 6px rgba(239,68,68,.98), 0 0 22px rgba(250,204,21,1); }
+        }
+        .hint-plate-target {
+            position: relative !important;
+            z-index: 50 !important;
+            animation: hintPlateBlink .55s steps(1,end) infinite !important;
+            border-radius: 1rem !important;
+        }
+
+        /* 持ち上げた食材に対応する動物側の皿置き場を点滅 */
+        @keyframes requestedCounterBlink {
+            0%, 100% { border-color: #ffffff !important; box-shadow: 0 0 0 2px rgba(250,204,21,.95), 0 0 10px rgba(250,204,21,.8); }
+            50% { border-color: #ef4444 !important; box-shadow: 0 0 0 5px rgba(239,68,68,.98), 0 0 24px rgba(250,204,21,1); }
+        }
+        .requested-counter-target {
+            position: relative !important;
+            z-index: 40 !important;
+            animation: requestedCounterBlink .5s steps(1,end) infinite !important;
+        }
+
+        /* 皿一掃エフェクト */
+        .cleanup-sweep {
+            position: absolute;
+            inset: 0;
+            z-index: 45;
+            pointer-events: none;
+            overflow: hidden;
+            opacity: 0;
+        }
+
+        .cleanup-sweep::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 100%;
+            width: 5px;
+            background: linear-gradient(to bottom, rgba(255,255,255,0.15), #fff 45%, rgba(255,255,255,0.15));
+            box-shadow: 0 0 14px 5px rgba(255,255,255,0.65);
+            transform: translateX(-50%);
+        }
+
+        .cleanup-sweep.active {
+            opacity: 1;
+        }
+
+        .cleanup-sweep.active::before {
+            animation: cleanupSweepLine 1.2s cubic-bezier(0.55, 0.05, 0.45, 0.95) forwards;
+        }
+
+        @keyframes cleanupSweepLine {
+            from { left: 100%; }
+            to { left: 0%; }
+        }
+
+        .cleanup-target {
+            animation: cleanupPlateDisappear 0.38s ease-in forwards;
+            animation-delay: var(--cleanup-delay, 0ms);
+        }
+
+        @keyframes cleanupPlateDisappear {
+            0% { opacity: 1; transform: scale(1) rotate(0deg); }
+            100% { opacity: 0; transform: scale(0.45) rotate(-8deg) translateY(8px); }
+        }
+
+        .cleanup-btn-disabled {
+            filter: grayscale(0.8);
+            opacity: 0.55;
+        }
+
+        /* =========================================================
+           スマホレイアウト安定化
+           フッターをviewport下端に固定し、皿置き場は固定高さにする。
+           flex:1 で皿置き場が伸びると、3行のセルが縦方向に引き伸ばされ、
+           フッターを押し出したり重ねたりする原因になるため使用しない。
+           ========================================================= */
+        html, body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        body {
+            min-height: 100dvh;
+        }
+
+        #app {
+            height: 100dvh !important;
+            min-height: 0 !important;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .game-footer {
+            position: fixed !important;
+            left: 50% !important;
+            right: auto !important;
+            bottom: 0 !important;
+            transform: translateX(-50%);
+            width: min(100vw, 28rem) !important;
+            height: 68px !important;
+            min-height: 68px !important;
+            max-height: 68px !important;
+            margin: 0 !important;
+            box-sizing: border-box;
+            display: flex !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            z-index: 100 !important;
+            padding-bottom: max(6px, env(safe-area-inset-bottom));
+            overflow: visible !important;
+        }
+
+        .game-footer > div:first-child {
+            display: flex !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            min-width: 0;
+            overflow: visible !important;
+        }
+
+        .game-footer .chef-icon {
+            display: block !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            flex-shrink: 0 !important;
+        }
+
+        .game-footer .chef-speech-bubble {
+            display: block !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            overflow: visible !important;
+        }
+
+        #cleanup-btn {
+            display: flex !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            flex-shrink: 0 !important;
+        }
+
+        /* スマホでは皿置き場を固定高さにする。
+           これが重要。height:100% / flex:1 を使うと3行の隙間が
+           viewportの余りを吸収して不自然に広がる。 */
+        @media (max-width: 640px) {
+            #app > .wood-shelf {
+                flex: 0 0 245px !important;
+                height: 245px !important;
+                min-height: 245px !important;
+                max-height: 245px !important;
+                margin-bottom: 0 !important;
+                box-sizing: border-box;
+            }
+
+            #table-slots {
+                height: 225px !important;
+                min-height: 225px !important;
+                max-height: 225px !important;
+                grid-template-rows: repeat(3, 70px) !important;
+                gap: 8px !important;
+                align-items: end !important;
+            }
+
+            #table-slots > div {
+                height: 70px !important;
+                min-height: 70px !important;
+                max-height: 70px !important;
+            }
+        }
+
+        /* 高さが小さいスマホでは皿置き場だけを縮める。
+           フッターは常にviewport最下部に残す。 */
+        @media (max-width: 640px) and (max-height: 760px) {
+            #app > .wood-shelf {
+                flex-basis: 215px !important;
+                height: 215px !important;
+                min-height: 215px !important;
+                max-height: 215px !important;
+            }
+
+            #table-slots {
+                height: 195px !important;
+                min-height: 195px !important;
+                max-height: 195px !important;
+                grid-template-rows: repeat(3, 60px) !important;
+                gap: 7px !important;
+            }
+
+            #table-slots > div {
+                height: 60px !important;
+                min-height: 60px !important;
+                max-height: 60px !important;
+            }
+
+            #app > .game-footer {
+                height: 62px !important;
+                min-height: 62px !important;
+                max-height: 62px !important;
+            }
+
+            #app > .game-footer .chef-icon {
+                font-size: 2.25rem !important;
+            }
+
+            #app > .game-footer .chef-speech-bubble {
+                font-size: 9px !important;
+                padding: 3px 7px !important;
+            }
+        }
+
+        /* 極端に小さい端末でもフッターの中身が潰れないようにする */
+        @media (max-width: 360px) {
+            #app > .game-footer {
+                height: 60px !important;
+                min-height: 60px !important;
+                max-height: 60px !important;
+                padding-left: 6px !important;
+                padding-right: 6px !important;
+            }
+
+            #app > .game-footer .chef-icon {
+                font-size: 2rem !important;
+            }
+
+            #app > .game-footer .chef-speech-bubble {
+                font-size: 8px !important;
+                padding: 2px 5px !important;
+                max-width: 150px !important;
+            }
+
+            #cleanup-btn {
+                width: 54px !important;
+                height: 40px !important;
+            }
+        }
+
+        /* =========================================================
+           フッター固定時の内容切れ防止
+           ========================================================= */
+        .game-footer,
+        .game-footer * {
+            box-sizing: border-box;
+        }
+    </style>
+
+<style id="edogawa-lunch-countdown-css">
+/* 【ver1.0.13】カウントダウン中に背景をぼかさないようにします。
+   （開始モーダル → 一瞬ゲーム画面 → ぼけたカウントダウン → ゲーム画面、と
+     見え方が何度も変わってしまうためです） */
+#countdown-overlay{ backdrop-filter:none !important; -webkit-backdrop-filter:none !important; }
+</style>
+<style id="edogawa-mini-common-modal-css">
+/* 江戸川双六：既存ミニゲームの開始／結果モーダルを同じCSSへ統一。モーダル自体は新規作成しない。 */
+/* 【ver1.0.13】カウントダウンはモーダルではないので、背景はぼかしません */
+#start-modal,#result-modal,#modal-overlay,#modal-intro,#modal-clear,#modal-gameover,#game-start-overlay,#game-over-overlay,#kingyo-result-screen{
+  backdrop-filter:blur(10px) !important;
+}
+#start-modal>div,#result-modal>div,#modal-overlay #modal-body,#modal-intro>div,#modal-clear>div,#modal-gameover>div,#game-start-overlay>div,#game-over-overlay>div,#kingyo-result-screen,
+#modal-overlay .modal-content,#modal-overlay .modal-dialog{
+  border:2px solid rgba(245,158,11,.60) !important;
+  border-radius:26px !important;
+  background:linear-gradient(160deg,#172554 0%,#0f172a 58%,#111827 100%) !important;
+  box-shadow:0 24px 70px rgba(0,0,0,.55) !important;
+}
+#start-modal button,#result-modal button,#modal-overlay button,#modal-intro button,#modal-clear button,#modal-gameover button,#game-start-overlay button,#game-over-overlay button,#kingyo-result-screen button{
+  border-radius:15px !important;
+  font-weight:900 !important;
+}
+.edogawa-common-result-info{
+  margin:12px 0 8px;padding:11px 12px;border-radius:15px;
+  background:rgba(2,8,23,.72);border:1px solid rgba(245,158,11,.28);
+  color:#e2e8f0;font-size:13px;line-height:1.65;font-weight:800;text-align:left;
+}
+.edogawa-common-result-info .r{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:7px 0}
+.edogawa-common-result-info .r+.r{border-top:1px solid rgba(148,163,184,.22)}
+.edogawa-common-result-info .k{font-size:12px;font-weight:900;color:#94a3b8;white-space:nowrap}
+.edogawa-common-result-info .v{font-weight:1000;white-space:nowrap;text-align:right}
+.edogawa-common-result-info .reward{color:#fcd34d;font-size:20px;font-weight:1000}
+.edogawa-common-result-info .money{color:#fbbf24;font-size:18px;font-weight:1000}
+.edogawa-common-result-info .delta{color:#cbd5e1;font-size:16px;font-weight:1000}
+.edogawa-common-result-info .delta.minus{color:#fb7185}
+.edogawa-common-result-info .who{font-size:11px;font-weight:800;color:#94a3b8;padding:7px 0 0;
+  border-top:1px solid rgba(148,163,184,.22);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex justify-center items-center">
+
+    <!-- メインゲームコンテナ -->
+    <div id="app" class="relative w-full max-w-md h-full max-h-[920px] classroom-bg flex flex-col justify-start overflow-hidden shadow-2xl rounded-none md:rounded-2xl border-0 md:border-4 border-amber-900">
+        
+        <!-- 1. 上部黒板ヘッダー -->
+        <div class="px-2 pt-2 z-10 flex-shrink-0">
+            <div class="chalkboard rounded-xl p-2.5 text-white flex flex-col justify-between shadow-lg relative">
+                <!-- 黒板上部: タイトル、縦書きの日付（〇月〇日のみ） -->
+                <div class="flex justify-between items-center mb-1">
+                    <h1 class="text-2xl md:text-4xl font-serif font-black tracking-wider text-emerald-100 drop-shadow text-left">
+                        えどがわ給食当番
+                    </h1>
+
+                    <!-- 縦書き日付（〇月〇日のみ） -->
+                    <div id="current-date" class="text-[15px] text-emerald-200/95 font-serif leading-none tracking-normal flex flex-col items-center select-none font-bold pr-0.5">
+                        <!-- JSで動的生成 -->
+                    </div>
+                </div>
+
+                <!-- 黒板下部: お皿累計枚数 ＆ タイマー / 終了ボタン -->
+                <div class="flex justify-between items-center mt-1.5 pt-1 border-t border-white/20">
+                    <div class="flex items-center space-x-1 bg-black/20 px-2 py-0.5 rounded-lg border border-white/10">
+                        <span class="text-xs">🍽️</span>
+                        <span class="text-xs font-bold text-yellow-200">皿: <span id="score-count" class="text-sm font-black text-yellow-300">10</span>枚</span>
+                    </div>
+
+                    <!-- タイマー/終了ボタンコンテナ -->
+                    <div id="timer-display-container" class="flex items-center space-x-1">
+                        <!-- JSで動的生成 -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. カウンターエリア (動物登場 1体〜最大3体) -->
+        <div class="relative flex-shrink-0 flex flex-col justify-end px-2 mt-1 mb-1 min-h-[130px]">
+            <div class="relative w-full h-36 flex items-end justify-center">
+                <!-- テーブル台座 -->
+                <div class="absolute bottom-0 w-full h-10 bg-amber-200 border-t-4 border-amber-600 rounded-t-lg shadow-md"></div>
+
+                <!-- 動物とカウンター配膳皿 -->
+                <div id="customer-area" class="relative w-full h-full flex justify-around items-end z-10 px-1 pb-0.5">
+                    <!-- JavaScriptで動物たちと配膳台を動的生成 -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. 皿置き場 (3行4列グリッド + 右下に吹き出し＆バスケット) -->
+        <div class="wood-shelf mx-2 p-2 rounded-2xl flex flex-col justify-between shadow-2xl relative z-10 border-t-4 border-amber-800 flex-shrink-0">
+            <!-- 皿置き場スロット (3行4列：10スロット＋吹き出し＋バスケット) -->
+            <div id="table-slots" class="grid grid-cols-4 gap-2 min-h-[225px] my-0.5 items-end">
+                <!-- スロット動的描画（末尾に吹き出しとバスケットが含まれます） -->
+            </div>
+        </div>
+
+        <!-- 4. フッター（左：シェフ＆吹き出し / 右：皿の片づけ） -->
+        <div class="game-footer bg-amber-950/90 px-2 sm:px-4 py-1.5 border-t-2 border-amber-900 flex justify-between items-center gap-2 z-20 min-h-[68px] flex-shrink-0 overflow-visible">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+                <div class="chef-icon text-5xl md:text-6xl filter drop-shadow select-none leading-none flex-shrink-0 cursor-pointer active:scale-95" onclick="handleChefSecret()" role="button" aria-label="料理人">🧑‍🍳</div>
+                <div class="chef-speech-bubble px-2 sm:px-3 py-1 text-[10px] sm:text-xs font-bold text-amber-950 min-w-0 max-w-[220px] sm:max-w-[280px]">
+                    <span id="chef-slogan-text">準備OK！</span>
+                </div>
+            </div>
+
+            <!-- 皿の片づけボタン：50皿消費 -->
+            <div class="flex flex-col items-center justify-center flex-shrink-0">
+                <button id="cleanup-btn"
+                        onclick="cleanupAllPlates()"
+                        class="wood-btn w-[58px] h-[44px] rounded-xl font-black text-amber-950 shadow-md transition-transform active:scale-95 flex flex-col items-center justify-center leading-none"
+                        aria-label="皿を片づける">
+                    <span class="text-2xl leading-none">🧹</span>
+                    <span class="text-[8px] font-black mt-0.5">片づけ</span>
+                </button>
+                <span data-cleanup-cost class="text-[8px] sm:text-[9px] font-bold text-amber-100 leading-none mt-1 whitespace-nowrap">50皿消費</span>
+            </div>
+        </div>
+
+        <!-- 皿片づけの横線スイープ演出 -->
+        <div id="cleanup-sweep" class="cleanup-sweep" aria-hidden="true"></div>
+
+        <!-- 5. モーダル ＆ 演出要素 -->
+
+        <!-- トースト通知 -->
+        <div id="toast" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-black/85 text-white px-6 py-3 rounded-2xl text-sm font-bold pointer-events-none opacity-0 transition-opacity duration-300 z-50 text-center border-2 border-yellow-400 shadow-2xl">
+            メッセージ
+        </div>
+
+        <!-- カウントダウンオーバーレイ -->
+        <div id="countdown-overlay" class="absolute inset-0 bg-black/75 flex flex-col justify-center items-center z-50 opacity-0 pointer-events-none transition-opacity duration-300 px-3">
+            <div id="countdown-num" class="text-yellow-400 font-black text-6xl animate-bounce text-center drop-shadow-lg whitespace-nowrap">
+                3
+            </div>
+        </div>
+
+        <!-- 起動時スタートモーダル -->
+        <div id="start-modal" class="absolute inset-0 bg-black/80 flex justify-center items-center z-50 p-4">
+            <div class="bg-amber-100 border-4 border-amber-800 rounded-3xl p-5 w-full max-w-sm text-center shadow-2xl flex flex-col justify-between max-h-[88vh] overflow-y-auto">
+                <div>
+                    <h2 class="text-2xl font-black text-amber-950 border-b-2 border-amber-800/30 pb-2 mb-3">
+                        🏫 えどがわ給食当番 🍱
+                    </h2>
+                    
+                    <div class="text-left text-xs text-amber-950 space-y-2 font-medium bg-amber-200/60 p-3 rounded-xl border border-amber-400 mb-3">
+                        <p class="font-bold text-amber-900 text-sm">【あそびかた】</p>
+                        <p>1. 皿置き場の同じ食材皿をタップして移動＆ソート！</p>
+                        <p>2. <b>動物の前の皿置き場には動物が求める食材しか置けません！</b></p>
+                        <p>3. <b>まとめて配膳すると豪華ボーナスお皿を獲得！</b></p>
+                        <p>4. バスケット補充は<b>5皿消費</b>して盤面に合計6皿追加！</p>
+                        <p>5. 食材が増えると置き場も自動で増加！最大9枠＋動物3体！</p>
+                    </div>
+
+                    <!-- 江戸川双六統合版：常に「動物3体に食材提供」チャレンジ（時間無制限） -->
+                    <div class="bg-amber-200/80 p-3 rounded-xl border border-amber-400 mb-3 text-left">
+                        <p class="font-bold text-amber-900 text-xs mb-1.5">🎯 チャレンジ内容:</p>
+                        <div class="flex justify-center items-center text-sm font-black text-amber-950">
+                            <span>動物3体に食材提供</span>
+                        </div>
+                        <p class="text-[11px] text-amber-800 mt-1 text-center">制限時間なし・いつでも「ゲームをやめる」で中断できます</p>
+                    </div>
+
+                    <div id="auto-start-countdown" class="text-xs font-bold text-amber-800 mb-3 bg-amber-300/80 py-1.5 px-3 rounded-full border border-amber-500">
+                        ⏳ <span id="start-timer-num">3</span> 秒後に自動でスタートします
+                    </div>
+                </div>
+
+                <div id="start-btn-container" class="flex justify-center items-center gap-3 pt-2">
+                    <!-- JavaScriptでボタンを動的制御 -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 結果発表モーダル -->
+        <!-- 皿置き場アンロック確認モーダル -->
+        <div id="unlock-modal" class="absolute inset-0 bg-black/75 flex justify-center items-center z-[60] p-4 opacity-0 pointer-events-none transition-opacity duration-200">
+            <div class="bg-amber-100 border-4 border-amber-800 rounded-3xl p-5 w-full max-w-xs text-center shadow-2xl">
+                <div class="text-3xl mb-2">🔓🍽️</div>
+                <h2 class="text-xl font-black text-amber-950 mb-2">皿置き場をアンロック</h2>
+                <p id="unlock-modal-message" class="text-sm font-bold text-amber-900 mb-4 leading-relaxed">この皿置き場のアンロックを解除しますか？</p>
+                <div class="flex gap-3">
+                    <button onclick="closeUnlockModal()" class="bg-gray-200 border-2 border-gray-400 text-gray-800 flex-1 py-2.5 rounded-2xl font-black shadow">いいえ</button>
+                    <button onclick="confirmUnlockSlot()" class="wood-btn flex-1 py-2.5 rounded-2xl font-black text-amber-950 shadow">はい</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="result-modal" class="absolute inset-0 bg-black/85 flex justify-center items-center z-50 p-4 opacity-0 pointer-events-none transition-opacity duration-300">
+            <div class="bg-amber-100 border-4 border-amber-800 rounded-3xl p-5 w-full max-w-sm text-center shadow-2xl flex flex-col justify-between max-h-[85vh]">
+                <div>
+                    <h2 class="text-2xl font-black text-amber-950 border-b-2 border-amber-800/30 pb-1 mb-2">
+                        🎉 給食の時間終了！ 🎉
+                    </h2>
+                    <p class="text-xs font-bold text-amber-800 mb-3">【本日の配膳結果】</p>
+
+                    <div id="result-animal-list" class="bg-white/80 border border-amber-300 rounded-xl p-2.5 max-h-40 overflow-y-auto text-xs space-y-1.5 text-left mb-3">
+                        <!-- 動的生成 -->
+                    </div>
+
+                    <div class="bg-amber-200 p-3 rounded-xl border border-amber-400 font-bold text-amber-950 text-sm mb-2">
+                        <div class="flex justify-between items-center">
+                            <span>本日配膳した獲得お皿数:</span>
+                            <span class="text-lg font-black text-amber-900"><span id="result-total-plates">0</span> 枚</span>
+                        </div>
+                    </div>
+
+                    <div class="bg-emerald-200 p-3 rounded-xl border border-emerald-500 font-bold text-emerald-950 text-sm mb-2">
+                        <div class="flex justify-between items-center">
+                            <span>💰 本日のバイト代:</span>
+                            <span class="text-xl font-black text-emerald-800">¥10,000</span>
+                        </div>
+                    </div>
+
+                    <div id="result-auto-close" class="text-[11px] font-bold text-amber-800">
+                        ⏱️ <span id="close-timer-num">5</span> 秒後に自動で閉じます
+                    </div>
+                </div>
+
+                <button onclick="closeResultModal()" class="wood-btn w-full py-2.5 rounded-2xl font-black text-amber-950 text-base mt-2 shadow-lg">
+                    閉じる
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // Web Audio API 安全管理クラス
+        class SoundManager {
+            constructor() {
+                this.ctx = null;
+            }
+
+            init() {
+                try {
+                    if (!this.ctx) {
+                        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    }
+                    if (this.ctx && this.ctx.state === 'suspended') {
+                        this.ctx.resume();
+                    }
+                } catch (e) {}
+            }
+
+            playChime() {
+                try {
+                    this.init();
+                    if (!this.ctx) return;
+                    const notes = [
+                        { f: 523.25, d: 0.7, t: 0.0 }, 
+                        { f: 659.25, d: 0.7, t: 0.6 }, 
+                        { f: 587.33, d: 0.7, t: 1.2 }, 
+                        { f: 392.00, d: 1.2, t: 1.8 }  
+                    ];
+
+                    notes.forEach(n => {
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(n.f, this.ctx.currentTime + n.t);
+
+                        gain.gain.setValueAtTime(0, this.ctx.currentTime + n.t);
+                        gain.gain.linearRampToValueAtTime(0.55, this.ctx.currentTime + n.t + 0.05);
+                        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + n.t + n.d);
+
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+
+                        osc.start(this.ctx.currentTime + n.t);
+                        osc.stop(this.ctx.currentTime + n.t + n.d);
+                    });
+                } catch (e) {}
+            }
+
+            playClank() {
+                try {
+                    this.init();
+                    if (!this.ctx) return;
+                    const now = this.ctx.currentTime;
+                    for (let i = 0; i < 2; i++) {
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(1200 + Math.random() * 800, now + i * 0.04);
+
+                        gain.gain.setValueAtTime(0.35, now + i * 0.04);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.04 + 0.08);
+
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+
+                        osc.start(now + i * 0.04);
+                        osc.stop(now + i * 0.04 + 0.09);
+                    }
+                } catch (e) {}
+            }
+
+            playPop() {
+                try {
+                    this.init();
+                    if (!this.ctx) return;
+                    const now = this.ctx.currentTime;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(300, now);
+                    osc.frequency.exponentialRampToValueAtTime(800, now + 0.12);
+
+                    gain.gain.setValueAtTime(0.3, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+
+                    osc.start(now);
+                    osc.stop(now + 0.15);
+                } catch (e) {}
+            }
+
+            // 裏技専用「ピロリロリン♪」効果音
+            playPiroriro() {
+                try {
+                    this.init();
+                    if (!this.ctx) return;
+                    const now = this.ctx.currentTime;
+                    const notes = [
+                        { f: 659.25, t: 0.00 },
+                        { f: 783.99, t: 0.10 },
+                        { f: 987.77, t: 0.20 },
+                        { f: 1174.66, t: 0.30 },
+                        { f: 1318.51, t: 0.42 }
+                    ];
+                    notes.forEach(n => {
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(n.f, now + n.t);
+                        gain.gain.setValueAtTime(0.001, now + n.t);
+                        gain.gain.exponentialRampToValueAtTime(0.32, now + n.t + 0.018);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + n.t + 0.13);
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+                        osc.start(now + n.t);
+                        osc.stop(now + n.t + 0.15);
+                    });
+                } catch (e) {}
+            }
+
+            playMunch() {
+                try {
+                    this.init();
+                    if (!this.ctx) return;
+                    const now = this.ctx.currentTime;
+                    for (let i = 0; i < 3; i++) {
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(180 + Math.random() * 80, now + i * 0.1);
+
+                        gain.gain.setValueAtTime(0.25, now + i * 0.1);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.1 + 0.08);
+
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+
+                        osc.start(now + i * 0.1);
+                        osc.stop(now + i * 0.1 + 0.09);
+                    }
+                } catch (e) {}
+            }
+        }
+
+        const sound = new SoundManager();
+
+        // 食材データ
+        const FOOD_TYPES = [
+            { id: 'carrot', emoji: '🥕', name: 'ニンジン', plateBg: 'bg-orange-400', plateBorder: 'border-orange-600' },
+            { id: 'broccoli', emoji: '🥦', name: 'ブロッコリー', plateBg: 'bg-emerald-400', plateBorder: 'border-emerald-600' },
+            { id: 'apple', emoji: '🍎', name: 'リンゴ', plateBg: 'bg-red-400', plateBorder: 'border-red-600' },
+            { id: 'banana', emoji: '🍌', name: 'バナナ', plateBg: 'bg-yellow-300', plateBorder: 'border-yellow-500' },
+            { id: 'corn', emoji: '🌽', name: 'トウモロコシ', plateBg: 'bg-yellow-400', plateBorder: 'border-yellow-600' },
+            { id: 'grape', emoji: '🍇', name: 'ブドウ', plateBg: 'bg-purple-400', plateBorder: 'border-purple-600' },
+            { id: 'strawberry', emoji: '🍓', name: 'イチゴ', plateBg: 'bg-pink-300', plateBorder: 'border-pink-500' },
+            { id: 'orange', emoji: '🍊', name: 'オレンジ', plateBg: 'bg-orange-300', plateBorder: 'border-orange-500' },
+            { id: 'peach', emoji: '🍑', name: 'モモ', plateBg: 'bg-pink-200', plateBorder: 'border-pink-400' },
+            { id: 'pear', emoji: '🍐', name: 'ナシ', plateBg: 'bg-lime-200', plateBorder: 'border-lime-500' },
+            { id: 'watermelon', emoji: '🍉', name: 'スイカ', plateBg: 'bg-red-300', plateBorder: 'border-red-500' },
+            { id: 'cherry', emoji: '🍒', name: 'サクランボ', plateBg: 'bg-rose-400', plateBorder: 'border-rose-600' },
+            { id: 'lemon', emoji: '🍋', name: 'レモン', plateBg: 'bg-yellow-200', plateBorder: 'border-yellow-500' },
+            { id: 'potato', emoji: '🥔', name: 'ジャガイモ', plateBg: 'bg-yellow-700', plateBorder: 'border-yellow-900' },
+            { id: 'tomato', emoji: '🍅', name: 'トマト', plateBg: 'bg-red-400', plateBorder: 'border-red-600' },
+            { id: 'eggplant', emoji: '🍆', name: 'ナス', plateBg: 'bg-purple-300', plateBorder: 'border-purple-500' },
+            { id: 'cucumber', emoji: '🥒', name: 'キュウリ', plateBg: 'bg-green-300', plateBorder: 'border-green-500' },
+            { id: 'avocado', emoji: '🥑', name: 'アボカド', plateBg: 'bg-lime-300', plateBorder: 'border-lime-600' },
+            { id: 'pineapple', emoji: '🍍', name: 'パイナップル', plateBg: 'bg-yellow-300', plateBorder: 'border-yellow-600' },
+            { id: 'kiwi', emoji: '🥝', name: 'キウイ', plateBg: 'bg-green-300', plateBorder: 'border-green-600' }
+        ];
+
+        function getFoodInfo(foodId) {
+            return FOOD_TYPES.find(f => f.id === foodId) || FOOD_TYPES[0];
+        }
+
+        const ALL_ANIMALS = ['🐨', '🐭', '🦊', '🐰', '🐷', '🐮', '🐯', '🐼', '🐱', '🐺'];
+
+        // 学校のスローガンフレーズ
+        const CHEF_SLOGANS = [
+            "好き嫌いしないで残さず食べよう！",
+            "しっかり噛んで美味しくいただこう！",
+            "みんなで楽しく給食の時間♪",
+            "栄養満点！元気に完食を目指そう！",
+            "片付けまでしっかり頑張ろうね！",
+            "残さず食べたらみんなニッコリ！"
+        ];
+
+        // --- ゲーム状態変数 ---
+        let availablePlateCount = 10;   // 動物への提供完了で増えるゲーム内の皿カウント（ボーナス含む）
+        let lifetimeServedCount = 0;   // 動物に実際に提供して完食された累計皿数。新食材解放用
+        let unlockedSlotCount = 3;  
+        let availableFoodCount = 3; 
+        let secretSortUsed = false; 
+        let clearedAnimalStages = 0; 
+        let pendingUnlockSlotIndex = null;
+
+        let selectedTimeLimit = 60; 
+        let gameTimer = 60;       
+        let timerInterval = null;
+        let isGameActive = false;
+
+        let autoStartTimer = null;
+        let autoCloseTimer = null;
+
+        let remainingAnimals = []; 
+        let servedAnimalRecord = {}; 
+
+        let selectedSlot = null;
+        let customers = []; 
+        let tableSlots = [];
+
+        let sloganIndex = 0;
+        let sloganInterval = null;
+
+        let basketSpeechState = "default"; 
+        let basketSpeechTextCustom = "";
+
+        window.onload = function() {
+            updateCurrentDateDisplay();
+            setupStartModal();
+        };
+
+        // 縦書きの日付表示（1文字ずつ改行：「〇月〇日」のみ）
+        function updateCurrentDateDisplay() {
+            const now = new Date();
+            const month = now.getMonth() + 1;
+            const date = now.getDate();
+
+            const dateEl = document.getElementById('current-date');
+            
+            if (dateEl) {
+                let html = "";
+                const mStr = String(month);
+                for (let c of mStr) html += `<span>${c}</span>`;
+                html += `<span>月</span>`;
+                const dStr = String(date);
+                for (let c of dStr) html += `<span>${c}</span>`;
+                html += `<span>日</span>`;
+                dateEl.innerHTML = html;
+            }
+        }
+
+        function getSelectedTimeLimit() {
+            const radios = document.getElementsByName('time-limit');
+            for (let r of radios) {
+                if (r.checked) return parseInt(r.value, 10);
+            }
+            return 60;
+        }
+
+        function setupStartModal() {
+            const hasPlayed = localStorage.getItem('edogawa_has_played');
+            const btnContainer = document.getElementById('start-btn-container');
+
+            if (!btnContainer) return;
+            btnContainer.innerHTML = '';
+
+            if (!hasPlayed) {
+                btnContainer.innerHTML = `
+                    <button id="lunch-start-new" onclick="startGame('new')" class="wood-btn w-full py-2.5 rounded-2xl font-black text-amber-950 text-base shadow-lg">
+                        はじめる
+                    </button>
+                `;
+                startModalCountdown('new');
+            } else {
+                // v140：選ばせず、いつも「続きから」で始めます
+                btnContainer.innerHTML = `
+                    <button id="lunch-start-continue" onclick="startGame('continue')" class="wood-btn w-full py-2.5 rounded-2xl font-black text-amber-950 text-base shadow-lg">
+                        続きから
+                    </button>
+                `;
+                startModalCountdown('continue');
+            }
+        }
+
+        // 親からの合図が来なくても、必ず始まるようにしておきます
+        setTimeout(function(){
+          try{
+            if (window.__EDOGAWA_LUNCH_STARTED) return;
+            var m = document.getElementById('start-modal');
+            if (m && !m.classList.contains('hidden')) {
+              var b = document.getElementById('lunch-start-continue') || document.getElementById('lunch-start-new');
+              if (b) b.click();
+            }
+          }catch(e){}
+        }, 10000);
+        function startModalCountdown(actionType) {
+            // 【v102】親は12秒で「開始できなかった」と判断してしまうため、
+            // それより十分に早く始めます（8秒）。
+            // 親の開始モーダルが3秒出るので、選べる時間は実質5秒ほどです。
+            let leftSec = 8;
+            const timerEl = document.getElementById('start-timer-num');
+            if (timerEl) timerEl.innerText = leftSec;
+
+            if (autoStartTimer) clearInterval(autoStartTimer);
+
+            autoStartTimer = setInterval(() => {
+                leftSec--;
+                if (timerEl) timerEl.innerText = leftSec;
+                if (leftSec <= 0) {
+                    clearInterval(autoStartTimer);
+                    startGame(actionType);
+                }
+            }, 1000);
+        }
+
+        // 【v108】「続きから」で再開したとき、すでに完食（✅）している動物が
+        //         席に残っていると、なにもできないまま結果モーダルになっていました。
+        //         再開時は、完食ずみの動物を必ず新しい動物に入れ替えます。
+        function sanitizeResumedBoard() {
+            try {
+                // 前回ぶんの「動物3体ぶん」を終えた状態で保存されていた場合、
+                // 再開した瞬間に結果モーダルが出てしまうので、数え直します。
+                if (clearedAnimalStages >= 3) clearedAnimalStages = 0;
+
+                let swapped = 0;
+                (customers || []).forEach((c, i) => {
+                    if (!c || !Array.isArray(c.completedRequests) || !c.completedRequests.length) return;
+                    if (!c.completedRequests.every(Boolean)) return;
+                    c.__doneAt = undefined;
+                    replaceCustomerAtIndex(i);
+                    swapped++;
+                });
+                if (swapped > 0) {
+                    completionInProgress.clear();
+                    updateCustomersCount();
+                    render();
+                    saveGameState();
+                }
+                window.__EDOGAWA_LUNCH_RESUME_SWAPPED = swapped;
+            } catch (e) { console.error('[lunch resume]', e); }
+        }
+
+        function startGame(mode) {
+            window.__EDOGAWA_LUNCH_STARTED = true;
+            completionInProgress.clear();
+            if (autoStartTimer) clearInterval(autoStartTimer);
+            const modal = document.getElementById('start-modal');
+            if (modal) modal.classList.add('hidden');
+
+            selectedTimeLimit = getSelectedTimeLimit();
+            selectedTimeLimit = (window.__EDOGAWA_SOLO ? 0 : 99); // 【ver1.5.1】江戸川双六統合版は制限時間99秒（何皿でも提供できる）
+
+            if (mode === 'new') {
+                lifetimeServedCount = 0;
+                unlockedSlotCount = 3; 
+                availableFoodCount = 3;
+                secretSortUsed = false;
+                clearedAnimalStages = 0;
+                servedAnimalRecord = {};
+                updatePlateCountDisplay();
+                remainingAnimals = [...ALL_ANIMALS].sort(() => Math.random() - 0.5);
+                gameTimer = selectedTimeLimit;
+
+                initBoard();
+            } else {
+                const loaded = loadGameState();
+                if (!loaded) {
+                    gameTimer = selectedTimeLimit;
+                    initBoard();
+                } else {
+                    selectedTimeLimit = (window.__EDOGAWA_SOLO ? 0 : 99);
+                    if (!(gameTimer > 0) || gameTimer > 99) gameTimer = 99;
+                    sanitizeResumedBoard();
+                }
+            }
+
+            try {
+                localStorage.setItem('edogawa_has_played', 'true');
+            } catch(e) {}
+
+            runStartCountdown();
+        }
+
+        function initBoard() {
+            tableSlots = [];
+            unlockedSlotCount = 3;
+            for (let i = 0; i < 10; i++) {
+                if (i < unlockedSlotCount) {
+                    tableSlots.push(generateBalancedMixedStack(5));
+                } else {
+                    tableSlots.push(null);
+                }
+            }
+            // 初期盤面は3置き場×5皿=15皿。手元10皿と合わせて25皿から開始。
+            availablePlateCount = 10;
+            updateCustomersCount();
+            render();
+            saveGameState();
+        }
+
+        function getUnlockableTableSlotCount() {
+            // 3枠が初期開放。以降は提供実績30皿ごとに1枠ずつ
+            // 「アンロック可能」になるが、自動では開放しない。
+            return Math.min(10, 3 + Math.floor(lifetimeServedCount / 30));
+        }
+
+        function syncUnlockedSlotsWithFoodCount() {
+            // 皿置き場は食材解放とは無関係。
+            // 30皿達成時にも自動では開放せず、タップ→確認→「はい」で開放する。
+            while (tableSlots.length < 10) tableSlots.push(null);
+        }
+
+        function syncUnlockedSlotsWithServedCount() {
+            syncUnlockedSlotsWithFoodCount();
+        }
+
+        function getTableSlotUnlockRequirement(slotIndex) {
+            // 0〜2番は初期開放。3番目以降は30皿刻み。
+            if (slotIndex < 3) return 0;
+            return (slotIndex - 2) * 30;
+        }
+
+        function canUnlockTableSlot(slotIndex) {
+            return slotIndex >= 3 && slotIndex < 10 &&
+                slotIndex >= unlockedSlotCount &&
+                lifetimeServedCount >= getTableSlotUnlockRequirement(slotIndex);
+        }
+
+        function openUnlockModal(slotIndex) {
+            if (!isGameActive || isCleaningUp) return;
+            if (!canUnlockTableSlot(slotIndex)) return;
+
+            pendingUnlockSlotIndex = slotIndex;
+            const required = getTableSlotUnlockRequirement(slotIndex);
+            const msg = document.getElementById('unlock-modal-message');
+            if (msg) {
+                msg.innerHTML = `提供実績が<strong>${required}皿</strong>に達しました。<br>この皿置き場のアンロックを解除しますか？`;
+            }
+            const modal = document.getElementById('unlock-modal');
+            if (modal) modal.classList.remove('opacity-0', 'pointer-events-none');
+        }
+
+        function closeUnlockModal() {
+            pendingUnlockSlotIndex = null;
+            const modal = document.getElementById('unlock-modal');
+            if (modal) modal.classList.add('opacity-0', 'pointer-events-none');
+        }
+
+        function confirmUnlockSlot() {
+            const slotIndex = pendingUnlockSlotIndex;
+            if (slotIndex === null || !canUnlockTableSlot(slotIndex)) {
+                closeUnlockModal();
+                return;
+            }
+
+            if (!Array.isArray(tableSlots[slotIndex])) {
+                tableSlots[slotIndex] = generateBalancedMixedStack(5);
+            }
+            unlockedSlotCount = Math.max(unlockedSlotCount, slotIndex + 1);
+            closeUnlockModal();
+            sound.playPop();
+            showToast(`🔓 皿置き場${slotIndex + 1}をアンロックしました！`);
+            render();
+            saveGameState();
+        }
+
+        function getTargetCustomerCount() {
+            // 動物そのものは最大3体。9食材以降は「2種類要求」によって
+            // 動物側の皿置き場を増やし、最大6枠まで段階的に増やす。
+            if (availableFoodCount >= 7) return 3;
+            if (availableFoodCount >= 5) return 2;
+            return 1;
+        }
+
+        function getRequestSizeForCustomer(customerIndex) {
+            // 9〜11食材: 3体中1体が2種類
+            // 12〜14食材: 3体中2体が2種類
+            // 15〜20食材: 3体全員が2種類
+            if (availableFoodCount >= 15) return 2;
+            if (availableFoodCount >= 12) return customerIndex < 2 ? 2 : 1;
+            if (availableFoodCount >= 9) return customerIndex === 0 ? 2 : 1;
+            return 1;
+        }
+
+        function getCustomerRequestFoods(customerIndex, usedFoodIds = new Set(), previousFoodIds = new Set()) {
+            const activeFoods = FOOD_TYPES.slice(0, availableFoodCount);
+            const need = getRequestSizeForCustomer(customerIndex);
+            if (activeFoods.length === 0) return [];
+
+            // 今回の動物は「直前の動物が求めた食材」と同じにならないようにする。
+            // さらに、同時にいる他の動物同士でも要求食材が重複しないようにする。
+            const excluded = new Set([...usedFoodIds, ...previousFoodIds]);
+            let pool = activeFoods.filter(f => !excluded.has(f.id));
+
+            // 2種類要求などで候補が不足する場合は、まず直前の要求だけを避け、
+            // 同時要求の重複回避を優先する。
+            if (pool.length < need) {
+                pool = activeFoods.filter(f => !previousFoodIds.has(f.id) && !usedFoodIds.has(f.id));
+            }
+            if (pool.length < need) {
+                pool = activeFoods.filter(f => !previousFoodIds.has(f.id));
+            }
+            if (pool.length < need) {
+                pool = activeFoods;
+            }
+
+            // Fisher-Yatesでランダム化して、先頭食材への偏りを防ぐ。
+            const shuffled = [...pool];
+            for (let i = shuffled.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+            }
+
+            return shuffled.slice(0, Math.min(need, shuffled.length));
+        }
+
+        function getCustomerRequestIds(customer) {
+            if (customer.requestFoods && customer.requestFoods.length) return customer.requestFoods.map(f => f.id);
+            if (customer.requestFood) return [customer.requestFood.id];
+            return [];
+        }
+
+        function getCounterSlotInfo(flatIndex) {
+            let cursor = 0;
+            for (let c = 0; c < customers.length; c++) {
+                const foods = customers[c].requestFoods || (customers[c].requestFood ? [customers[c].requestFood] : []);
+                for (let r = 0; r < foods.length; r++) {
+                    if (cursor === flatIndex) return { customerIndex: c, requestIndex: r };
+                    cursor++;
+                }
+            }
+            return null;
+        }
+
+        function getTotalCounterSlotCount() {
+            return customers.reduce((sum, c) => sum + (c.requestFoods ? c.requestFoods.length : 1), 0);
+        }
+
+        function updateCustomersCount() {
+            const targetCount = getTargetCustomerCount();
+
+            while (customers.length < targetCount) {
+                if (remainingAnimals.length === 0) {
+                    remainingAnimals = [...ALL_ANIMALS].sort(() => Math.random() - 0.5);
+                }
+                const animal = remainingAnimals.pop();
+                customers.push({ animal, requestFoods: [], counterStacks: [], completedRequests: [], servedRequestAmounts: [] });
+            }
+
+            while (customers.length > targetCount) customers.pop();
+
+            // 既存の動物の要求は勝手に変更しない。新しく登場した動物、または
+            // 食材数の段階変更で要求数が変わった場合だけ、新しい要求を決める。
+            const usedFoodIds = new Set();
+            customers.forEach((cust, cIdx) => {
+                const requestSize = getRequestSizeForCustomer(cIdx);
+                const currentFoods = Array.isArray(cust.requestFoods) ? cust.requestFoods : [];
+                const needsNewRequest = currentFoods.length !== requestSize || currentFoods.length === 0;
+                const previousFoodIds = new Set(currentFoods.map(f => f.id));
+                const foods = needsNewRequest
+                    ? getCustomerRequestFoods(cIdx, usedFoodIds, previousFoodIds)
+                    : currentFoods;
+
+                cust.requestFoods = foods;
+                cust.requestFood = foods[0];
+
+                if (!Array.isArray(cust.counterStacks) || cust.counterStacks.length !== foods.length) {
+                    const oldStacks = Array.isArray(cust.counterStacks) ? cust.counterStacks : [];
+                    const oldStack = Array.isArray(cust.counterStack) ? cust.counterStack : [];
+                    cust.counterStacks = foods.map((food, i) => {
+                        if (oldStacks[i] && oldStacks[i].length) return oldStacks[i];
+                        if (i === 0 && oldStack.length) return oldStack;
+                        return [];
+                    });
+                }
+                cust.counterStack = cust.counterStacks[0] || [];
+                foods.forEach(food => {
+                    usedFoodIds.add(food.id);
+                    ensureFoodExistsOnTable(food);
+                });
+            });
+        }
+
+        function runStartCountdown() {
+            const overlay = document.getElementById('countdown-overlay');
+            const numEl = document.getElementById('countdown-num');
+            if (overlay) overlay.classList.remove('opacity-0', 'pointer-events-none');
+
+            sound.playChime();
+
+            let count = 3;
+            if (numEl) {
+                numEl.className = "text-yellow-400 font-black text-6xl animate-bounce text-center drop-shadow-lg whitespace-nowrap";
+                numEl.innerText = count;
+            }
+
+            const cdInterval = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    if (numEl) {
+                        numEl.className = "text-yellow-400 font-black text-6xl animate-bounce text-center drop-shadow-lg whitespace-nowrap";
+                        numEl.innerText = count;
+                    }
+                } else if (count === 0) {
+                    if (numEl) {
+                        numEl.className = "text-yellow-400 font-black text-2xl sm:text-3xl md:text-4xl animate-bounce text-center drop-shadow-lg whitespace-nowrap px-2";
+                        numEl.innerText = "給食の時間です！";
+                    }
+                } else {
+                    clearInterval(cdInterval);
+                    if (overlay) overlay.classList.add('opacity-0', 'pointer-events-none');
+                    startTimer();
+                    startChefSloganLoop();
+                }
+            }, 1000);
+        }
+
+        function startChefSloganLoop() {
+            const sloganEl = document.getElementById('chef-slogan-text');
+            if (sloganEl) sloganEl.innerText = "給食の時間だよ！";
+
+            if (sloganInterval) clearInterval(sloganInterval);
+
+            setTimeout(() => {
+                if (sloganEl) sloganEl.innerText = "好き嫌いしないで残さず食べよう！";
+                sloganInterval = setInterval(() => {
+                    sloganIndex = (sloganIndex + 1) % CHEF_SLOGANS.length;
+                    if (sloganEl) sloganEl.innerText = CHEF_SLOGANS[sloganIndex];
+                }, 4500);
+            }, 3000);
+        }
+
+        function startTimer() {
+            isGameActive = true;
+            
+            if (timerInterval) clearInterval(timerInterval);
+
+            setupTimerDisplay();
+
+            if (selectedTimeLimit > 0) {
+                if (!gameTimer || gameTimer <= 0) {
+                    gameTimer = selectedTimeLimit;
+                }
+
+                const timerEl = document.getElementById('game-timer');
+                if (timerEl) timerEl.innerText = gameTimer;
+
+                timerInterval = setInterval(() => {
+                    gameTimer--;
+                    const timerEl = document.getElementById('game-timer');
+                    if (timerEl) timerEl.innerText = gameTimer;
+
+                    saveGameState();
+
+                    if (gameTimer <= 0) {
+                        clearInterval(timerInterval);
+                        endGame();
+                    }
+                }, 1000);
+            }
+        }
+
+        function setupTimerDisplay() {
+            const container = document.getElementById('timer-display-container');
+            if (!container) return;
+
+            if (selectedTimeLimit === 0) {
+                container.innerHTML = `
+                    <button onclick="endGame()" class="wood-btn px-3 py-1 rounded-full text-xs font-black text-amber-950 border-2 border-amber-800 shadow-md transition-transform active:scale-95">
+                        ✕ ゲームをやめる
+                    </button>
+                `;
+            } else {
+                container.innerHTML = `
+                    <div id="timer-box" class="bg-amber-950/90 px-3 py-1 rounded-full text-white text-xs font-black border-2 border-yellow-400 flex items-center space-x-1 shadow-md">
+                        <span>⏳</span>
+                        <span id="game-timer" class="text-yellow-300 font-mono text-sm">${selectedTimeLimit}</span>
+                        <span>秒</span>
+                    </div>
+                `;
+            }
+        }
+
+        function endGame() {
+            isGameActive = false;
+            if (timerInterval) clearInterval(timerInterval);
+            if (sloganInterval) clearInterval(sloganInterval);
+            sound.playChime();
+            showResultModal();
+        }
+
+        function showResultModal() {
+            const modal = document.getElementById('result-modal');
+            const listEl = document.getElementById('result-animal-list');
+            if (!modal || !listEl) return;
+            
+            listEl.innerHTML = '';
+
+            let grandTotalPlates = 0;
+
+            Object.keys(servedAnimalRecord).forEach(animal => {
+                const count = servedAnimalRecord[animal];
+                grandTotalPlates += count;
+                const row = document.createElement('div');
+                row.className = 'flex justify-between items-center bg-white p-1.5 rounded-lg border border-amber-200';
+                row.innerHTML = `
+                    <span class="text-base">${animal}</span>
+                    <span class="font-black text-amber-900">${count} 皿提供！</span>
+                `;
+                listEl.appendChild(row);
+            });
+
+            if (Object.keys(servedAnimalRecord).length === 0) {
+                listEl.innerHTML = `<div class="text-center text-gray-500 py-2">動物に給食を配れませんでした</div>`;
+            }
+
+            document.getElementById('result-total-plates').innerText = grandTotalPlates;
+
+            modal.classList.remove('opacity-0', 'pointer-events-none');
+
+            let closeLeft = 5;
+            const closeTimerEl = document.getElementById('close-timer-num');
+            if (closeTimerEl) closeTimerEl.innerText = closeLeft;
+            
+            if (autoCloseTimer) clearInterval(autoCloseTimer);
+
+            autoCloseTimer = setInterval(() => {
+                closeLeft--;
+                if (closeTimerEl) closeTimerEl.innerText = closeLeft;
+                if (closeLeft <= 0) {
+                    clearInterval(autoCloseTimer);
+                    closeResultModal();
+                }
+            }, 1000);
+        }
+
+        function closeResultModal() {
+            if (autoCloseTimer) clearInterval(autoCloseTimer);
+            const modal = document.getElementById('result-modal');
+            if (modal) modal.classList.add('opacity-0', 'pointer-events-none');
+
+            let grandTotalPlates = 0;
+            Object.values(servedAnimalRecord).forEach(count => { grandTotalPlates += count; });
+
+            try {
+                window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_RESULT', game: 'lunch', delta: 10000, plates: grandTotalPlates }, '*');
+            } catch (e) {}
+            setTimeout(() => {
+                try { window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_CLOSE', game: 'lunch' }, '*'); } catch (e) {}
+            }, 150);
+        }
+
+        window.EdogawaLunchGame = {
+            quitToMap() {
+                try { window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_CLOSE', game: 'lunch' }, '*'); } catch (e) {}
+            }
+        };
+        window.addEventListener('message', (ev) => {
+            if (ev.data && ev.data.type === 'EDOGAWA_MINIGAME_QUIT') {
+                window.EdogawaLunchGame.quitToMap();
+            }
+        });
+
+        // 【v104】完食（✅）になったのに交代できていない動物がいないか、
+        //         1秒ごとに見張って、必ず入れ替えます。
+        setInterval(function(){
+            try{
+                if (typeof isGameActive === 'undefined' || !isGameActive) return;
+                if (typeof isCleaningUp !== 'undefined' && isCleaningUp) return;
+                if (!Array.isArray(customers)) return;
+                customers.forEach(function(c, i){
+                    if (!c || !Array.isArray(c.completedRequests) || !c.completedRequests.length) return;
+                    if (completionInProgress.has(i)) return;
+                    var done = c.completedRequests.every(Boolean);
+                    if (!done) { c.__doneAt = undefined; return; }
+                    if (!c.__doneAt) { c.__doneAt = Date.now(); return; }
+                    if (Date.now() - c.__doneAt < 1800) return;
+                    c.__doneAt = undefined;
+                    if (clearedAnimalStages >= 3) clearedAnimalStages = 0; /* 【ver1.5.1】動物が交代しても制限時間まで続ける */
+                    replaceCustomerAtIndex(i);
+                    render();
+                    saveGameState();
+                });
+            }catch(err){ console.error('[lunch watch]', err); }
+        }, 900);
+
+        function replaceCustomerAtIndex(idx) {
+            // 【v102】いま席にいる動物と、ほかの席の動物は選ばないようにします。
+            // （同じ動物がすぐ出ると「交代していない」ように見えるため）
+            const avoid = new Set(customers.map(c => c && c.animal).filter(Boolean));
+            const refill = () => { remainingAnimals = [...ALL_ANIMALS].sort(() => Math.random() - 0.5); };
+            if (remainingAnimals.length === 0) refill();
+
+            let animal = null;
+            for (let i = remainingAnimals.length - 1; i >= 0; i--) {
+                if (!avoid.has(remainingAnimals[i])) { animal = remainingAnimals.splice(i, 1)[0]; break; }
+            }
+            if (!animal) {
+                refill();
+                for (let i = remainingAnimals.length - 1; i >= 0; i--) {
+                    if (!avoid.has(remainingAnimals[i])) { animal = remainingAnimals.splice(i, 1)[0]; break; }
+                }
+            }
+            if (!animal) animal = remainingAnimals.pop() || ALL_ANIMALS[0];
+            const usedFoodIds = new Set();
+            customers.forEach((cust, cIdx) => {
+                if (cIdx === idx) return;
+                getCustomerRequestIds(cust).forEach(id => usedFoodIds.add(id));
+            });
+            const previousFoodIds = new Set(getCustomerRequestIds(customers[idx]));
+            const foods = getCustomerRequestFoods(idx, usedFoodIds, previousFoodIds);
+
+            customers[idx] = {
+                animal,
+                requestFoods: foods,
+                requestFood: foods[0],
+                counterStacks: foods.map(() => []),
+                counterStack: [],
+                completedRequests: foods.map(() => false),
+                servedRequestAmounts: foods.map(() => 0)
+            };
+
+            foods.forEach(ensureFoodExistsOnTable);
+            sound.playPop();
+        }
+
+        // 旧コードとの互換用。新規リクエストは updateCustomersCount() で
+        // 動物間の食材重複を避けながらまとめて決定する。
+        function chooseRequestedFood(excludedIds = new Set()) {
+            const activeFoods = FOOD_TYPES.slice(0, availableFoodCount).filter(f => !excludedIds.has(f.id));
+            if (activeFoods.length === 0) return FOOD_TYPES[0];
+            return activeFoods[Math.floor(Math.random() * activeFoods.length)];
+        }
+
+        function ensureFoodExistsOnTable(targetFood) {
+            let exists = false;
+            tableSlots.forEach(s => {
+                if (s && s.some(item => item.id === targetFood.id)) {
+                    exists = true;
+                }
+            });
+
+            if (!exists && unlockedSlotCount > 0) {
+                // リクエスト食材が無い場合は、必ず「一番上」に5皿置く。
+                // 序盤の4枠では、要求食材がスタックの奥に埋もれて進行不能になるのを防ぐ。
+                let targetIdx = 0;
+                let minLength = Infinity;
+                for (let i = 0; i < unlockedSlotCount; i++) {
+                    const len = tableSlots[i] ? tableSlots[i].length : 0;
+                    if (len < minLength) {
+                        minLength = len;
+                        targetIdx = i;
+                    }
+                }
+                if (!tableSlots[targetIdx]) tableSlots[targetIdx] = [];
+                for (let i = 0; i < 5; i++) {
+                    tableSlots[targetIdx].push(createPlateItem(targetFood.id));
+                }
+            }
+        }
+
+        function createPlateItem(foodId) {
+            const food = getFoodInfo(foodId);
+            return {
+                id: food.id,
+                emoji: food.emoji,
+                name: food.name,
+                plateBg: food.plateBg,
+                plateBorder: food.plateBorder
+            };
+        }
+
+        function generateBalancedMixedStack(stackSize) {
+            const currentFoods = FOOD_TYPES.slice(0, availableFoodCount);
+            let stack = [];
+            for (let i = 0; i < stackSize; i++) {
+                const randomFood = currentFoods[i % currentFoods.length];
+                stack.push(createPlateItem(randomFood.id));
+            }
+            return stack.sort(() => Math.random() - 0.5);
+        }
+
+        function getTopContinuousCount(stack) {
+            if (!stack || stack.length === 0) return 0;
+            const topFoodId = stack[stack.length - 1].id;
+            let count = 0;
+            for (let i = stack.length - 1; i >= 0; i--) {
+                if (stack[i].id === topFoodId) {
+                    count++;
+                } else {
+                    break;
+                }
+            }
+            return count;
+        }
+
+        // テーブルで持ち上げた食材に対応する、動物側の皿置き場を目立たせる。
+        function highlightRequestedCounterSlots(foodId) {
+            document.querySelectorAll('.requested-counter-target').forEach(el => el.classList.remove('requested-counter-target'));
+            customers.forEach((customer, cIdx) => {
+                (customer.requestFoods || []).forEach((food, rIdx) => {
+                    if (food.id !== foodId || customer.completedRequests?.[rIdx]) return;
+                    const flatIndex = getCounterSlotFlatIndex(cIdx, rIdx);
+                    const el = document.getElementById(`counter-slot-${flatIndex}`);
+                    if (el) el.classList.add('requested-counter-target');
+                });
+            });
+        }
+
+        // --- タップ操作と皿移動 ---
+        function handleSlotClick(type, index) {
+            if (!isGameActive || isCleaningUp) return;
+
+            if (type === 'table' && index >= unlockedSlotCount) {
+                if (canUnlockTableSlot(index)) {
+                    openUnlockModal(index);
+                } else {
+                    const required = getTableSlotUnlockRequirement(index);
+                    showToast(`🔒 この皿置き場は提供実績${required}皿でアンロック可能です。`);
+                }
+                return;
+            }
+
+            const getStack = (slotInfo) => {
+                if (!slotInfo) return null;
+                if (slotInfo.type === 'counter') {
+                    const info = getCounterSlotInfo(slotInfo.index);
+                    return info ? customers[info.customerIndex].counterStacks[info.requestIndex] : null;
+                }
+                return tableSlots[slotInfo.index];
+            };
+
+            const setStack = (slotInfo, newStack) => {
+                if (slotInfo.type === 'counter') {
+                    const info = getCounterSlotInfo(slotInfo.index);
+                    if (info) {
+                        customers[info.customerIndex].counterStacks[info.requestIndex] = newStack;
+                        if (info.requestIndex === 0) customers[info.customerIndex].counterStack = newStack;
+                    }
+                } else {
+                    tableSlots[slotInfo.index] = newStack;
+                }
+            };
+
+            if (selectedSlot === null) {
+                const stack = getStack({ type, index });
+                if (stack && stack.length > 0) {
+                    const topCount = getTopContinuousCount(stack);
+                    selectedSlot = { type, index, count: topCount };
+                    sound.playClank();
+                    // 皿置き場から食材皿を持ち上げた瞬間、その食材を求める動物側を点滅。
+                    if (type === 'table') {
+                        const topFood = stack[stack.length - 1];
+                        if (topFood) {
+                            setTimeout(() => highlightRequestedCounterSlots(topFood.id), 0);
+                        }
+                    }
+                }
+            } else if (selectedSlot.type === type && selectedSlot.index === index) {
+                selectedSlot = null;
+            } else {
+                const sourceStack = getStack(selectedSlot);
+                const destStack = getStack({ type, index }) || [];
+
+                if (!sourceStack || sourceStack.length === 0) {
+                    selectedSlot = null;
+                    render();
+                    return;
+                }
+
+                const topFood = sourceStack[sourceStack.length - 1];
+
+                if (type === 'counter') {
+                    const info = getCounterSlotInfo(index);
+                    const targetCustomer = info ? customers[info.customerIndex] : null;
+                    const targetFood = info && targetCustomer ? targetCustomer.requestFoods[info.requestIndex] : null;
+                    if (!targetFood || topFood.id !== targetFood.id) {
+                        if (targetFood) showToast(`⚠️ ${targetCustomer.animal} は「${targetFood.name}」を求めています！`);
+                        selectedSlot = null;
+                        render();
+                        return;
+                    }
+                }
+
+                const isSameFood = destStack.length > 0 && destStack[destStack.length - 1].id === topFood.id;
+                const canPlace = destStack.length === 0 || isSameFood;
+
+                if (canPlace) {
+                    // 動物には、選択した同一食材の皿を「10皿で打ち止め」にせず、
+                    // 11皿以上でも選択した分をすべて提供する。
+                    const moveCount = Math.min(selectedSlot.count, sourceStack.length);
+                    let movedPlates = [];
+
+                    for (let i = 0; i < moveCount; i++) {
+                        const plate = sourceStack.pop();
+                        if (plate) movedPlates.push(plate);
+                    }
+
+                    const newDestStack = [...destStack, ...movedPlates];
+
+                    setStack({ type, index }, newDestStack);
+
+                    selectedSlot = null;
+                    sound.playClank();
+
+                    checkCompletionAndEmotion(type, index);
+                } else {
+                    const targetStack = getStack({ type, index });
+                    if (targetStack && targetStack.length > 0) {
+                        const topCount = getTopContinuousCount(targetStack);
+                        selectedSlot = { type, index, count: topCount };
+                        sound.playClank();
+                    } else {
+                        selectedSlot = null;
+                    }
+                }
+            }
+
+            render();
+            saveGameState();
+        }
+
+        // バスケット吹き出しアニメーション（新食材入荷時切り替え）
+        function triggerNewFoodInflowSpeech(foodEmoji) {
+            basketSpeechState = "new_food";
+            basketSpeechTextCustom = `「${foodEmoji}」が<br>入荷しました`;
+            render();
+
+            setTimeout(() => {
+                basketSpeechState = "default";
+                render();
+            }, 3000);
+        }
+
+        function checkCompletionAndEmotion(type, index) {
+            // counter は handleSlotClick() 内のローカル getStack() に依存せず、
+            // ここで直接スタックを取得する。これが無いと動物側の10皿完成時に
+            // ReferenceError となり、動物交代処理まで到達できない。
+            let targetStack = null;
+            if (type === 'counter') {
+                const info = getCounterSlotInfo(index);
+                if (!info || !customers[info.customerIndex]) return;
+                const customer = customers[info.customerIndex];
+                targetStack = customer.counterStacks?.[info.requestIndex] || [];
+            } else {
+                targetStack = tableSlots[index];
+            }
+            if (!targetStack || targetStack.length === 0) return;
+
+            const topFoodId = targetStack[targetStack.length - 1].id;
+            const topCount = getTopContinuousCount(targetStack);
+            if (topCount < 10) return;
+
+            if (type === 'counter') {
+                const info = getCounterSlotInfo(index);
+                if (!info) return;
+                const customer = customers[info.customerIndex];
+                const targetFood = customer.requestFoods?.[info.requestIndex];
+                if (!targetFood || topFoodId !== targetFood.id) return;
+
+                if (!Array.isArray(customer.completedRequests)) {
+                    customer.completedRequests = (customer.requestFoods || []).map(() => false);
+                }
+                if (!Array.isArray(customer.servedRequestAmounts)) {
+                    customer.servedRequestAmounts = (customer.requestFoods || []).map(() => 0);
+                }
+                if (customer.completedRequests[info.requestIndex]) return;
+
+                // 「10皿以上」で、その食材の要求を達成。
+                // 10皿を超えて提供された分も含め、実際に動物側へ運ばれた
+                // すべての皿を提供実績として扱う。
+                const servedAmount = topCount;
+                customer.servedRequestAmounts[info.requestIndex] = servedAmount;
+                customer.completedRequests[info.requestIndex] = true;
+                customer.counterStacks[info.requestIndex] = [];
+                if (info.requestIndex === 0) customer.counterStack = [];
+
+                const allComplete = (customer.requestFoods || []).every((food, rIdx) =>
+                    customer.completedRequests[rIdx] === true
+                );
+                // 【v99】10皿以上を提供できたら、その動物は満足して席を立ちます。
+                // これまでは要求された食材をすべて出すまで居座っていたため、
+                // 持ち場の皿が溜まりっぱなしになっていました。
+                const servedSoFar = customer.servedRequestAmounts
+                    .reduce((sum, amount) => sum + (amount || 0), 0);
+                const fullEnough = servedSoFar >= 10;
+                if (!allComplete && !fullEnough) {
+                    sound.playMunch();
+                    showToast(`🍽️ ${targetFood.emoji}を${servedAmount}皿完食！ 次の食材をどうぞ！`);
+                    render();
+                    saveGameState();
+                    return;
+                }
+                if (!allComplete) {
+                    // まだ出していない食材は、この動物ぶんは取り下げます
+                    (customer.requestFoods || []).forEach((food, rIdx) => {
+                        if (!customer.completedRequests[rIdx]) {
+                            customer.completedRequests[rIdx] = true;
+                            customer.counterStacks[rIdx] = [];
+                        }
+                    });
+                    showToast(`🍽️ ${servedSoFar}皿でおなかいっぱい！ 次の動物と交代します`);
+                }
+
+                if (completionInProgress.has(info.customerIndex)) return;
+                completionInProgress.add(info.customerIndex);
+
+                const rawAmount = customer.servedRequestAmounts.reduce((sum, amount) => sum + (amount || 0), 0);
+                triggerUnlockSuccess(info.customerIndex, rawAmount);
+                return;
+            }
+
+            const customerIndex = customers.findIndex((cust, cIdx) => {
+                const requestFoods = cust.requestFoods || (cust.requestFood ? [cust.requestFood] : []);
+                const completed = cust.completedRequests || [];
+                return requestFoods.some((food, rIdx) =>
+                    !completed[rIdx] &&
+                    topFoodId === food.id &&
+                    (!cust.counterStacks || !cust.counterStacks[rIdx] || cust.counterStacks[rIdx].length === 0) &&
+                    !completionInProgress.has(cIdx)
+                );
+            });
+
+            if (customerIndex === -1) return;
+            const customer = customers[customerIndex];
+            if (!Array.isArray(customer.completedRequests)) {
+                customer.completedRequests = (customer.requestFoods || []).map(() => false);
+            }
+            if (!Array.isArray(customer.servedRequestAmounts)) {
+                customer.servedRequestAmounts = (customer.requestFoods || []).map(() => 0);
+            }
+
+            const requestIndex = customer.requestFoods.findIndex((food, rIdx) =>
+                !customer.completedRequests[rIdx] && topFoodId === food.id &&
+                (!customer.counterStacks[rIdx] || customer.counterStacks[rIdx].length === 0)
+            );
+            if (requestIndex < 0) return;
+
+            const deliveredCount = topCount;
+            const deliveredStack = targetStack.slice(targetStack.length - deliveredCount);
+            const remainingStack = targetStack.slice(0, targetStack.length - deliveredCount);
+
+            customer.counterStacks[requestIndex] = deliveredStack;
+            if (requestIndex === 0) customer.counterStack = deliveredStack;
+            tableSlots[index] = remainingStack;
+            checkCompletionAndEmotion('counter', getCounterSlotFlatIndex(customerIndex, requestIndex));
+        }
+
+        function getCounterSlotFlatIndex(customerIndex, requestIndex) {
+            let idx = 0;
+            for (let c = 0; c < customerIndex; c++) {
+                idx += (customers[c].requestFoods || [customers[c].requestFood]).length;
+            }
+            return idx + requestIndex;
+        }
+
+        function calculateMultiplierBonus(rawAmount) {
+            let multiplier = 1.0;
+            if (rawAmount >= 30) multiplier = 3.0;
+            else if (rawAmount >= 25) multiplier = 2.5;
+            else if (rawAmount >= 20) multiplier = 2.0;
+            else if (rawAmount >= 15) multiplier = 1.5;
+
+            // 倍率後の数字は「提供皿＋追加ボーナス」の合計値。
+            // 提供済みの皿をもう一度所持皿へ戻さないため、実際に増えるのは差分だけ。
+            const totalReward = Math.floor(rawAmount * multiplier);
+            const bonusOnly = Math.max(0, totalReward - rawAmount);
+
+            return {
+                totalReward,
+                bonusOnly,
+                multiplier
+            };
+        }
+
+        // 動物の満腹度に応じた表情
+        function getAnimalEmotionEmoji(plateCount) {
+            if (plateCount >= 18) return '😍';
+            if (plateCount >= 16) return '😆';
+            if (plateCount >= 14) return '😁';
+            if (plateCount >= 12) return '😄';
+            if (plateCount >= 10) return '😀';
+            return null;
+        }
+
+        function triggerUnlockSuccess(customerIndex, rawServedAmount) {
+            // 【v104】ここから下のどこかでつまずくと、動物の交代（下の setTimeout）
+            // まで届かず、完食した動物が居座ったままになっていました。
+            // 交代だけは必ず行うよう、先に予約しておきます。
+            const swapNow = () => {
+                try{
+                    completionInProgress.delete(customerIndex);
+                    if (clearedAnimalStages >= 3) clearedAnimalStages = 0; /* 【ver1.5.1】動物が交代しても制限時間まで続ける */
+                    if (customers[customerIndex]) replaceCustomerAtIndex(customerIndex);
+                    render();
+                    saveGameState();
+                }catch(err){ console.error('[lunch swap]', err); }
+            };
+            let swapped = false;
+            const swapOnce = () => { if (swapped) return; swapped = true; swapNow(); };
+            setTimeout(swapOnce, 1000);
+
+            try{
+            sound.playMunch();
+
+            const { totalReward, bonusOnly, multiplier } = calculateMultiplierBonus(rawServedAmount);
+
+            // ヘッダーの「皿」は、動物に提供して獲得した皿数を記録する。
+            // 10皿提供なら10、15皿提供なら15をそのまま加算し、
+            // ボーナスがあれば、その追加分も加算する。
+            availablePlateCount += totalReward;
+
+            const oldFoodMilestone = Math.floor(lifetimeServedCount / 20);
+            lifetimeServedCount += rawServedAmount;
+            syncUnlockedSlotsWithServedCount();
+            const newFoodMilestone = Math.floor(lifetimeServedCount / 20);
+
+            const milestonesCrossed = Math.max(0, newFoodMilestone - oldFoodMilestone);
+            if (milestonesCrossed > 0 && availableFoodCount < FOOD_TYPES.length) {
+                const foodsToUnlock = Math.min(milestonesCrossed, FOOD_TYPES.length - availableFoodCount);
+                const unlockedEmojis = [];
+
+                for (let i = 0; i < foodsToUnlock; i++) {
+                    const newFood = FOOD_TYPES[availableFoodCount];
+                    availableFoodCount++;
+                    unlockedEmojis.push(newFood.emoji);
+                }
+
+                if (unlockedEmojis.length > 0) {
+                    syncUnlockedSlotsWithFoodCount();
+                    updateCustomersCount();
+                    triggerNewFoodInflowSpeech(unlockedEmojis.join(' '));
+                }
+            }
+
+            clearedAnimalStages++;
+
+            if (multiplier > 1.0) {
+                showToast(`🔥 ${multiplier}倍ボーナス！ ${rawServedAmount}皿提供 → 追加${bonusOnly}皿！`);
+            }
+
+            // 結果画面は「実際に提供した皿数」を集計する。ボーナスは提供実績ではない。
+            const animal = customers[customerIndex].animal;
+            servedAnimalRecord[animal] = (servedAnimalRecord[animal] || 0) + rawServedAmount;
+
+            updateCustomersCount();
+            render();
+
+            }catch(err){
+                console.error('[lunch] 提供後の処理でつまずきました:', err);
+            }
+            // 交代は上の swapOnce（1秒後）が必ず行います
+        }
+
+        // バスケット補充
+        // 手元の皿5枚を材料として使い、盤面へ新しい皿を合計6枚追加する。
+        // 皿総数としては「-5 +6」で1枚増える。
+        function dispenseBasket() {
+            if (!isGameActive) return;
+
+            if (availablePlateCount < 1) {
+                showToast("お皿が足りません！（補充には1皿消費します）");
+                return;
+            }
+
+            availablePlateCount -= 1;
+
+            // 1回で12皿。開放中の全食材をできるだけ均等に配り、
+            // 🥕→🥦のような固定順・要求食材優先による偏りを作らない。
+            const currentFoods = FOOD_TYPES.slice(0, availableFoodCount);
+            const newPlates = [];
+            if (currentFoods.length > 0) {
+                const shuffledFoods = [...currentFoods].sort(() => Math.random() - 0.5);
+                for (let i = 0; i < 12; i++) {
+                    newPlates.push(createPlateItem(shuffledFoods[i % shuffledFoods.length].id));
+                }
+                newPlates.sort(() => Math.random() - 0.5);
+            }
+
+            const targetIndexes = [];
+            for (let i = 0; i < unlockedSlotCount; i++) {
+                if (!tableSlots[i]) tableSlots[i] = [];
+                targetIndexes.push(i);
+            }
+            targetIndexes.sort((a, b) => tableSlots[a].length - tableSlots[b].length);
+
+            newPlates.forEach((plate, idx) => {
+                const slotIndex = targetIndexes[idx % Math.max(1, targetIndexes.length)];
+                tableSlots[slotIndex].push(plate);
+            });
+
+            selectedSlot = null;
+            sound.playClank();
+            showToast("🧺 1皿消費して、12皿を均等に補充しました！");
+            render();
+            saveGameState();
+        }
+
+        // 皿置き場＋動物前の皿を一括で片づける。
+        // 右→左へ縦線を走らせ、その線を通過した皿から消える演出を行う。
+        let isCleaningUp = false;
+        let completionInProgress = new Set();
+
+        function getCleanupRequirement() {
+            // 4食材までの初心者ゾーンでは、詰まりから復帰できるよう
+            // 20皿で片づけ可能にする。5食材以降は従来どおり50皿。
+            return 50;
+        }
+
+        function cleanupAllPlates() {
+            if (!isGameActive || isCleaningUp) return;
+
+            const cleanupCost = getCleanupRequirement();
+            if (availablePlateCount < cleanupCost) {
+                showToast(`🧹 片づけには${cleanupCost}皿が必要です！`);
+                return;
+            }
+
+            isCleaningUp = true;
+            selectedSlot = null;
+
+            // 片づけで消えるのは、実際に盤面・動物前に存在する皿そのもの。
+            // cleanupCost は「片づけ可能になるための最低所持皿数」であり、
+            // 盤面の実皿を二重に引かない。
+            const boardPlateCount = tableSlots.reduce((sum, stack) =>
+                sum + (Array.isArray(stack) ? stack.length : 0), 0
+            ) + customers.reduce((sum, cust) =>
+                sum + (cust.counterStacks || []).reduce((s, stack) => s + (Array.isArray(stack) ? stack.length : 0), 0), 0
+            );
+            availablePlateCount = Math.max(0, availablePlateCount - boardPlateCount);
+
+            const app = document.getElementById('app');
+            const sweep = document.getElementById('cleanup-sweep');
+
+            sound.playClank();
+
+            // 現在表示されているすべての皿を取得し、画面上の位置から
+            // 右側ほど早く消えるように遅延時間を設定する。
+            const plates = app ? Array.from(app.querySelectorAll('.real-plate')) : [];
+            const appRect = app ? app.getBoundingClientRect() : { left: 0, width: 1 };
+
+            plates.forEach(plate => {
+                const rect = plate.getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const fromRight = Math.max(0, Math.min(1, (appRect.right - centerX) / Math.max(1, appRect.width)));
+                const delay = Math.round(90 + fromRight * 820);
+                plate.style.setProperty('--cleanup-delay', `${delay}ms`);
+                plate.classList.add('cleanup-target');
+            });
+
+            if (sweep) sweep.classList.add('active');
+
+            setTimeout(() => {
+                tableSlots = tableSlots.map((stack, i) => (i < unlockedSlotCount ? [] : null));
+                customers.forEach(cust => { cust.counterStack = []; cust.counterStacks = (cust.requestFoods || [cust.requestFood]).map(() => []); cust.completedRequests = (cust.requestFoods || [cust.requestFood]).map(() => false); cust.servedRequestAmounts = (cust.requestFoods || [cust.requestFood]).map(() => 0); });
+                selectedSlot = null;
+                isCleaningUp = false;
+
+                if (sweep) sweep.classList.remove('active');
+
+                sound.playPop();
+                showToast(`🧹 ${cleanupCost}皿消費！皿をすべて片づけました！`);
+                render();
+                saveGameState();
+            }, 1325);
+        }
+
+        function saveGameState() {
+            try {
+                const state = {
+                    plateDefinitionVersion: 6,
+                    availablePlateCount,
+                    lifetimeServedCount,
+                    unlockedSlotCount,
+                    availableFoodCount,
+                    clearedAnimalStages,
+                    selectedTimeLimit,
+                    gameTimer,
+                    servedAnimalRecord,
+                    secretSortUsed,
+                    tableSlots: tableSlots.map(stack => stack ? stack.map(item => item.id) : null),
+                    customers: customers.map(c => ({
+                        animal: c.animal,
+                        requestFoodIds: (c.requestFoods || [c.requestFood]).map(f => f.id),
+                        requestFoodId: c.requestFood ? c.requestFood.id : null,
+                        counterStacks: (c.counterStacks || [c.counterStack || []]).map(stack => stack.map(item => item.id)),
+                        completedRequests: c.completedRequests || (c.requestFoods || [c.requestFood]).map(() => false),
+                        servedRequestAmounts: c.servedRequestAmounts || (c.requestFoods || [c.requestFood]).map(() => 0),
+                        counterStack: (c.counterStack || []).map(item => item.id)
+                    }))
+                };
+                localStorage.setItem('edogawa_game_state', JSON.stringify(state));
+            } catch(e) {}
+        }
+
+        function loadGameState() {
+            try {
+                const raw = localStorage.getItem('edogawa_game_state');
+                if (!raw) return false;
+                const state = JSON.parse(raw);
+
+                // 旧版セーブは「提供済み皿」と「現在使える皿」が混在しているため、
+                // そのまま復元すると今回の定義を壊す。旧版は安全な初期資源へ戻す。
+                if (state.plateDefinitionVersion !== 6) {
+                    availablePlateCount = 10;
+                    lifetimeServedCount = 0;
+                    unlockedSlotCount = 3;
+                    availableFoodCount = 3;
+                    clearedAnimalStages = 0;
+                    servedAnimalRecord = {};
+                    secretSortUsed = false;
+                    remainingAnimals = [...ALL_ANIMALS].sort(() => Math.random() - 0.5);
+                    gameTimer = selectedTimeLimit;
+                    initBoard();
+                    return true;
+                }
+
+                availablePlateCount = Math.max(0, Number(state.availablePlateCount ?? 10));
+                lifetimeServedCount = Math.max(0, Number(state.lifetimeServedCount ?? 0));
+                unlockedSlotCount = state.unlockedSlotCount || 3;
+                availableFoodCount = Math.max(3, Math.min(state.availableFoodCount || 3, FOOD_TYPES.length));
+                clearedAnimalStages = state.clearedAnimalStages || 0;
+                selectedTimeLimit = (window.__EDOGAWA_SOLO ? 0 : 99);
+                gameTimer = state.gameTimer ?? selectedTimeLimit;
+                servedAnimalRecord = state.servedAnimalRecord || {};
+                secretSortUsed = !!state.secretSortUsed;
+
+                if (state.tableSlots && Array.isArray(state.tableSlots)) {
+                    tableSlots = state.tableSlots.map(stack => {
+                        if (!stack) return null;
+                        return stack.map(foodId => createPlateItem(foodId));
+                    });
+                }
+
+                // 保存データが古い場合も、現在の食材数に必要な置き場数へ補正する。
+                syncUnlockedSlotsWithServedCount();
+
+                if (state.customers && Array.isArray(state.customers)) {
+                    customers = state.customers.map(c => {
+                        const ids = Array.isArray(c.requestFoodIds) && c.requestFoodIds.length
+                            ? c.requestFoodIds
+                            : [c.requestFoodId];
+                        const foods = ids.map(id => getFoodInfo(id)).filter(Boolean);
+                        const stacks = Array.isArray(c.counterStacks)
+                            ? c.counterStacks.map(stack => (stack || []).map(foodId => createPlateItem(foodId)))
+                            : [(c.counterStack || []).map(foodId => createPlateItem(foodId))];
+                        return {
+                            animal: c.animal,
+                            requestFoods: foods.length ? foods : [FOOD_TYPES[0]],
+                            requestFood: foods[0] || FOOD_TYPES[0],
+                            counterStacks: stacks.length ? stacks : [[]],
+                            counterStack: stacks[0] || [],
+                            completedRequests: Array.isArray(c.completedRequests) ? c.completedRequests : foods.map(() => false),
+                            servedRequestAmounts: Array.isArray(c.servedRequestAmounts) ? c.servedRequestAmounts : foods.map(() => 0)
+                        };
+                    });
+                    customers = customers.slice(0, getTargetCustomerCount());
+                }
+
+                updateCustomersCount();
+                render();
+                return true;
+            } catch(e) {
+                return false;
+            }
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            if (!toast) return;
+            toast.innerText = msg;
+            toast.classList.remove('opacity-0');
+            toast.classList.add('opacity-100');
+            setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0');
+            }, 2000);
+        }
+
+        // UI描画
+        function updatePlateCountDisplay() {
+            const scoreEl = document.getElementById('score-count');
+            if (!scoreEl) return;
+            const count = Number.isFinite(Number(availablePlateCount))
+                ? Math.max(0, Math.floor(Number(availablePlateCount)))
+                : 0;
+            scoreEl.innerText = String(count);
+        }
+
+        function render() {
+            // ヘッダーの皿枚数は「現在使える未使用の皿」を表示する。
+            // render() の呼び出しタイミングに依存せず、必ず最新値へ同期する。
+            updatePlateCountDisplay();
+
+            const cleanupBtn = document.getElementById('cleanup-btn');
+            if (cleanupBtn) {
+                const cleanupRequirement = getCleanupRequirement();
+                cleanupBtn.disabled = availablePlateCount < cleanupRequirement || isCleaningUp;
+                cleanupBtn.classList.toggle('cleanup-btn-disabled', cleanupBtn.disabled);
+                cleanupBtn.title = cleanupBtn.disabled
+                    ? `${cleanupRequirement}皿必要です`
+                    : `${cleanupRequirement}皿消費して、すべての皿を片づけます`;
+                const cleanupCostEl = cleanupBtn.querySelector('[data-cleanup-cost]');
+                if (cleanupCostEl) cleanupCostEl.innerText = `${cleanupRequirement}皿消費`;
+            }
+
+            const progEl = document.getElementById('unlock-progress');
+            if (progEl) {
+                const nextFood = Math.min(20, (Math.floor(lifetimeServedCount / 20) + 1) * 20);
+                progEl.innerText = `${lifetimeServedCount} / ${nextFood}`;
+            }
+
+            // 1. カウンター動物エリアの描画。動物は最大3体、要求が2種類なら
+            // その動物の下に2つの皿置き場を持たせる。
+            const counterArea = document.getElementById('customer-area');
+            if (counterArea) {
+                counterArea.innerHTML = '';
+                const gapPositions = customers.length === 1 ? [50]
+                    : customers.length === 2 ? [25, 75]
+                    : [16.7, 50, 83.3];
+
+                let flatCounterIndex = 0;
+                customers.forEach((cust, cIdx) => {
+                    const foods = cust.requestFoods || (cust.requestFood ? [cust.requestFood] : [FOOD_TYPES[0]]);
+                    const stacks = cust.counterStacks || foods.map(() => []);
+                    const posPct = gapPositions[cIdx] || 50;
+                    const custEl = document.createElement('div');
+                    custEl.className = 'absolute bottom-0 transform -translate-x-1/2 flex flex-col items-center justify-end h-full z-10 w-28';
+                    custEl.style.left = `${posPct}%`;
+
+                    const completedRequests = cust.completedRequests || [];
+                    const baseCounterIndex = flatCounterIndex;
+                    const requestHtml = foods.map((food, rIdx) => {
+                        const stack = stacks[rIdx] || [];
+                        const slotIndex = baseCounterIndex + rIdx;
+                        const isCompleted = completedRequests[rIdx] === true;
+                        const isSelected = selectedSlot && selectedSlot.type === 'counter' && selectedSlot.index === slotIndex;
+                        const liftedCount = isSelected ? selectedSlot.count : 0;
+                        const bubble = `<div class="animal-request-bubble ${isCompleted ? 'animal-request-complete' : ''}"><span class="text-sm">${food.emoji}</span><span>${isCompleted ? '完食！' : `${stack.length}/10`}</span></div>`;
+                        const stackHtml = isCompleted ? '✅' : (stack.length > 0 ? renderPlateStackHTML(stack, liftedCount) : `<span class="text-[8px] font-extrabold text-amber-900/50">${food.emoji}のみ</span>`);
+                        return `<div class="animal-request-unit"><div class="animal-bubble-row">${bubble}</div><div id="counter-slot-${slotIndex}" class="animal-plate-slot counter-slot-tall relative flex items-center justify-center ${isCompleted ? '' : 'cursor-pointer'}">${stackHtml}</div></div>`;
+                    }).join('');
+                    flatCounterIndex += foods.length;
+
+                    const totalPlates = stacks.reduce((sum, stack) => sum + (stack ? stack.length : 0), 0);
+                    const emotionEmoji = getAnimalEmotionEmoji(totalPlates);
+                    custEl.innerHTML = `<div class="animal-request-bubbles">${foods.map((food,rIdx)=>{const stack=stacks[rIdx]||[];const done=completedRequests[rIdx]===true;return `<div class="animal-request-unit"><div class="animal-request-bubble ${done?'animal-request-complete':''}"><span class="text-sm">${food.emoji}</span><span>${done?'完食!':`${stack.length}/10`}</span></div></div>`;}).join('')}</div><div class="animal-figure-wrap"><div class="text-3xl md:text-4xl filter drop-shadow-md select-none animal-enter">${cust.animal}${emotionEmoji ? `<span class="text-sm align-top">${emotionEmoji}</span>` : ''}</div></div><div class="animal-plate-row">${foods.map((food,rIdx)=>{const stack=stacks[rIdx]||[];const slotIndex=baseCounterIndex+rIdx;const sel=selectedSlot&&selectedSlot.type==='counter'&&selectedSlot.index===slotIndex;const lift=sel?selectedSlot.count:0;const done=completedRequests[rIdx]===true;const stackHtml=done?'✅':(stack.length>0?renderPlateStackHTML(stack,lift):`<span class="text-[8px] font-extrabold text-amber-900/50">${food.emoji}のみ</span>`);return `<div class="animal-request-unit"><div id="counter-slot-${slotIndex}" class="animal-plate-slot counter-slot-tall relative flex items-center justify-center ${done?'':'cursor-pointer'}">${stackHtml}</div></div>`;}).join('')}</div>`;
+                    custEl.querySelectorAll('[id^="counter-slot-"]').forEach(el => {
+                        const idx = Number(el.id.replace('counter-slot-', ''));
+                        el.onclick = () => handleSlotClick('counter', idx);
+                    });
+                    counterArea.appendChild(custEl);
+                });
+            }
+
+            // 2. 下部皿置き場（3行4列グリッド + 右下に吹き出し＆バスケット）
+            const tableGrid = document.getElementById('table-slots');
+            if (tableGrid) {
+                tableGrid.innerHTML = '';
+
+                // スロット 0〜9 の10個を描画
+                for (let i = 0; i < 10; i++) {
+                    const slotEl = document.createElement('div');
+                    const isLocked = i >= unlockedSlotCount;
+                    const isSelected = selectedSlot && selectedSlot.type === 'table' && selectedSlot.index === i;
+                    const stack = tableSlots[i];
+                    const liftedCount = isSelected ? selectedSlot.count : 0;
+
+                    const canUnlockThis = canUnlockTableSlot(i);
+
+                    if (isLocked) {
+                        slotEl.className = `slot-base rounded-2xl h-[70px] flex flex-col items-center justify-center text-amber-900/80 ${canUnlockThis ? 'ready-unlock cursor-pointer' : 'bg-black/10'}`;
+                        slotEl.innerHTML = canUnlockThis ? `
+                            <span class="text-base animate-bounce">🔓</span>
+                            <span class="text-[9px] font-black text-amber-900">タップでアンロック</span>
+                        ` : `
+                            <span class="text-sm">🔒</span>
+                            <span class="text-[9px] font-bold">提供実績${getTableSlotUnlockRequirement(i)}皿で解放可能</span>
+                        `;
+                    } else {
+                        slotEl.className = 'slot-base relative rounded-2xl h-[70px] flex flex-col items-center justify-center cursor-pointer transition-all';
+
+                        if (stack && stack.length > 0) {
+                            slotEl.innerHTML = renderPlateStackHTML(stack, liftedCount);
+                        } else {
+                            slotEl.innerHTML = `<span class="text-xs text-amber-900/40 font-bold">空</span>`;
+                        }
+                    }
+
+                    slotEl.onclick = () => handleSlotClick('table', i);
+                    tableGrid.appendChild(slotEl);
+                }
+
+                // グリッドの 11枠目（3行目Column 3）: 吹き出し（右下の皿置き場枠内）
+                const speechCell = document.createElement('div');
+                speechCell.className = 'basket-speech-cell col-span-1 h-[70px] flex items-center justify-center z-30';
+
+                const speechTextHtml = basketSpeechState === "new_food" 
+                    ? basketSpeechTextCustom 
+                    : `食材提供<br>（１皿消費）`;
+
+                speechCell.innerHTML = `
+                    <div id="basket-speech" class="basket-speech-bubble px-1 py-0.5 text-[9px] font-black leading-tight text-center w-full">
+                        ${speechTextHtml}
+                    </div>
+                `;
+                tableGrid.appendChild(speechCell);
+
+                // グリッドの 12枠目（3行目Column 4）: バスケット（🧺）
+                const basketCell = document.createElement('div');
+                basketCell.className = 'col-span-1 h-[70px] flex items-center justify-center z-20';
+                basketCell.innerHTML = `
+                    <button id="dispense-btn" onclick="dispenseBasket()" class="p-0.5 rounded-2xl transition-transform active:scale-95 flex items-center justify-center">
+                        <span class="text-4xl md:text-5xl filter drop-shadow-md">🧺</span>
+                    </button>
+                `;
+                tableGrid.appendChild(basketCell);
+            }
+        }
+
+        // 皿スタックのリアルなHTML描画
+        function renderPlateStackHTML(stack, liftedCount = 0) {
+            const total = stack.length;
+            const remainingCount = total - liftedCount;
+            const stepY = 3.5;
+            let htmlStr = `<div class="counter-plate-stack relative w-14 h-14 flex items-center justify-center">`;
+
+            for (let idx = 0; idx < total; idx++) {
+                const item = stack[idx];
+                const isLifted = idx >= remainingCount;
+                const bottomPos = isLifted ? (idx * stepY + 30) : (idx * stepY);
+                const isTopOfRemaining = idx === remainingCount - 1;
+                const isTopOfLifted = idx === total - 1;
+                const showLabel = (isTopOfRemaining && remainingCount > 0) || (isTopOfLifted && liftedCount > 0);
+                // 通常の積み重ねは残っている皿数、持ち上げ中の山は
+                // 実際に持ち上げている皿数だけを表示する。
+                const displayCount = isLifted ? liftedCount : remainingCount;
+                const foodInfo = getFoodInfo(item.id);
+                htmlStr += `
+                    <div class="real-plate w-12 h-9 ${foodInfo.plateBg} border-2 ${foodInfo.plateBorder} flex items-center justify-center ${isLifted ? 'lifted-plate-group' : ''}" style="bottom: ${bottomPos}px;">
+                        <div class="real-plate-inner">
+                            ${showLabel ? `<div class="plate-food-label-inline"><span class="text-lg">${foodInfo.emoji}</span><span class="plate-food-count">${displayCount}</span></div>` : ''}
+                        </div>
+                    </div>`;
+            }
+            htmlStr += `</div>`;
+            return htmlStr;
+        }
+
+        // シェフのヒント：3体・4〜5枠の段階では、要求食材の場所を教える。
+        function giveChefHint() {
+            const candidates = [];
+            customers.forEach(customer => {
+                (customer.requestFoods || []).forEach(food => {
+                    for (let i = 0; i < unlockedSlotCount; i++) {
+                        const stack = tableSlots[i] || [];
+                        if (stack.some(plate => plate.id === food.id)) {
+                            candidates.push({ customer, food, slotIndex: i });
+                            break;
+                        }
+                    }
+                });
+            });
+
+            const sloganEl = document.getElementById('chef-slogan-text');
+            if (!candidates.length) {
+                if (sloganEl) sloganEl.innerText = '今は教えられる食材皿がないみたい！';
+                setTimeout(() => { if (sloganEl) sloganEl.innerText = '準備OK！'; }, 2500);
+                return;
+            }
+
+            const hint = candidates[Math.floor(Math.random() * candidates.length)];
+            if (sloganEl) sloganEl.innerText = `${hint.customer.animal}の${hint.food.emoji}はあそこにあるね`;
+
+            const tableGrid = document.getElementById('table-slots');
+            if (tableGrid) {
+                const cells = tableGrid.children;
+                const cell = cells[hint.slotIndex];
+                if (cell) cell.classList.add('hint-plate-target');
+                setTimeout(() => {
+                    if (cell) cell.classList.remove('hint-plate-target');
+                }, 4200);
+            }
+            setTimeout(() => { if (sloganEl) sloganEl.innerText = '準備OK！'; }, 4200);
+        }
+
+        // 裏技：3体×2皿置き場（計6枠）が揃った時だけ1回使える自動整理。
+        function handleChefSecret() {
+            if (!isGameActive || isCleaningUp || secretSortUsed) return;
+
+            const totalCounterSlots = getTotalCounterSlotCount();
+            const ready = customers.length === 3 && totalCounterSlots === 6;
+
+            // 4〜5枠の段階では、シェフが場所を教えてくれる。
+            if (customers.length === 3 && totalCounterSlots >= 4 && totalCounterSlots <= 5) {
+                giveChefHint();
+                return;
+            }
+
+            if (!ready) return;
+
+            secretSortUsed = true;
+            sound.playPiroriro();
+            const sloganEl = document.getElementById('chef-slogan-text');
+            if (sloganEl) sloganEl.innerText = '特別に食材皿を整理してあげるね♪';
+
+            const overlay = document.createElement('div');
+            overlay.className = 'secret-flash-overlay';
+            document.body.appendChild(overlay);
+
+            // まずテーブルの皿を食材別にまとめる。
+            const groups = new Map();
+            for (let i = 0; i < unlockedSlotCount; i++) {
+                const stack = tableSlots[i] || [];
+                stack.forEach(plate => {
+                    if (!groups.has(plate.id)) groups.set(plate.id, []);
+                    groups.get(plate.id).push(plate);
+                });
+                tableSlots[i] = [];
+            }
+
+            // 動物が要求している食材は、該当する動物皿へ全量自動提供。
+            customers.forEach((customer, cIdx) => {
+                (customer.requestFoods || []).forEach((food, rIdx) => {
+                    if (customer.completedRequests?.[rIdx]) return;
+                    const source = groups.get(food.id) || [];
+                    if (!customer.counterStacks) customer.counterStacks = [];
+                    if (!customer.counterStacks[rIdx]) customer.counterStacks[rIdx] = [];
+                    while (source.length) customer.counterStacks[rIdx].push(source.pop());
+                    customer.counterStack = customer.counterStacks[0] || [];
+                    if (customer.counterStacks[rIdx].length >= 10) {
+                        const amount = getTopContinuousCount(customer.counterStacks[rIdx]);
+                        customer.servedRequestAmounts[rIdx] = amount;
+                        customer.completedRequests[rIdx] = true;
+                        customer.counterStacks[rIdx] = [];
+                    }
+                });
+            });
+
+            // 残った皿は食材別のまとまりを保ったまま再配置。
+            let slot = 0;
+            for (const [, plates] of groups) {
+                while (plates.length) {
+                    if (slot >= unlockedSlotCount) slot = 0;
+                    const chunk = plates.splice(0, plates.length);
+                    tableSlots[slot].push(...chunk);
+                    slot++;
+                }
+            }
+
+            // 自動提供で完食条件を満たした動物は通常の完食処理へ。
+            const completions = [];
+            customers.forEach((customer, cIdx) => {
+                if ((customer.requestFoods || []).length === 2 && (customer.completedRequests || []).every(Boolean)) completions.push(cIdx);
+            });
+            render();
+            saveGameState();
+            setTimeout(() => {
+                overlay.remove();
+                completions.forEach(cIdx => {
+                    const customer = customers[cIdx];
+                    const rawAmount = (customer.servedRequestAmounts || []).reduce((sum, n) => sum + (n || 0), 0);
+                    if (rawAmount >= 20) triggerUnlockSuccess(cIdx, rawAmount);
+                });
+            }, 800);
+        }
+</script>
+
+
+
+<script id="edogawa-common-start-bridge">
+window.__EDOGAWA_COMMON_START_SENT=false;
+(function(){
+  // 親から「スタート」の合図が来たら、開始ボタンを押してゲームを始める。
+  // 実際に押せるまで最大12秒くりかえし探します（以前は1回で諦めていました）。
+  // 【v99】このゲームは「続きから／最初から」を選ぶ画面なので、
+  //        親からの合図では押しません（一瞬で消えてしまうため）。
+  var IDS=[];                 // このゲームの開始ボタン（自動では押しません）
+  var MODALS=["start-modal"];           // このゲームの開始モーダル
+  var RE=/(ゲーム開始|ゲームスタート|スタート|始める|開始|出発|プレイ|勤務開始|業務を開始|離陸|ミッション|とじる|閉じる|すくい始める|はじめる|OK)/;
+  var timer=null, tries=0, asked=false;
+  function shown(el){
+    if(!el) return false;
+    try{
+      var cs=getComputedStyle(el);
+      if(cs.display==='none'||cs.visibility==='hidden'||cs.opacity==='0') return false;
+      if(el.classList.contains('hidden')||el.classList.contains('opacity-0')) return false;
+      return true;
+    }catch(e){ return false; }
+  }
+  function clickable(el){ return !!el && !el.disabled && shown(el); }
+  function pick(){
+    var i,el;
+    for(i=0;i<IDS.length;i++){ el=document.getElementById(IDS[i]); if(clickable(el)) return el; }
+    var all=[].slice.call(document.querySelectorAll('button,[role="button"]')).filter(clickable);
+    for(i=0;i<all.length;i++){
+      if(RE.test(String(all[i].innerText||all[i].textContent||'').replace(/\s+/g,''))) return all[i];
+    }
+    // 最後の手段：開始モーダルの中にある最後のボタン（たいてい主ボタン）
+    for(i=0;i<MODALS.length;i++){
+      var m=document.getElementById(MODALS[i]);
+      if(!shown(m)) continue;
+      var bs=[].slice.call(m.querySelectorAll('button,[role="button"]')).filter(clickable);
+      if(bs.length) return bs[bs.length-1];
+    }
+    return null;
+  }
+  function attempt(){
+    // 【v102b】このゲームだけは、親の合図でボタンを押しません。
+    //   「続きから／最初から」を選ぶ画面なので、押してしまうと
+    //   選ぶ間もなく始まってしまいます。
+    //   さらに、2回目以降は「はじめる」が無く「続きから／最初から」に
+    //   なるため、下の文字さがしが画面の別のボタン（結果表示など）を
+    //   押してしまい、ゲームが始まらないまま終了＝あみだくじへ、という
+    //   不具合が起きていました。何もしないのが正解です。
+    //   このゲームは自分のカウントダウン（8秒）で必ず始まります。
+    if (timer) { clearInterval(timer); timer = null; }
+    return true;        // 「用は済んだ」として、くりかえしを止めます
+  }
+  window.addEventListener('message',function(e){
+    var d=e.data||{};
+    if(d.type!=='EDOGAWA_COMMON_MINIGAME_START' && !(d.type==='EDOGAWA_AUTO_START'&&d.auto)) return;
+    if(window.__EDOGAWA_COMMON_START_SENT||asked) return;
+    asked=true; tries=0;
+    if(attempt()) return;
+    timer=setInterval(attempt,200);
+  });
+})();
+</script>
+
+<script id="edogawa-common-result-bridge">
+(function(){
+  'use strict';
+  const GAME="lunch";
+  const resultIds=["result-modal"];
+  function visible(el){if(!el)return false;const cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&!el.classList.contains('hidden')&&!el.classList.contains('opacity-0');}
+  function findResult(){let first=null;for(const id of resultIds){const el=document.getElementById(id);if(!el)continue;if(!first)first=el;if(visible(el)||el.classList.contains('show')||el.classList.contains('active'))return el;}return first;}
+  function fmt(n){n=Math.round(Number(n)||0);return n<0?`-￥${Math.abs(n).toLocaleString('ja-JP')}`:`￥${n.toLocaleString('ja-JP')}`;}
+  function ensureInfo(d){const modal=findResult();if(!modal)return;let box=modal.querySelector('.edogawa-common-result-info');if(!box){box=document.createElement('div');box.className='edogawa-common-result-info';const bs=modal.querySelectorAll('button');const last=bs.length?bs[bs.length-1]:null;if(last&&last.parentNode)last.parentNode.insertBefore(box,last);else modal.appendChild(box);}const reward=Number(d.reward??d.prize??0),money=Number(d.money??0),delta=Number(d.delta??reward);const rewardText=reward>0?`＋${fmt(reward)}`:fmt(reward);const deltaText=delta>0?`＋${fmt(delta)}`:fmt(delta);box.innerHTML=`<div class="r"><span class="k">賞金・報酬</span><span class="v reward">${rewardText}</span></div>`+`<div class="r"><span class="k">今回の収支</span><span class="v delta${delta<0?' minus':''}">${deltaText}</span></div>`+`<div class="r"><span class="k">所持金</span><span class="v money">${fmt(money)}</span></div>`+`<div class="who">${d.playerName||'プレイヤー'}</div>`;}
+  function revealExistingResult(d){
+    if(GAME==='hide'){
+      const rm=document.getElementById('resultModal');
+      if(rm){rm.style.display='block';rm.classList.add('show');const tx=document.getElementById('resultText');if(tx)tx.innerHTML=`${d.success===false?'時間切れ':'結果'}：<b>${String(d.detail||'').replace(/[<>]/g,'')}</b>`;ensureInfo(d);return;}
+      const lm=document.getElementById('loading');if(lm){lm.style.display='flex';ensureInfo(d);}
+      return;
+    }
+    const modal=findResult();if(!modal)return;
+    modal.classList.remove('hidden');modal.classList.add('show');modal.classList.add('active');
+    if(GAME==='delivery'){document.getElementById('result-emoji')?.replaceChildren(document.createTextNode(d.success===false?'⚠️':'🎉'));document.getElementById('result-title')?.replaceWith(Object.assign(document.getElementById('result-title').cloneNode(true),{textContent:d.success===false?'配達終了':'配達クリア！'}));document.getElementById('retry-btn')?.classList.add('hidden');document.getElementById('res-next-info')?.classList.add('hidden');document.getElementById('hud-overlay')?.classList.add('hidden');}
+    if(GAME==='kanken'){document.getElementById('start-modal')?.classList.add('hidden');const sc=document.getElementById('final-score-display');if(sc)sc.innerHTML=`${Number(d.score)||0} <span class="text-base text-slate-600">点</span>`;}
+    ensureInfo(d);
+  }
+  function postResult(d){try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_RESULT',game:GAME,score:Number(d.score)||0,delta:Number(d.delta??d.reward)||0,prize:Number(d.reward??d.prize)||0,success:d.success!==false,detail:d.detail||'CPU自動結果'},'*')}catch(e){}}
+  function showCpuResult(d){revealExistingResult(d);postResult(d);}
+  function hideAndNotify(){
+    if(GAME==='hide'){document.getElementById('loading')?.style.setProperty('display','none');const rm=document.getElementById('resultModal');if(rm){rm.classList.remove('show');rm.style.display='none';}}
+    else if(GAME==='bus'){document.getElementById('modal-clear')?.classList.add('hidden');document.getElementById('modal-gameover')?.classList.add('hidden');}
+    else if(GAME==='kingyo'){document.getElementById('kingyo-result-screen')?.classList.add('hidden');document.getElementById('game-over-overlay')?.classList.add('hidden');}
+    else {const modal=findResult();if(modal){modal.classList.add('hidden');modal.classList.remove('show');modal.classList.remove('active');modal.style.display='none';}}
+    try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_CLOSE',game:GAME},'*')}catch(e){}
+  }
+  window.addEventListener('message',function(e){const d=e.data||{};if(d.type==='EDOGAWA_COMMON_RESULT_INFO'&&d.game===GAME){ensureInfo(d);return;}if(d.type==='EDOGAWA_COMMON_CPU_RESULT'&&d.game===GAME){showCpuResult(d);return;}if(d.type==='EDOGAWA_COMMON_RESULT_CLOSE'&&d.game===GAME)hideAndNotify();});
+})();
+</script>
+
+<script id="edogawa-modal-ghost">
+(function(){
+  'use strict';
+  // v140: 双六に組み込んで遊ぶときは、このゲーム自身の「開始」「結果」モーダルを
+  //   画面の外へ逃がします。親（双六）が共通のモーダル（✕＋プログレスバー）を
+  //   出すので、子のモーダルが一瞬ちらつくのを防ぎます。
+  //   ※押せる状態は保つので、親からの自動スタートはこれまでどおり動きます。
+  if (window.parent === window) return;
+  var START = ["start-modal"];
+  var RESULT = ["result-modal"];
+  var SHARED = START.some(function(x){ return RESULT.indexOf(x) >= 0; });
+  var st = document.createElement('style');
+  st.textContent = '.edo-mg-ghost{position:fixed !important;left:-20000px !important;top:0 !important;'
+    + 'width:100vw !important;height:100vh !important;pointer-events:none !important;}';
+  (document.head || document.documentElement).appendChild(st);
+  var phase = 'start';
+  function set(list, on){
+    for (var i = 0; i < list.length; i++){
+      var el = document.getElementById(list[i]);
+      if (!el) continue;
+      if (on) el.classList.add('edo-mg-ghost'); else el.classList.remove('edo-mg-ghost');
+    }
+  }
+  function apply(){
+    if (phase === 'start' || phase === 'result'){ set(START, true); set(RESULT, true); return; }
+    set(START, true);                       // 開始モーダルはもう出しません
+    set(RESULT, !SHARED);                   // 兼用の画面は、結果が出るまでそのまま
+  }
+  apply();
+  setInterval(apply, 120);
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || (d.type === 'EDOGAWA_AUTO_START' && d.auto)){
+      setTimeout(function(){ if (phase === 'start'){ phase = 'play'; apply(); } }, 700);
+      return;
+    }
+    if (d.type === 'EDOGAWA_COMMON_RESULT_INFO' || d.type === 'EDOGAWA_COMMON_CPU_RESULT'){
+      phase = 'result'; apply(); return;
+    }
+  });
+  window.__EDOGAWA_MODAL_GHOST = function(){ return {phase: phase, start: START, result: RESULT}; };
+})();
+</script>
+
+<script id="edogawa-lunch-v151">
+(function(){
+  'use strict';
+  // 【ver1.0.12】双六から「はじめ」の合図が来たら、すぐに始めます。
+  //   これまでは、このゲーム自身の8秒カウントダウンを待っていたため、
+  //   双六の開始モーダル（3秒）が閉じたあと、何も起きない時間が
+  //   5秒ほどありました。その待ち時間をなくします。
+  //   ※ボタンは「続きから」だけなので、選び間違いは起きません。
+  if (window.parent === window) return;
+  var done = false;
+  function go(){
+    if (done) return;
+    if (window.__EDOGAWA_LUNCH_STARTED) { done = true; return; }
+    var m = document.getElementById('start-modal');
+    if (!m) return;
+    var b = document.getElementById('lunch-start-continue') || document.getElementById('lunch-start-new');
+    if (!b) return;
+    done = true;
+    try { b.click(); } catch(e){}
+  }
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || d.type === 'EDOGAWA_AUTO_START'){
+      go();
+      setTimeout(go, 150);          // 画面の用意が間に合わなかったときのために
+      setTimeout(go, 600);
+    }
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"quiz",d2:false};</script><script src="mg/mg-common.js?v=1.8.1"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=(window.parent!==window);</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>江戸川クイズ</title>
+<!--
+  【ver1.6.2】江戸川クイズ（★マス）。これまで sugoroku.html の中にあったものを、ミニゲーム（minigames.html?game=quiz）に移しました。
+   ・アナウンサー（女性の声）が問題を読み上げ、三択で答えます。読み上げ中に選んだ答えは、読み終わったら確定します
+   ・双六から：親が「EDOGAWA_QUIZ_SETUP」（賞金・読み上げ）を送り、「EDOGAWA_COMMON_MINIGAME_START」で始めます。
+     答えたら「EDOGAWA_MINIGAME_RESULT」（delta＝賞金、correct）を送り、結果を見せてから「EDOGAWA_MINIGAME_CLOSE」
+   ・おまかせ／離脱（EDOGAWA_AUTO_START auto:true）のときは、読み上げのあとランダムに答えます
+   ・ミニゲーム集（単体・solo）では、10問連続で遊べます（正解ごとに賞金）
+   ・問題集：sugoroku-data と同じ場所の quiz_data.json（読めなければ内蔵の問題）
+-->
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#020617;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif;-webkit-text-size-adjust:100%}
+  body{display:flex;align-items:center;justify-content:center;padding:12px}
+  .card{position:relative;width:min(448px,100%);max-height:calc(100dvh - 24px);overflow-y:auto;background:#0f172a;border:2px solid rgba(245,158,11,.6);border-radius:26px;box-shadow:0 24px 60px rgba(0,0,0,.55)}
+  .hidden{display:none!important}
+  #start-modal{padding:26px 20px;text-align:center}
+  #start-modal .e{font-size:64px;line-height:1}
+  #start-modal h1{margin:10px 0 6px;font-size:22px;font-weight:900;color:#fcd34d}
+  #start-modal p{margin:0;font-size:13.5px;color:#cbd5e1;line-height:1.75}
+  #start-modal .prize{margin-top:12px;display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.4);color:#fbbf24;font-weight:900;font-size:14px}
+  #start-modal .cd{margin-top:14px;font-size:13px;color:#94a3b8;font-weight:800}
+  .go-btn{margin-top:16px;width:100%;border:0;border-radius:14px;padding:14px;background:linear-gradient(90deg,#f59e0b,#d97706);color:#0f172a;font-weight:900;font-size:17px}
+  #q-screen{padding:20px;text-align:center}
+  .ttl{display:flex;align-items:center;justify-content:center;gap:6px;color:#fcd34d;font-weight:900;font-size:14px}
+  .ttl .n{color:#94a3b8;font-size:12px;margin-left:4px}
+  #status{font-size:13.5px;color:#cbd5e1;margin-top:8px;min-height:20px}
+  .badges{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .badges span{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:800;font-size:12px}
+  #genre{background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);color:#fbbf24}
+  #diff{background:#1e293b;border:1px solid #334155;color:#cbd5e1}
+  #diff:empty{display:none}
+  #question{text-align:left;font-size:21px;font-weight:900;color:#fff;line-height:1.65;padding:16px 0}
+  #options{display:flex;flex-direction:column;gap:8px}
+  .opt{width:100%;text-align:left;padding:12px 16px;border-radius:12px;border:2px solid #334155;background:rgba(2,6,23,.6);color:#fff;font-weight:800;font-size:16px;line-height:1.45;transition:border-color .15s,background .15s}
+  .opt.wait{opacity:.78}
+  .opt.pick{border-color:#f59e0b!important;background:rgba(245,158,11,.18)!important;opacity:1}
+  .opt:disabled{opacity:.6}
+  .opt.correct{border-color:#10b981!important;background:rgba(16,185,129,.25)!important;opacity:1}
+  .opt.wrong{border-color:#ef4444!important;background:rgba(239,68,68,.25)!important;opacity:1}
+  #r-screen{padding:24px 20px;min-height:340px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+  #r-player{font-size:14px;font-weight:800;color:#cbd5e1}
+  #r-icon{font-size:120px;line-height:1;font-weight:900}
+  #r-icon.ok{color:#ef4444}#r-icon.ng{color:#3b82f6}
+  .r-k{color:#fcd34d;font-weight:900;font-size:17px;margin-top:6px}
+  #r-answer{color:#fff;font-weight:900;font-size:23px;margin-top:6px;line-height:1.4;padding:0 8px}
+  #r-chosen{font-size:15px;font-weight:800;color:#cbd5e1;margin-top:6px}
+  #r-text{font-size:18px;font-weight:900;margin-top:10px}
+  #r-text.ok{color:#f87171}#r-text.ng{color:#60a5fa}
+  .mp{width:100%;max-width:340px;margin:12px auto 0;padding:4px 14px;border-radius:16px;background:rgba(2,6,23,.6);border:1px solid rgba(245,158,11,.3);text-align:left}
+  .mp .r{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:8px 0}
+  .mp .r+.r{border-top:1px solid rgba(148,163,184,.22)}
+  .mp .k{font-size:12px;font-weight:900;color:#94a3b8}
+  .mp .v{font-size:20px;font-weight:900;white-space:nowrap}
+  .mp .v.plus{color:#34d399}.mp .v.zero{color:#cbd5e1}.mp .v.money{color:#fbbf24;font-size:18px}
+  #r-close{margin-top:18px;width:100%;max-width:320px;border:0;border-radius:14px;padding:13px;background:linear-gradient(90deg,#f59e0b,#d97706);color:#0f172a;font-weight:900;font-size:16px}
+  #r-close .s{font-size:12px;font-weight:800;opacity:.8}
+  #final{padding:26px 20px;text-align:center}
+  #final .e{font-size:60px}
+  #final h2{margin:8px 0;color:#fcd34d;font-size:22px}
+  #final .sc{font-size:30px;font-weight:900;color:#fff}
+</style>
+<style id="edo-noshift">.card{min-height:min(664px,calc(100dvh - 24px))}</style>
+</head>
+<body>
+<div class="card">
+  <div id="start-modal">
+    <div class="e">🧠</div>
+    <h1>江戸川クイズ</h1>
+    <p>アナウンサーが問題を読み上げます。<br>三択から正しい答えを選んでください。<br>読み上げ中に選んだ答えは、読み終わると確定します。</p>
+    <div class="prize" id="sm-prize">正解で 賞金 ＋￥50,000</div>
+    <div class="cd" id="sm-cd">まもなく始まります…</div>
+    <button type="button" class="go-btn hidden" id="sm-go">はじめる</button>
+  </div>
+  <div id="q-screen" class="hidden">
+    <div class="ttl"><span>🧠</span><span>江戸川クイズ</span><span class="n" id="q-no"></span></div>
+    <div id="status">アナウンサーが問題を読み上げます</div>
+    <div class="badges"><span id="genre"></span><span id="diff"></span></div>
+    <p id="question"></p>
+    <div id="options"></div>
+  </div>
+  <div id="r-screen" class="hidden">
+    <div id="r-player"></div>
+    <div id="r-icon">〇</div>
+    <div class="r-k">答え</div>
+    <div id="r-answer"></div>
+    <div id="r-chosen"></div>
+    <div id="r-text"></div>
+    <div id="r-money" class="mp"></div>
+    <button type="button" id="r-close">閉じる</button>
+  </div>
+  <div id="final" class="hidden">
+    <div class="e">🏆</div>
+    <h2>江戸川クイズ 結果</h2>
+    <div class="sc" id="f-score"></div>
+    <div id="f-money" class="mp"></div>
+    <button type="button" class="go-btn" id="f-close">閉じる</button>
+  </div>
+</div>
+<script>
+(function(){
+  'use strict';
+  var SOLO = !!window.__EDOGAWA_SOLO, CTRL = !!window.__EDOGAWA_PARENT_CONTROLLED;
+  var TOTAL = SOLO ? 10 : 1;          // ミニゲーム集では10問連続
+  var S = { prize:50000, speech:true, auto:false, name:'あなた', avatar:'🙂', started:false, no:0, correct:0, sum:0, done:false, money:null };
+  var Q = { pool:null, recent:[], cur:null, answered:false, enabled:false, pending:null, timers:[] };
+  var $ = function(id){ return document.getElementById(id); };
+  var yen = function(v){ v = Math.round(Number(v) || 0); return (v < 0 ? '-￥' : '￥') + Math.abs(v).toLocaleString('ja-JP'); };
+  var esc = function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); };
+  function post(m){ try{ m.game = 'quiz'; if(window.parent !== window) window.parent.postMessage(m, '*'); }catch(e){} }
+  function later(fn, ms){ var t = setTimeout(fn, ms); Q.timers.push(t); return t; }
+
+  // ── 音（ジャジャン♪・正解・不正解） ──
+  var ctx = null;
+  function tone(f, type, dur, g){ try{ ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if(ctx.state === 'suspended') ctx.resume();
+    var o = ctx.createOscillator(), v = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, ctx.currentTime);
+    v.gain.setValueAtTime(g, ctx.currentTime); v.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur); o.connect(v); v.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + dur); }catch(e){} }
+  var sound = {
+    fanfare:function(){ tone(587.33,'triangle',.16,.2); tone(880,'triangle',.16,.14); setTimeout(function(){ tone(783.99,'triangle',.55,.2); tone(1174.66,'triangle',.55,.15); tone(1567.98,'sine',.55,.1); }, 210); },
+    correct:function(){ tone(880,'sine',.1,.14); setTimeout(function(){ tone(1174.66,'sine',.1,.14); }, 90); setTimeout(function(){ tone(1567.98,'sine',.28,.16); }, 180); },
+    wrong:function(){ tone(180,'square',.16,.13); setTimeout(function(){ tone(110,'sawtooth',.28,.12); }, 120); }
+  };
+
+  // ── 問題集 ──
+  var FALLBACK = [
+    { genre:'江戸川区の名所', difficulty:'カンタン', question:'江戸川区にあるタワーホール船堀の展望室がある建物はどれでしょう？', options:['船堀タワー','東京タワー','スカイツリー'], answer:'船堀タワー' },
+    { genre:'江戸川区の地理', difficulty:'カンタン', question:'江戸川区の東側を流れる大きな川はどれでしょう？', options:['江戸川','多摩川','隅田川'], answer:'江戸川' },
+    { genre:'江戸川区の豆知識', difficulty:'カンタン', question:'江戸川区の区名の由来となった川はどれでしょう？', options:['江戸川','荒川','神田川'], answer:'江戸川' },
+    { genre:'江戸川区の名所', difficulty:'カンタン', question:'葛西臨海公園があるのは江戸川区のどの方面でしょう？', options:['南部','北部','西部'], answer:'南部' }
+  ];
+  var poolP = (function(){
+    var urls = ['https://shulavan.github.io/data/quiz_data.json', '../data/quiz_data.json', './quiz_data.json', 'https://shulavan.github.io/games/quiz_data.json'];
+    function pick(d){ var a = Array.isArray(d) ? d : (d && (Array.isArray(d.questions) ? d.questions : Array.isArray(d.data) ? d.data : null));
+      a = (a || []).filter(function(q){ return q && q.question && Array.isArray(q.options) && q.options.length >= 2; }); return a.length ? a : null; }
+    return new Promise(function(res){
+      (function next(i){
+        if(i >= urls.length){ res(FALLBACK); return; }
+        try{ fetch(urls[i], { cache:'force-cache' }).then(function(r){ if(!r.ok) throw 0; return r.json(); }).then(function(d){ var a = pick(d); if(!a) throw 0; res(a); }).catch(function(){ next(i + 1); }); }
+        catch(e){ next(i + 1); }
+      })(0);
+    }).then(function(a){ Q.pool = a; return a; });
+  })();
+  function build(){
+    var pool = (Q.pool && Q.pool.length) ? Q.pool : FALLBACK, pick = null;
+    for(var i = 0; i < 12; i++){ var c = pool[Math.floor(Math.random() * pool.length)]; if(c && Q.recent.indexOf(c.question) < 0){ pick = c; break; } }
+    pick = pick || pool[Math.floor(Math.random() * pool.length)] || FALLBACK[0];
+    var o = pick.options.slice();
+    for(var j = o.length - 1; j > 0; j--){ var k = Math.floor(Math.random() * (j + 1)); var t = o[j]; o[j] = o[k]; o[k] = t; }   // 選択肢は毎回シャッフル（判定は文字列の一致）
+    Q.recent = [pick.question].concat(Q.recent).slice(0, 8);
+    return { genre:pick.genre, difficulty:pick.difficulty, question:pick.question, options:o, answer:pick.answer };
+  }
+
+  // ── 読み上げ（女性のアナウンサー） ──
+  function speak(text, onEnd){
+    var st = $('status'), ended = false;
+    var done = function(){ if(ended) return; ended = true; if(st) st.textContent = '三択から答えを選んでください'; onEnd && onEnd(); };
+    if(!('speechSynthesis' in window) || S.speech === false){ done(); return; }
+    try{
+      speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text); u.lang = 'ja-JP'; u.rate = 1.15; u.pitch = 1.12;
+      var vs = speechSynthesis.getVoices();
+      var v = vs.filter(function(x){ return /ja(-|_)?JP/i.test(x.lang) && /(female|女性|kyoko|haruka|otoya|sayaka|nanami|mizuki)/i.test(x.name); })[0] || vs.filter(function(x){ return /ja(-|_)?JP/i.test(x.lang); })[0];
+      if(v) u.voice = v;
+      u.onend = done; u.onerror = done;
+      if(st) st.textContent = '🎙 女性アナウンサーが読み上げ中…';
+      speechSynthesis.speak(u);
+    }catch(e){ done(); }
+  }
+
+  // ── 出題 ──
+  function ask(){
+    var q = Q.cur = build();
+    Q.answered = false; Q.enabled = false; Q.pending = null;
+    S.no++;
+    $('start-modal').classList.add('hidden'); $('r-screen').classList.add('hidden'); $('final').classList.add('hidden'); $('q-screen').classList.remove('hidden');
+    $('q-no').textContent = TOTAL > 1 ? '（' + S.no + ' / ' + TOTAL + '問）' : '';
+    $('genre').textContent = q.genre || '江戸川クイズ';
+    $('diff').textContent = q.difficulty || '';
+    $('question').textContent = q.question;
+    $('options').innerHTML = q.options.map(function(o, i){ return '<button type="button" class="opt wait" data-i="' + i + '">' + (i + 1) + '. ' + esc(o) + '</button>'; }).join('');
+    [].forEach.call(document.querySelectorAll('.opt'), function(b){
+      b.onclick = function(){
+        if(Q.answered) return;
+        var i = Number(b.getAttribute('data-i'));
+        if(!Q.enabled){   // 読み上げ中：答えを覚えておき、読み終わったら確定します
+          Q.pending = i;
+          [].forEach.call(document.querySelectorAll('.opt'), function(x){ x.classList.remove('pick'); });
+          b.classList.add('pick'); return;
+        }
+        answer(i);
+      };
+    });
+    var enabled = false;
+    var enable = function(){
+      if(enabled) return; enabled = true; Q.enabled = true;
+      [].forEach.call(document.querySelectorAll('.opt'), function(x){ x.classList.remove('wait'); });
+      if(Q.pending != null){ var i = Q.pending; Q.pending = null; answer(i); return; }
+      if(S.auto) later(function(){ if(!Q.answered) answer(Math.floor(Math.random() * q.options.length)); }, 1200);
+    };
+    sound.fanfare();
+    later(function(){ speak(q.question, enable); }, S.no === 1 ? 1000 : 500);
+    later(enable, Math.max(4500, Math.min(12000, q.question.length * 180)) + 1000);   // 読み上げが終わった合図が来ない端末の保険
+  }
+
+  function moneyPanel(el, reward, money){
+    var rows = [['賞金', (reward > 0 ? '＋' : '') + yen(reward), reward > 0 ? 'plus' : 'zero']];
+    if(money != null) rows.push(['所持金', yen(money), 'money']);
+    el.innerHTML = rows.map(function(r){ return '<div class="r"><span class="k">' + r[0] + '</span><span class="v ' + r[2] + '">' + r[1] + '</span></div>'; }).join('');
+  }
+
+  function answer(i){
+    var q = Q.cur; if(!q || Q.answered) return;
+    Q.answered = true;
+    try{ speechSynthesis && speechSynthesis.cancel(); }catch(e){}
+    var chosen = q.options[i], ok = chosen === q.answer;
+    var prize = ok ? Math.max(0, Math.round(Number(S.prize) || 0)) : 0;
+    if(ok){ S.correct++; S.sum += prize; sound.correct(); } else sound.wrong();
+    [].forEach.call(document.querySelectorAll('.opt'), function(b, j){ b.disabled = true; if(q.options[j] === q.answer) b.classList.add('correct'); else if(j === i) b.classList.add('wrong'); });
+    later(function(){
+      $('q-screen').classList.add('hidden'); $('r-screen').classList.remove('hidden');
+      $('r-player').textContent = (S.avatar || '') + ' ' + S.name + ' の挑戦';
+      $('r-icon').textContent = ok ? '〇' : '×'; $('r-icon').className = ok ? 'ok' : 'ng';
+      $('r-answer').textContent = q.answer;
+      $('r-chosen').textContent = (S.auto ? S.name + ' の回答' : 'あなたの回答') + ': ' + (chosen == null ? '－' : chosen);
+      $('r-text').textContent = ok ? '正解！' : '不正解！'; $('r-text').className = ok ? 'ok' : 'ng';
+      moneyPanel($("r-money"), prize, S.money);
+      var last = S.no >= TOTAL;
+      $('r-close').innerHTML = last ? '閉じる' : '次の問題へ <span class="s">（' + (S.no + 1) + ' / ' + TOTAL + '問）</span>';
+      $('r-close').onclick = function(){ last ? finish() : ask(); };
+      if(!last) later(function(){ if(!$('r-screen').classList.contains('hidden') && Q.cur === q) ask(); }, 4500);
+      if(last) later(report, TOTAL === 1 ? 1800 : 0);   // 〇×と答えを見てもらってから、結果を知らせます
+    }, 700);
+  }
+  // 結果を親に知らせます（双六：1問ぶん／ミニゲーム集：10問の合計）
+  function report(){
+    if(S.done) return; S.done = true;
+    post({ type:'EDOGAWA_MINIGAME_RESULT', delta:S.sum, reward:S.sum, prize:S.sum, correct:S.correct > 0 && TOTAL === 1, score:S.correct, total:TOTAL,
+      detail:TOTAL > 1 ? (TOTAL + '問中 ' + S.correct + '問正解') : ((S.correct ? '正解！' : '不正解…') + '　答え：' + (Q.cur ? Q.cur.answer : '')), question:Q.cur && Q.cur.question, answer:Q.cur && Q.cur.answer });
+    if(TOTAL === 1){
+      // 双六と同じく、結果は5秒で閉じます（親の「閉じる」合図でも閉じます）
+      later(close, CTRL ? 6000 : 5000);
+    }
+  }
+  function finish(){
+    if(TOTAL > 1){
+      $('r-screen').classList.add('hidden'); $('final').classList.remove('hidden');
+      $('f-score').textContent = TOTAL + '問中 ' + S.correct + '問正解';
+      moneyPanel($('f-money'), S.sum, S.money);
+      $('f-close').onclick = close;
+      return;
+    }
+    close();
+  }
+  var closed = false;
+  function close(){ if(closed) return; closed = true; try{ speechSynthesis && speechSynthesis.cancel(); }catch(e){} post({ type:'EDOGAWA_MINIGAME_CLOSE' });
+    if(window.parent === window){ $('r-screen').classList.add('hidden'); $('final').classList.add('hidden'); $('start-modal').classList.remove('hidden'); $('sm-go').classList.remove('hidden'); $('sm-cd').textContent = 'もう一度遊べます'; reset(); } }
+  function reset(){ S.started = false; S.no = 0; S.correct = 0; S.sum = 0; S.done = false; closed = false; }
+
+  function begin(){
+    if(S.started) return; S.started = true;
+    poolP.then(function(){ ask(); }, function(){ ask(); });
+  }
+
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if(d.type === 'EDOGAWA_QUIZ_SETUP'){
+      if(d.prize != null) S.prize = Math.max(0, Math.round(Number(d.prize) || 0));
+      if(typeof d.speech === 'boolean') S.speech = d.speech;
+      if(d.auto) S.auto = true;
+      $('sm-prize').textContent = '正解で 賞金 ＋' + yen(S.prize);
+      return;
+    }
+    if(d.type === 'EDOGAWA_SET_PLAYER' || d.type === 'EDOGAWA_SET_MONEY'){
+      if(d.playerName) S.name = String(d.playerName); if(d.avatar) S.avatar = String(d.avatar);
+      if(d.money != null) S.money = Number(d.money) || 0;
+      return;
+    }
+    if(d.type === 'EDOGAWA_COMMON_MINIGAME_START'){ begin(); return; }
+    if(d.type === 'EDOGAWA_AUTO_START'){ if(d.auto) S.auto = true; begin(); return; }
+    if(d.type === 'EDOGAWA_COMMON_RESULT_INFO'){ if(d.money != null){ S.money = Number(d.money) || 0; moneyPanel(TOTAL > 1 ? $('f-money') : $('r-money'), Math.round(Number(d.reward != null ? d.reward : S.sum) || 0), S.money); } return; }
+    if(d.type === 'EDOGAWA_COMMON_RESULT_CLOSE'){ if(S.done) close(); return; }
+    if(d.type === 'EDOGAWA_FORCE_END'){ if(!S.done){ S.sum = S.sum || 0; report(); } close(); return; }
+    if(d.type === 'EDOGAWA_MINIGAME_TEARDOWN'){ Q.timers.forEach(clearTimeout); try{ speechSynthesis && speechSynthesis.cancel(); }catch(err){} return; }
+  });
+  // 単体で開いたとき（親がいない）は「はじめる」ボタン
+  if(window.parent === window){ $('sm-go').classList.remove('hidden'); $('sm-cd').textContent = ''; $('sm-go').onclick = begin; }
+  try{ post({ type:'EDOGAWA_MINIGAME_RENDERED' }); }catch(e){}
+  window.__EDOGAWA_QUIZ_TEST = function(){ return { S:S, cur:Q.cur, answered:Q.answered, enabled:Q.enabled, pending:Q.pending, pool:Q.pool ? Q.pool.length : 0 }; };
+})();
+</script>
+</body>
+</html>

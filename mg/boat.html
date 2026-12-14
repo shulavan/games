@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"boat",d2:false};</script><script src="mg/mg-common.js?v=1.8.1"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=(window.parent!==window);</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>江戸川競艇</title>
+<!--
+  【ver1.6.2】江戸川競艇（双六記念杯）。これまで sugoroku.html の中にあったものを、ミニゲーム（minigames.html?game=boat）に移しました。
+   ・1着と2着を当てる2連単。30秒の締切までに1人3点まで舟券を買います（予想屋は￥100）
+   ・役割（role）
+       host … 進行役（双六：ひとりで遊ぶ／マルチプレイのホスト、ミニゲーム集）。オッズ・CPUの舟券・レース・払戻をここで決めます
+       view … マルチプレイで参加した人。ホストの状態（EDOGAWA_BOAT_STATE）を表示し、舟券・予想屋は親に頼みます（EDOGAWA_BOAT_ACTION）
+   ・親との合図
+       親→ここ：EDOGAWA_BOAT_SETUP（役割・自分・参加者）、EDOGAWA_BOAT_ACTION（参加した人の舟券／予想屋）、EDOGAWA_BOAT_STATE（view）
+       ここ→親：EDOGAWA_BOAT_STATE（状態）、EDOGAWA_BOAT_MONEY（所持金の増減とログ）、EDOGAWA_BOAT_ACTION（view の操作）、
+               EDOGAWA_MINIGAME_RESULT（払戻など）、EDOGAWA_MINIGAME_CLOSE（閉じる）
+-->
+<link rel="stylesheet" href="mg/mg-common.css?v=1.8.1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@700;800&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#020617;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif;-webkit-text-size-adjust:100%}
+  body{display:flex;align-items:center;justify-content:center;padding:10px;box-sizing:border-box}
+  .font-mincho{font-family:'Shippori Mincho',serif}
+  .hidden{display:none!important}
+  /* 【ver1.7.0】オッズ・レース・結果は、どれも同じ大きさ（画面の高さいっぱい）の枠の中で切り替えます */
+  #card{width:min(448px,100%);height:calc(100vh - 20px);height:calc(100dvh - 20px);display:flex;flex-direction:column;overflow:hidden;background:#0f172a;border:2px solid rgba(245,158,11,.6);border-radius:26px;box-shadow:0 24px 70px rgba(0,0,0,.55);transition:opacity .18s}
+  #wait{padding:40px 20px;text-align:center;color:#94a3b8;font-weight:800;margin:auto 0}
+  #bet-screen:not(.hidden),#result-screen:not(.hidden){display:flex!important;flex-direction:column;flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  #bet-screen>*,#result-screen>*{flex:0 0 auto}
+  /* 舟券の購入：オッズ表の上に 小さな窓で */
+  #card{position:relative}
+  #buy-screen:not(.hidden){display:flex!important;position:absolute;inset:0;z-index:40;align-items:center;justify-content:center;padding:14px;background:rgba(2,6,23,.62);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+  #buy-screen .buy-box{width:100%;max-height:100%;overflow-y:auto;background:#0f172a;border:2px solid rgba(245,158,11,.75);border-radius:20px;box-shadow:0 18px 50px rgba(0,0,0,.6);animation:buy-in .16s ease-out}
+  @keyframes buy-in{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}
+  #close-early-wrap,#res-close{margin-top:auto!important}
+  #race-screen:not(.hidden){display:flex!important;flex-direction:column;flex:1 1 auto;min-height:0}
+  #race-screen>*{flex:0 0 auto}
+  #race-viewport{flex:1 1 auto!important;height:auto!important;min-height:11rem}
+  #bets-summary{max-height:38%;overflow-y:auto}
+  /* --- レース --- */
+  .boat-lane{position:relative;height:17%}
+  .boat-lane-track{position:absolute;inset:0;border-top:1px dashed rgba(255,255,255,.15)}
+  .boat-runner{position:absolute;left:0;top:50%;transform:translateY(-50%) scaleX(-1);font-size:22px;transition:left .12s linear;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}
+  .boat-lane-num{position:absolute;left:2px;top:50%;transform:translateY(-50%);font-size:10px;font-weight:900;color:rgba(255,255,255,.6);z-index:2}
+  .br-line-start{position:absolute;left:9%;top:0;bottom:0;width:3px;background:#facc15;opacity:.85;z-index:1}
+  .br-line-goal{position:absolute;right:8%;top:0;bottom:0;width:3px;background:repeating-linear-gradient(0deg,#fff,#fff 5px,#ef4444 5px,#ef4444 10px);opacity:.9;z-index:1}
+  .br-rank{position:absolute;right:2px;top:50%;transform:translateY(-50%);font-size:9px;font-weight:900;color:#fcd34d}
+  #race-viewport{-ms-overflow-style:none;scrollbar-width:none}
+  /* 3D のレース */
+  #race-viewport.r3d{overflow:hidden!important;background:#8fd3f4}
+  #race-viewport.r3d #track{display:none!important}
+  .r3d-canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}
+  .r3d-ranks{position:absolute;left:8px;top:8px;display:flex;flex-direction:column;gap:3px;z-index:3;pointer-events:none}
+  .r3d-ranks .rk{display:flex;align-items:center;gap:4px;min-width:38px;height:22px;padding:0 7px 0 2px;border-radius:6px;font:900 14px/1 sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.35);border:1.5px solid rgba(15,23,42,.6);transition:transform .2s}
+  .r3d-ranks .rk i{font-style:normal;font-size:10px;background:rgba(15,23,42,.8);color:#fde68a;border-radius:4px;padding:3px 4px}
+  .r3d-ranks .rk.fin{outline:2px solid #fde047}
+  .bt-ic{display:inline-block;vertical-align:-2px}
+  #race-viewport::-webkit-scrollbar{display:none}
+  /* --- 出走表・オッズ --- */
+  .br-entry-list{font-size:13.5px;line-height:1.45}
+  .br-entry{display:flex;align-items:center;gap:6px;white-space:nowrap;letter-spacing:-.01em}
+  .br-entry-no{flex:0 0 auto;font-weight:800;color:#fbbf24}
+  @media (max-width:360px){.br-entry-list{font-size:12px}}
+  table.br-odds{width:100%;border-collapse:collapse;font-size:13px;text-align:center;table-layout:fixed}
+  table.br-odds th,table.br-odds td{border:1px solid rgba(51,65,85,.9);padding:2px 1px;text-align:center}
+  table.br-odds th{background:rgba(15,23,42,.9);color:#e2e8f0;font-weight:700;font-size:12px;white-space:nowrap}
+  table.br-odds th.br-odds-corner{font-size:10px}
+  table.br-odds td.na{background:rgba(15,23,42,.6);color:#475569}
+  .br-odds-btn{display:block;width:100%;padding:7px 0;background:rgba(2,6,23,.65);border:1px solid rgba(71,85,105,.9);border-radius:5px;color:#fbbf24;font-weight:800;font-size:14px;line-height:1.1;text-align:center}
+  @media (max-width:360px){.br-odds-btn{font-size:12.5px;padding:6px 0}}
+  .br-odds-btn:active,.br-odds-btn:hover{background:rgba(245,158,11,.2);border-color:#f59e0b}
+  .br-odds-btn.bought{background:rgba(16,185,129,.22);border-color:#10b981;color:#6ee7b7}
+  .yosao-open{background:linear-gradient(90deg,#f59e0b,#f97316);border:1px solid #fbbf24;color:#0f172a}
+  /* --- 字幕スーパー --- */
+  .br-marquee-wrap{overflow:hidden;white-space:nowrap}
+  .br-marquee-text{display:inline-block;padding-left:100%;will-change:transform}
+  .br-marquee-text.run{animation:br-marquee-scroll var(--br-marquee-duration,22s) linear 1 forwards}
+  @keyframes br-marquee-scroll{from{transform:translateX(0)}to{transform:translateX(-100%)}}
+  /* --- レース中の舟券 --- */
+  .br-bet-col{flex:1 1 0;min-width:0;background:rgba(15,23,42,.85);border:1px solid rgba(51,65,85,.9);border-radius:6px;overflow:hidden;display:flex;flex-direction:column}
+  .br-bet-head{background:rgba(30,41,59,.95);color:#e2e8f0;font-size:12px;font-weight:800;text-align:center;padding:3px 1px;border-bottom:1px solid rgba(51,65,85,.9);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .br-bet-body{padding:4px;display:flex;flex-direction:column;gap:4px}
+  .br-bet-cell{background:rgba(2,6,23,.7);border:1px solid rgba(71,85,105,.7);border-radius:5px;color:#e2e8f0;font-size:12.5px;font-weight:700;text-align:center;padding:4px 0;line-height:1.2}
+  @media (max-width:360px){.br-bet-head{font-size:11px}.br-bet-cell{font-size:11px}}
+  .br-bet-cell.hit{background:#fbbf24!important;color:#0f172a!important;border-color:#fff!important;animation:br-bet-flash .5s ease-in-out infinite alternate}
+  @keyframes br-bet-flash{from{box-shadow:0 0 2px #fbbf24;transform:scale(1)}to{box-shadow:0 0 9px #ef4444;transform:scale(1.05)}}
+  /* --- 予想屋 --- */
+  .yosao-list{display:flex;flex-direction:column;gap:8px;text-align:left}
+  .yosao-item{display:flex;align-items:center;gap:10px;width:100%;background:#1e293b;border:1px solid #334155;border-radius:14px;padding:9px 12px;transition:border-color .15s,transform .08s}
+  .yosao-item:active{transform:scale(.98)}.yosao-item:hover{border-color:#f59e0b}
+  .yosao-ic{font-size:28px;line-height:1;flex:0 0 auto;width:34px;text-align:center}
+  .yosao-tx{min-width:0;flex:1 1 auto;display:block}
+  .yosao-t1{display:block;font-size:14px;font-weight:900;color:#fcd34d;line-height:1.3}
+  .yosao-pop{font-size:11px;font-weight:700;color:#94a3b8;margin-left:2px}
+  .yosao-t2{display:block;font-size:11px;color:#cbd5e1;line-height:1.4;margin-top:1px}
+  #yosao-screen:not(.hidden){display:flex!important;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;overflow-y:auto;padding:16px}
+  #yosao-stage{flex:1 1 auto;min-height:40px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  #yosao-foot{margin-top:auto}
+  /* 予想屋の発言：えらんだ予想屋のボタンの すぐ下に アコーディオンで開きます */
+  #yosao-result{overflow:hidden;animation:yr-open .28s ease-out}
+  @keyframes yr-open{from{max-height:0;opacity:0}to{max-height:160px;opacity:1}}
+  .yr-bubble{position:relative;margin:10px 4px 2px;background:#fffbeb;color:#0f172a;border:2px solid #0f172a;border-radius:12px;padding:9px 12px;font-size:15px;font-weight:900;line-height:1.4;text-align:center;box-shadow:0 6px 16px rgba(0,0,0,.35)}
+  .yr-bubble:before{content:"";position:absolute;left:30px;top:-11px;border:0 solid transparent;border-width:0 10px 11px;border-bottom-color:#0f172a}
+  .yr-bubble:after{content:"";position:absolute;left:32px;top:-7px;border:0 solid transparent;border-width:0 8px 9px;border-bottom-color:#fffbeb}
+  .yr-who{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin:3px 8px 0;font-size:11px;color:#94a3b8}
+  #yosao-icon{font-size:20px;line-height:1}
+  .yosao-item.on{border-color:#f59e0b;background:#2a2412}
+  /* --- 舟券購入 --- */
+  .buy-head{font-size:14px;font-weight:800;color:#e2e8f0;line-height:1.35}
+  .buy-head .big{font-size:21px}.buy-head .hl{color:#fbbf24;font-weight:900}
+  .buy-x{position:absolute;right:0;top:-2px;width:30px;height:30px;line-height:30px;text-align:center;border-radius:10px;color:#94a3b8;font-weight:900;font-size:17px;background:rgba(15,23,42,.9);border:1px solid #334155}
+  .bet-btn{display:block;text-align:center}
+  .bet-btn .amt{display:block;font-size:11px;font-weight:800;color:#e2e8f0;line-height:1.25}
+  .bet-btn .pk{display:block;font-size:9px;color:#94a3b8;text-align:left;line-height:1.25}
+  .bet-btn .pv{display:block;font-size:9px;color:#86efac;text-align:right;line-height:1.25}
+  /* --- 結果 --- */
+  #res-order{text-align:center;line-height:1.5}
+  #res-order .ord{display:inline-grid;grid-template-columns:auto auto;column-gap:4px;text-align:left;align-items:center}
+  #res-order .ok{grid-row:1/3;align-self:start;font-size:clamp(14px,2vh,17px);font-weight:800;color:#e2e8f0}
+  #res-order .o1{grid-column:2;display:block;font-size:clamp(14px,2vh,17px);font-weight:800;color:#e2e8f0;white-space:nowrap}
+  #res-order .o1 b{color:#fbbf24}
+  #res-order .o2{display:block;margin-top:2px;font-size:clamp(12px,1.6vh,14px);color:#94a3b8;white-space:nowrap}
+  /* 結果：画面の高さに合わせて 余白を広げ、下の空きをうめます（低い画面では つめて1画面に） */
+  #result-screen:not(.hidden){justify-content:space-between;gap:clamp(4px,1.1vh,14px);padding-top:clamp(10px,2vh,26px)!important;padding-bottom:clamp(10px,2vh,22px)!important}
+  #result-screen>*{margin-top:0!important}
+  #res-close{margin-top:0!important;padding-top:clamp(10px,1.8vh,16px)!important;padding-bottom:clamp(10px,1.8vh,16px)!important}
+  #res-rank{font-size:clamp(15px,2.1vh,18px)!important}
+  #res-list{padding-top:clamp(4px,1vh,12px)!important;padding-bottom:clamp(4px,1vh,12px)!important}
+  #res-mine{padding-top:clamp(8px,1.8vh,20px)!important;padding-bottom:clamp(8px,1.8vh,20px)!important}
+  #res-list .pr{display:grid;grid-template-columns:38px minmax(0,1fr) auto 6.2em 40px;grid-template-rows:auto auto;column-gap:6px;align-items:center;padding:clamp(5px,1.4vh,14px) 0;border-bottom:1px solid rgba(148,163,184,.22)}
+  #res-list .pr:last-child{border-bottom:0}
+  #res-list .pa{grid-column:1;grid-row:1/3;width:38px;height:38px;display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1;overflow:hidden;border-radius:50%}
+  #res-list .pa img{width:38px;height:38px;border-radius:50%;object-fit:cover;display:block}
+  #res-list .pn{grid-column:2;grid-row:1/3;align-self:center;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #res-list .pk{font-size:12px;font-weight:800;color:#94a3b8;text-align:left}
+  #res-list .pk.r1{grid-column:3;grid-row:1}#res-list .pv.r1{grid-column:4;grid-row:1}
+  #res-list .pk.r2{grid-column:3;grid-row:2}#res-list .pv.r2{grid-column:4;grid-row:2}
+  #res-list .pk.hit,#res-list .pv.hit{color:#fbbf24}
+  #res-list .pv{text-align:right;font-weight:900;white-space:nowrap;font-variant-numeric:tabular-nums}
+  #res-list .pv.plus{color:#fb7185}#res-list .pv.minus{color:#38bdf8}#res-list .pv.zero{color:#cbd5e1}
+  #res-list .ps{grid-column:5;grid-row:1/3;align-self:center;justify-self:center}
+  #res-list .stamp{display:block;font-size:38px;line-height:1;transform:rotate(-14deg);opacity:.92;filter:drop-shadow(0 2px 4px rgba(0,0,0,.55));animation:stamp-in .45s cubic-bezier(.2,1.6,.4,1) 1 both}
+  @keyframes stamp-in{0%{transform:rotate(-14deg) scale(2.6);opacity:0}100%{transform:rotate(-14deg) scale(1);opacity:.92}}
+  #res-mine{text-align:center;line-height:1.45}
+  #res-mine .t{font-weight:900;color:#fbbf24}
+  #res-mine .l{font-size:13.5px;white-space:nowrap}
+  #res-mine .s{font-size:12px;color:#94a3b8;white-space:nowrap}
+  #res-mine .m{margin-top:2px;font-size:22px;font-weight:900;color:#6ee7b7;white-space:nowrap}
+  #res-mine .m span{font-size:14px;font-weight:900;margin-right:4px}
+  #res-mine .m.neg{color:#fb7185}
+  #res-mine .none{color:#94a3b8;font-weight:800}
+  .res-bar{height:5px;border-radius:999px;background:rgba(148,163,184,.25);overflow:hidden}
+  .res-bar i{display:block;height:100%;width:0;background:#f59e0b}
+</style>
+</head>
+<body>
+<div id="card">
+  <div id="wait">🚤 江戸川競艇の準備をしています…</div>
+
+  <!-- ① 出走表・天候・オッズ・投票 -->
+  <div id="bet-screen" class="hidden p-4 space-y-2.5 relative">
+    <div class="text-center space-y-0.5">
+      <span class="text-3xl">🚤</span>
+      <h2 class="font-mincho text-lg font-bold text-amber-300">江戸川競艇（双六記念杯）</h2>
+      <p class="text-xs text-slate-400">１着と２着を当てる２連単ゲームです</p>
+      <p id="weather-line" class="text-sm text-amber-200 bg-slate-950/70 rounded-lg py-1.5"></p>
+    </div>
+    <div class="flex items-center justify-between gap-2">
+      <button type="button" id="yosao-open" class="yosao-open font-black shadow-md py-2 px-3 rounded-lg text-sm shrink-0">🔮 予想屋（￥100）</button>
+      <div class="text-right leading-tight">
+        <span class="text-xs text-slate-400">締切まで </span>
+        <span id="timer" class="text-2xl font-black text-amber-400 tabular-nums">30</span>
+        <span class="text-xs text-slate-400">秒</span>
+      </div>
+    </div>
+    <ul id="entries" class="br-entry-list text-slate-200 bg-slate-950/60 rounded-xl px-3 py-2 space-y-1"></ul>
+    <div class="flex items-center justify-between text-sm bg-slate-950/60 rounded-lg px-3 py-2">
+      <span class="text-slate-300">所持金: <span id="my-money" class="text-emerald-300 font-bold">¥0</span></span>
+      <span class="text-slate-300">購入: <span id="my-count" class="text-amber-300 font-bold">0</span>/3</span>
+    </div>
+    <div id="my-bets" class="text-[13px] text-slate-200 min-h-[1.2em] leading-relaxed"></div>
+    <div>
+      <p class="text-xs text-slate-400 mb-1.5 tracking-wider">2連単オッズ表（セルをタップで購入）</p>
+      <div id="odds-table"></div>
+    </div>
+    <div id="closed-overlay" class="hidden absolute inset-0 z-30 bg-slate-950/70 flex items-center justify-center">
+      <span class="text-2xl font-black text-red-400">締切りました</span>
+    </div>
+    <div class="pt-1" id="close-early-wrap">
+      <button type="button" id="close-early" class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-bold py-3 rounded-xl text-sm transition">投票を締め切ってレース開始</button>
+    </div>
+  </div>
+
+  <!-- 予想屋 -->
+  <div id="yosao-screen" class="hidden text-center">
+    <h3 id="yosao-head" class="font-mincho text-base font-bold text-amber-300">どの予想屋に100円を払いますか？</h3>
+    <div id="yosao-picker" class="yosao-list"></div>
+    <div id="yosao-stage">
+      <div id="yosao-wait" class="text-xs font-extrabold text-slate-500">予想屋をえらぶと、ここに登場します</div>
+      <div id="yosao-result" style="display:none">
+        <div class="yr-bubble"><span id="yosao-text"></span></div>
+        <div class="yr-who"><span id="yosao-icon"></span><span id="yosao-name"></span></div>
+      </div>
+    </div>
+    <div id="yosao-foot"></div>
+  </div>
+
+  <!-- 舟券購入 -->
+  <div id="buy-screen" class="hidden">
+   <div class="buy-box p-5 text-center space-y-3">
+    <div class="relative pr-9"><p id="buy-head" class="buy-head text-left"></p><button type="button" id="buy-x" class="buy-x" aria-label="閉じる">✕</button></div>
+    <ul id="buy-entries" class="br-entry-list text-slate-200 bg-slate-950/60 rounded-xl px-3 py-2 space-y-1 text-left"></ul>
+    <div class="flex items-center justify-between text-sm bg-slate-950/60 rounded-lg px-3 py-2"><span class="text-slate-300">所持金</span><span id="buy-money" class="text-emerald-300 font-bold"></span></div>
+    <div id="buy-amounts" class="grid grid-cols-4 gap-2"></div>
+   </div>
+  </div>
+
+  <!-- ② レース中継 -->
+  <div id="race-screen" class="hidden">
+    <div id="race-env" class="bg-slate-950 text-amber-200 text-[10px] font-bold text-center py-1"></div>
+    <div id="race-viewport" class="relative h-44 bg-gradient-to-b from-sky-800 via-blue-900 to-blue-950 overflow-x-auto overflow-y-hidden">
+      <div id="track" class="py-1.5 px-1 flex flex-col justify-around" style="width:200%;min-width:200%;height:100%;"></div>
+    </div>
+    <div class="br-marquee-wrap bg-black/85 border-y border-slate-700 py-1"><div id="marquee" class="br-marquee-text text-amber-300 text-[11px] font-bold"></div></div>
+    <div class="px-2 pt-1.5 pb-0.5 text-[9px] text-slate-500 tracking-wider">舟券購入状況（的中すると点灯します）</div>
+    <div id="bets-summary" class="px-2 pb-3 flex gap-1.5 items-stretch"></div>
+  </div>
+
+  <!-- ③ 結果 -->
+  <div id="result-screen" class="hidden px-4 py-3 text-center space-y-1.5">
+    <div class="flex items-center justify-center gap-2"><span class="text-2xl">🏁</span><h2 class="font-mincho text-xl font-bold text-amber-300">レース結果</h2></div>
+    <p id="res-rank" class="text-base text-slate-100 font-bold leading-snug"></p>
+    <p id="res-order" class="text-[13px] text-slate-300 leading-snug"></p>
+    <div id="res-list" class="text-[14px] text-slate-200 bg-slate-950/60 rounded-xl px-3 py-2 text-left"></div>
+    <div id="res-mine" class="text-[14px] bg-slate-950/60 rounded-xl px-3 py-2"></div>
+    <div class="res-bar"><i id="res-bar"></i></div>
+    <button type="button" id="res-close" class="w-full bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black py-3 rounded-xl shadow-md active:scale-95 transition">閉じる</button>
+  </div>
+</div>
+<script>
+(function(){
+  'use strict';
+  // ── 定数（双六と同じ） ──
+  var BOATS = [null,
+    { no:1, emoji:'🚤', desc:'人気本命の走り屋' }, { no:2, emoji:'⛵️', desc:'風が強いと猛烈に速い' }, { no:3, emoji:'🛥️', desc:'波が高いと漁船パワー' },
+    { no:4, emoji:'🛳️', desc:'出だしは遅いが安定' }, { no:5, emoji:'🚣', desc:'いつも負ける大穴' }];
+  var YOSAO = [
+    { emoji:'👹', name:'赤城乃鬼', pop:88, desc:'激辛カレーが主食で常に闘志を燃やす', style:'honmei' },
+    { emoji:'👺', name:'天狗哲朗', pop:75, desc:'サウナ上がりの好物は寿司の赤身だけ', style:'weather' },
+    { emoji:'👽', name:'レプティ', pop:92, desc:'優雅に紅茶を嗜む的中率重視の姐御', style:'odds' },
+    { emoji:'👻', name:'艇霊王子', pop:64, desc:'趣味は古着巡り、大のネコ好き男子', style:'random' },
+    { emoji:'🤖', name:'RX-BUG', pop:81, desc:'データ分析オタクでオリーブオイルが燃料', style:'worst' }];
+  var AMOUNTS = [100, 500, 1000, 5000, 10000, 50000, 100000, 500000];
+  var FEE = 1000, YOSAO_YEN = 100, BET_SEC = 30;
+  var RATE_CALM = 1.15, RATE_MID = 1.45, RATE_FAST = 1.9;   // 落ち着いた喋り／スタート前／スタート後
+  var RESULT_MIN_MS = 6000, RESULT_MAX_MS = 20000;
+
+  var $ = function(id){ return document.getElementById(id); };
+  var esc = function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); };
+  var yen = function(v){ return '¥' + Math.floor(Math.abs(Number(v) || 0)).toLocaleString('ja-JP'); };
+  var money = function(v){ v = Math.round(Number(v) || 0); return (v < 0 ? '-' : '') + '¥' + Math.abs(v).toLocaleString('ja-JP'); };
+  var signed = function(v){ v = Math.round(Number(v) || 0); return (v > 0 ? '+' : v < 0 ? '-' : '') + yen(v); };
+  var boatIc = function(n){ return BOATS[n] ? BOATS[n].emoji : ''; };
+  function post(m){ try{ m.game = 'boat'; if(window.parent !== window) window.parent.postMessage(m, '*'); }catch(e){} }
+
+  // ── 設定（親から） ──
+  var CFG = { role:null, myId:0, speech:true, muted:false, solo:!!window.__EDOGAWA_SOLO, players:[], forcedId:0, continued:false };
+  var ST = null;              // 競艇の状態（host が作り、view は受け取る）
+  var clockSkew = 0;          // view：ホストの時計との差
+  var timers = [];
+  function later(fn, ms){ var t = setTimeout(fn, ms); timers.push(t); return t; }
+  function every(fn, ms){ var t = setInterval(fn, ms); timers.push(t); return t; }
+  function stopAll(){ timers.forEach(function(t){ clearTimeout(t); clearInterval(t); }); timers = []; }
+  var isHost = function(){ return CFG.role === 'host'; };
+  var nowMs = function(){ return Date.now() + (isHost() ? 0 : clockSkew); };
+  var meId = function(){ return Number(CFG.myId) || 0; };
+  var pl = function(id){ return (ST && ST.players || []).filter(function(p){ return Number(p.id) === Number(id); })[0] || null; };
+  var partIds = function(){ return ST ? Object.keys(ST.participants || {}).filter(function(k){ return ST.participants[k]; }).map(Number).sort(function(a, b){ return a - b; }) : []; };
+  var myBets = function(){ return (ST && ST.bets && ST.bets[meId()]) || []; };
+  var myMoney = function(){ return ST && ST.money ? Number(ST.money[meId()]) || 0 : 0; };
+
+  // ── 音・読み上げ ──
+  var actx = null;
+  function tone(f, type, dur, g){ if(CFG.muted) return; try{ actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if(actx.state === 'suspended') actx.resume();
+    var o = actx.createOscillator(), v = actx.createGain(); o.type = type; o.frequency.setValueAtTime(f, actx.currentTime);
+    v.gain.setValueAtTime(g, actx.currentTime); v.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur); o.connect(v); v.connect(actx.destination); o.start(); o.stop(actx.currentTime + dur); }catch(e){} }
+  function coin(){ tone(1318.51, 'square', .07, .1); setTimeout(function(){ tone(1975.53, 'square', .22, .09); }, 70); }
+  // iPhone は同じ速さでも早口に聞こえるので、双六と同じようにおさえます
+  var IOS = /iPad|iPhone|iPod/.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && (Number(navigator.maxTouchPoints) || 0) > 1);
+  function iosRate(r){ r = Number(r) || 1; return IOS ? Math.max(0.5, Math.min(2, (1 + (r - 1) * 0.55) * 0.92)) : r; }
+  var speechToken = 0, speaking = false;
+  function estMs(text, rate){ return Math.round((String(text || '').length / (7.2 * iosRate(rate || RATE_CALM))) * 1000) + 350; }
+  function speak(text, rate, onDone){
+    var tok = speechToken, done = false;
+    var fin = function(){ if(done) return; done = true; speaking = false; if(tok !== speechToken) return; onDone && onDone(); };
+    if(CFG.muted || CFG.speech === false || !('speechSynthesis' in window)){ setTimeout(fin, 0); return; }
+    try{
+      speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text); u.lang = 'ja-JP'; u.rate = iosRate(rate || RATE_CALM); u.pitch = 0.8;   // 男性アナウンサー寄り
+      var vs = speechSynthesis.getVoices() || [], ja = vs.filter(function(v){ return /ja/i.test(v.lang || ''); });
+      var v = ja.filter(function(x){ return /(otoya|hattori|ichiro|naoki|male|男性)/i.test(x.name || ''); })[0] || ja[0]; if(v) u.voice = v;
+      u.onend = fin; u.onerror = fin; speaking = true;
+      setTimeout(fin, estMs(text, rate || RATE_CALM) + 1500);   // 読み終わりの合図が来ない端末の保険
+      speechSynthesis.speak(u);
+    }catch(e){ fin(); }
+  }
+  function marquee(text, sec){
+    var el = $('marquee'); if(!el) return;
+    el.textContent = text; el.classList.remove('run'); void el.offsetWidth;
+    el.style.setProperty('--br-marquee-duration', sec + 's'); el.classList.add('run');
+  }
+  function announce(text, rate){ var ms = estMs(text, rate); marquee(text, Math.max(5, ms / 1000 + 1.2)); speak(text, rate); return ms; }
+  function hush(){ speechToken++; try{ speechSynthesis.cancel(); }catch(e){} }
+
+  // ── 画面 ──
+  var screen = 'wait';
+  var under = 'bet-screen';
+  function show(id){
+    // 舟券の購入は 小さな窓：うしろの画面（オッズ表・予想屋）は そのまま見せます
+    if(id === 'buy-screen'){ if(screen !== 'buy-screen') under = screen; }
+    screen = id;
+    ['wait','bet-screen','yosao-screen','buy-screen','race-screen','result-screen'].forEach(function(x){ var e = $(x); if(e) e.classList.toggle('hidden', x !== id && !(id === 'buy-screen' && x === under)); });
+  }
+  function paintEntries(ul, nos){
+    ul.innerHTML = (nos || [1, 2, 3, 4, 5]).map(function(n){ return '<li class="br-entry"><span class="br-entry-no">' + boatIc(n) + ' ' + n + '号艇</span><span>' + esc(BOATS[n].desc) + '</span></li>'; }).join('');
+  }
+  function paintBetting(){
+    if(!ST) return;
+    $('weather-line').textContent = ST.weather.text;
+    var m = myMoney(), me = ST.participants && ST.participants[meId()];
+    $('my-money').textContent = money(m); $('my-money').className = (m < 0 ? 'text-rose-400' : 'text-emerald-300') + ' font-bold';
+    var bs = myBets();
+    $('my-count').textContent = String(bs.length);
+    $('my-bets').textContent = !me ? '今回は見学です' : bs.length ? '購入: ' + bs.map(function(b){ return b.pair + ' ' + yen(b.amount); }).join(' / ') : 'まだ舟券を購入していません';
+    var bought = {}; bs.forEach(function(b){ bought[b.pair] = 1; });
+    var h = '<table class="br-odds"><thead><tr><th class="br-odds-corner">1着＼2着</th>';
+    for(var j = 1; j <= 5; j++) h += '<th>' + j + boatIc(j) + '</th>';
+    h += '</tr></thead><tbody>';
+    for(var i = 1; i <= 5; i++){
+      h += '<tr><th>' + i + boatIc(i) + '</th>';
+      for(var k = 1; k <= 5; k++){
+        if(i === k){ h += '<td class="na">-</td>'; continue; }
+        var pair = i + '-' + k;
+        h += '<td><button type="button" class="br-odds-btn' + (bought[pair] ? ' bought' : '') + '" data-pair="' + pair + '">' + ST.odds[pair] + '</button></td>';
+      }
+      h += '</tr>';
+    }
+    h += '</tbody></table>';
+    var host = $('odds-table'); if(host.__h !== h){ host.__h = h; host.innerHTML = h; }
+    var left = Math.max(0, Math.ceil((ST.deadline - nowMs()) / 1000));
+    $('timer').textContent = String(left);
+    $('closed-overlay').classList.toggle('hidden', left > 0 && ST.phase === 'betting');
+    $('close-early-wrap').classList.toggle('hidden', !isHost());
+  }
+
+  // 予想屋
+  function predict(style){
+    var pairs = Object.keys(ST.odds || {}); if(!pairs.length) return '1-2';
+    var w = ST.weights || [0, 50, 15, 15, 15, 5];
+    var ranked = [1, 2, 3, 4, 5].slice().sort(function(a, b){ return w[b] - w[a]; });
+    if(style === 'honmei') return ranked[0] + '-' + ranked[1];
+    if(style === 'weather'){ var f = ST.weather.wind >= 7 ? 2 : (ST.weather.wave >= 30 ? 3 : 1); var s = ranked.filter(function(n){ return n !== f; })[0] || 1; return f + '-' + s; }
+    if(style === 'worst') return pairs.reduce(function(a, p){ return parseFloat(ST.odds[p]) > parseFloat(ST.odds[a]) ? p : a; }, pairs[0]);
+    if(style === 'odds') return pairs.reduce(function(a, p){ return parseFloat(ST.odds[p]) < parseFloat(ST.odds[a]) ? p : a; }, pairs[0]);
+    return pairs[Math.floor(Math.random() * pairs.length)];
+  }
+  var PHRASES = ['今回は {p} がくるな！', 'ぜったい {p} だぞ！', '俺の長年の勘だと {p} 一択だな！', '{p} で間違いない！買っておけ！', '大穴を狙うなら {p} に決まりだ！',
+    '迷ったなら {p} を買えば間違いない！', '{p} 以外は考えられんな…', 'ここは強気に {p} で勝負だ！', '信じる者は救われる… {p} だ！', '今日のラッキー買い目はズバリ {p} ！'];
+  function openYosao(){
+    if(!ST || ST.phase !== 'betting') return;
+    $('yosao-head').textContent = 'どの予想屋に100円を払いますか？';
+    $('yosao-wait').style.display = ''; $('yosao-result').style.display = 'none';
+    $('yosao-stage').appendChild($('yosao-result'));
+    [].forEach.call(document.querySelectorAll('.yosao-item.on'), function(b){ b.classList.remove('on'); });
+    yosaoFoot(null); show('yosao-screen');
+  }
+  function yosaoFoot(pair){
+    var foot = $('yosao-foot');
+    var cancel = '<button type="button" id="yosao-cancel" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2.5 rounded-xl border border-slate-700 active:scale-95 transition">キャンセル</button>';
+    if(!pair){ foot.className = ''; foot.innerHTML = cancel; }
+    else{ foot.className = 'grid grid-cols-2 gap-2';
+      foot.innerHTML = '<button type="button" id="yosao-buy" class="bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black py-2.5 rounded-xl active:scale-95 transition">' + esc(pair) + 'の舟券購入</button>' + cancel;
+      $('yosao-buy').onclick = function(){ openBuy(pair); }; }
+    $('yosao-cancel').onclick = function(){ back(); };
+  }
+  function selectYosao(i){
+    if(!ST || ST.phase !== 'betting') return;
+    var y = YOSAO[i] || YOSAO[0], pair = predict(y.style);
+    $('yosao-text').textContent = PHRASES[Math.floor(Math.random() * PHRASES.length)].replace('{p}', pair);
+    $('yosao-icon').textContent = y.emoji; $('yosao-name').textContent = y.name + '（￥100）';
+    $('yosao-head').textContent = y.name + 'に100円を払いました';
+    $('yosao-wait').style.display = 'none';
+    var btn = document.querySelector('.yosao-item[data-y="' + i + '"]'), res = $('yosao-result');
+    [].forEach.call(document.querySelectorAll('.yosao-item.on'), function(b){ b.classList.remove('on'); });
+    if(btn){ btn.classList.add('on'); btn.insertAdjacentElement('afterend', res); }
+    res.style.display = 'none'; void res.offsetWidth; res.style.display = '';
+    try{ res.scrollIntoView({ block:'nearest', behavior:'smooth' }); }catch(e){}
+    coin(); yosaoFoot(pair);
+    act({ type:'yosao', emoji:y.emoji, pair:pair });
+  }
+  // 舟券
+  function openBuy(pair){
+    if(!ST || ST.phase !== 'betting' || !(ST.participants && ST.participants[meId()])) return;
+    if(nowMs() >= ST.deadline) return;
+    if(myBets().length >= 3){ alertBox('購入は最大3点までです'); return; }
+    var odds = ST.odds[pair], o = parseFloat(odds || '1') || 1;
+    $('buy-head').innerHTML = '（2連単）&nbsp;<span class="big hl">' + esc(pair) + '</span>&nbsp;&nbsp;オッズ&nbsp;<span class="hl"><span class="big">' + esc(odds) + '</span>倍</span>';
+    paintEntries($('buy-entries'), pair.split('-').map(Number));
+    $('buy-money').textContent = money(myMoney());
+    $('buy-amounts').innerHTML = AMOUNTS.map(function(a){ return '<button type="button" class="bet-btn bg-slate-800 border border-slate-700 rounded-lg py-1.5 px-1 hover:border-amber-500 active:scale-95 transition" data-amt="' + a + '">' +
+      '<span class="amt">' + yen(a) + '</span><span class="pk">（払戻）</span><span class="pv">' + yen(a * o) + '</span></button>'; }).join('');
+    var busy = false;
+    [].forEach.call($('buy-amounts').querySelectorAll('[data-amt]'), function(b){ b.onclick = function(){ if(busy) return; busy = true; act({ type:'bet', pair:pair, amount:Number(b.getAttribute('data-amt')) }); back(); }; });
+    show('buy-screen');
+  }
+  function back(){ if(ST && ST.phase === 'betting'){ show('bet-screen'); paintBetting(); } }
+  function alertBox(t){ var e = $('my-bets'); if(e){ e.textContent = '⚠️ ' + t; } }
+
+  // 操作：host はその場で、view は親（ホスト）へ
+  function act(a){
+    if(isHost()) hostAction(meId(), a);
+    else post({ type:'EDOGAWA_BOAT_ACTION', action:a });
+  }
+
+  // ── レース・結果の画面（全員） ──
+  function paintTrack(){
+    var t = $('track'); t.innerHTML = '';
+    for(var n = 1; n <= 5; n++){
+      var row = document.createElement('div'); row.className = 'boat-lane';
+      row.innerHTML = '<div class="boat-lane-track"></div><div class="br-line-start"></div><div class="br-line-goal"></div>' +
+        '<span class="boat-lane-num">' + n + '</span><span id="boat-' + n + '" class="boat-runner" style="left:6%">' + boatIc(n) + '</span><span id="rank-' + n + '" class="br-rank"></span>';
+      t.appendChild(row);
+    }
+    $('race-viewport').scrollLeft = 0;
+  }
+  function paintBetsSummary(win){
+    var ids = partIds(), host = $('bets-summary');
+    if(!ids.length){ host.innerHTML = '<div class="text-[10px] text-slate-500">参加者なし</div>'; return; }
+    host.innerHTML = ids.map(function(id){
+      var p = pl(id); if(!p) return '';
+      var mine = id === meId(), bs = (ST.bets && ST.bets[id]) || [];
+      var cells = bs.length ? bs.map(function(b){ return '<div class="br-bet-cell' + (win && b.pair === win ? ' hit' : '') + '">' + b.pair + '<br>' + yen(b.amount) + '</div>'; }).join('') : '<div class="br-bet-cell" style="opacity:.45">投票なし</div>';
+      return '<div class="br-bet-col"><div class="br-bet-head" style="' + (mine ? 'background:rgba(245,158,11,.35);color:#fff;' : '') + '">' + esc(p.avatar || '') + esc(mine ? '自分' : p.name) + '</div><div class="br-bet-body">' + cells + '</div></div>';
+    }).join('');
+  }
+  // ════════════════════════════════════════════════════════════
+  //  【ver1.7.0】3Dのレース中継（Three.js）
+  //   ・1周するコース（左回り）。ターンマークでは艇を大きく傾けて旋回します（モンキーターン）
+  //   ・艇は本物の競艇と同じ 枠の色（1白・2黒・3赤・4青・5黄）のボートと選手
+  //   ・着順と時間はこれまでと同じ（ST.rankResult と fin：1着の艇から順にゴール）
+  //   ・低スペックの端末・WebGL が使えないときは、これまでの横に進むレースのまま
+  // ════════════════════════════════════════════════════════════
+  var FRAME = { 1:'#f8fafc', 2:'#1f2937', 3:'#dc2626', 4:'#2563eb', 5:'#facc15' };
+  var FRAME_INK = { 1:'#111827', 2:'#ffffff', 3:'#ffffff', 4:'#ffffff', 5:'#111827' };
+  function boatSvg(n){
+    var c = FRAME[n] || '#94a3b8', st = n === 2 ? '#94a3b8' : '#0f172a';
+    return '<svg class="bt-ic" viewBox="0 0 34 18" width="26" height="14" aria-hidden="true">' +
+      '<path d="M2 15c9 2 19 2 24-1l6-4H4z" fill="#ffffff" opacity=".55"/>' +
+      '<path d="M3 10h22l7-3-2 5c-6 3-17 3-26 1z" fill="' + c + '" stroke="' + st + '" stroke-width="1.1" stroke-linejoin="round"/>' +
+      '<path d="M12 9c1-3 3-4 6-4l1 4z" fill="' + c + '" stroke="' + st + '" stroke-width="1"/>' +
+      '<circle cx="16" cy="4.2" r="2.8" fill="' + c + '" stroke="' + st + '" stroke-width="1"/>' +
+      '<rect x="3" y="6" width="3.4" height="4.6" rx="1" fill="#0f172a"/></svg>';
+  }
+  function lowSpec(){
+    try{ var q = new URLSearchParams(location.search); if(q.get('boat2d') === '1') return true; if(q.get('boat3d') === '1') return false; }catch(e){}
+    try{ if(localStorage.getItem('edogawa_force_lowspec_v1') === '1') return true; }catch(e){}
+    try{ if(window.parent !== window && window.parent.__EDO_MINI_FORCE_2D) return true; }catch(e){}   // 【v1.8.0】双六の「2Dミニゲーム確認」から開いたとき
+    // 双六の中なら、双六と同じ判定（Android 14 以上・iOS 15 以上は ふつうの端末）
+    var ws = []; try{ ws.push(window.parent); }catch(e){} try{ ws.push(window.top); }catch(e){}
+    for(var i = 0; i < ws.length; i++){ try{ var P = ws[i]; if(P && P !== window && P.EdoQ && P.EdoQ.lowSpec) return !!P.EdoQ.lowSpec(); }catch(e){} }
+    var ua = navigator.userAgent || '', a = /Android (\d+)/.exec(ua), io = /(?:iPhone|iPad|iPod)[^)]*? OS (\d+)_/.exec(ua);
+    if(io) return Number(io[1]) <= 14;
+    if(a && Number(a[1]) !== 10 && Number(a[1]) >= 14) return false;
+    if(a && Number(a[1]) <= 9) return true;
+    if(navigator.deviceMemory && navigator.deviceMemory <= 2) return true;
+    if(navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) return true;
+    return false;
+  }
+  function hasGL(){ try{ var c = document.createElement('canvas'); return !!(c.getContext('webgl') || c.getContext('experimental-webgl')); }catch(e){ return false; } }
+  var USE3D = !lowSpec() && hasGL();
+  var threeP = null;
+  function loadThree(){
+    if(window.THREE) return Promise.resolve(true);
+    if(threeP) return threeP;
+    threeP = new Promise(function(res){
+      var s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+      s.onload = function(){ res(!!window.THREE); }; s.onerror = function(){ res(false); };
+      document.head.appendChild(s);
+      setTimeout(function(){ res(!!window.THREE); }, 15000);
+    });
+    return threeP;
+  }
+  if(USE3D){ boatIc = function(n){ return BOATS[n] ? boatSvg(n) : ''; }; loadThree(); }
+
+  // ── コース：左回り。ホームストレッチ（z = +r）を +x へ → 1マーク → バックストレッチ（z = -r）を -x へ → 2マーク → ゴール（x = 0）
+  var C3 = { L:120, RIN:13, RC:20, APPROACH:34 };
+  C3.LAP = 2 * C3.L + 2 * Math.PI * C3.RC;
+  // dist：スタートライン（ホームストレッチの x=0）から コースのまん中を進んだ距離、d：内側の線からの距離
+  function trackAt(dist, d, o){
+    var L = C3.L, Lh = L / 2, RC = C3.RC, arc = Math.PI * RC, r = C3.RIN + d, s = dist, th;
+    o.turn = 0;
+    if(s < Lh){ o.x = s; o.z = r; o.dx = 1; o.dz = 0; return o; }
+    s -= Lh;
+    if(s < arc){ th = Math.PI / 2 - s / arc * Math.PI; o.x = Lh + r * Math.cos(th); o.z = r * Math.sin(th); o.dx = Math.sin(th); o.dz = -Math.cos(th); o.turn = Math.sin(s / arc * Math.PI); return o; }
+    s -= arc;
+    if(s < L){ o.x = Lh - s; o.z = -r; o.dx = -1; o.dz = 0; return o; }
+    s -= L;
+    if(s < arc){ th = -Math.PI / 2 - s / arc * Math.PI; o.x = -Lh + r * Math.cos(th); o.z = r * Math.sin(th); o.dx = Math.sin(th); o.dz = -Math.cos(th); o.turn = Math.sin(s / arc * Math.PI); return o; }
+    s -= arc;
+    o.x = -Lh + s; o.z = r; o.dx = 1; o.dz = 0; return o;
+  }
+
+  function canvasTex(w, h, draw){
+    var c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+    var t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+  }
+  // 競艇ボート（艇体は枠の色、白い船底、後ろにエンジン、選手は枠の色のカポックとヘルメット）
+  function makeBoat(n){
+    var T = THREE, col = new T.Color(FRAME[n]), dark = col.clone().multiplyScalar(0.55);
+    var yaw = new T.Group(), roll = new T.Group(); yaw.add(roll);
+    var sh = new T.Shape();
+    sh.moveTo(-1.45, -0.72); sh.lineTo(0.75, -0.72); sh.quadraticCurveTo(1.55, -0.45, 1.75, 0); sh.quadraticCurveTo(1.55, 0.45, 0.75, 0.72); sh.lineTo(-1.45, 0.72); sh.lineTo(-1.45, -0.72);
+    var hullG = new T.ExtrudeGeometry(sh, { depth:0.34, bevelEnabled:true, bevelThickness:0.06, bevelSize:0.06, bevelSegments:1, steps:1 });
+    hullG.rotateX(-Math.PI / 2);
+    var deckM = new T.MeshLambertMaterial({ color:col }), sideM = new T.MeshLambertMaterial({ color:n === 1 ? 0xcbd5e1 : dark });
+    var hull = new T.Mesh(hullG, [deckM, sideM]); hull.position.y = 0.02; roll.add(hull);
+    var bottom = new T.Mesh(new T.BoxGeometry(2.9, 0.08, 1.3), new T.MeshLambertMaterial({ color:0xf8fafc })); bottom.position.set(-0.05, 0.03, 0); roll.add(bottom);
+    // 舳先の番号
+    var numTex = canvasTex(128, 128, function(g, w, h){ g.fillStyle = FRAME[n]; g.fillRect(0, 0, w, h); g.strokeStyle = n === 1 ? '#111827' : '#ffffff'; g.lineWidth = 10; g.strokeRect(6, 6, w - 12, h - 12); g.fillStyle = FRAME_INK[n]; g.font = '900 92px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), w / 2, h / 2 + 6); });
+    var numM = new T.MeshBasicMaterial({ map:numTex });
+    var plate = new T.Mesh(new T.PlaneGeometry(0.62, 0.62), numM); plate.rotation.x = -Math.PI / 2; plate.position.set(0.9, 0.43, 0); roll.add(plate);
+    // 操縦席・エンジン
+    var cock = new T.Mesh(new T.BoxGeometry(0.9, 0.16, 0.95), new T.MeshLambertMaterial({ color:0x0f172a })); cock.position.set(-0.55, 0.45, 0); roll.add(cock);
+    var motor = new T.Mesh(new T.BoxGeometry(0.42, 0.62, 0.42), new T.MeshLambertMaterial({ color:0x111827 })); motor.position.set(-1.62, 0.5, 0); roll.add(motor);
+    var cowl = new T.Mesh(new T.BoxGeometry(0.46, 0.18, 0.46), new T.MeshLambertMaterial({ color:col })); cowl.position.set(-1.62, 0.86, 0); roll.add(cowl);
+    // 選手
+    var rider = new T.Group(); rider.position.set(-0.55, 0.5, 0); roll.add(rider);
+    var suitM = new T.MeshLambertMaterial({ color:col }), skinM = new T.MeshLambertMaterial({ color:0x1e293b });
+    var torso = new T.Mesh(new T.BoxGeometry(0.42, 0.62, 0.5), suitM); torso.position.set(0.05, 0.34, 0); torso.rotation.z = -0.45; rider.add(torso);
+    var head = new T.Mesh(new T.SphereGeometry(0.21, 12, 10), suitM); head.position.set(0.26, 0.74, 0); rider.add(head);
+    var visor = new T.Mesh(new T.BoxGeometry(0.08, 0.1, 0.3), new T.MeshLambertMaterial({ color:0x111827 })); visor.position.set(0.45, 0.74, 0); rider.add(visor);
+    var stripe = new T.Mesh(new T.BoxGeometry(0.44, 0.06, 0.06), new T.MeshLambertMaterial({ color:n === 1 ? 0x2563eb : 0xffffff })); stripe.position.set(0.26, 0.9, 0); rider.add(stripe);
+    var arm = new T.Mesh(new T.BoxGeometry(0.62, 0.12, 0.12), skinM); arm.position.set(0.38, 0.38, 0.2); rider.add(arm);
+    var arm2 = arm.clone(); arm2.position.z = -0.2; rider.add(arm2);
+    var leg = new T.Mesh(new T.BoxGeometry(0.16, 0.5, 0.16), skinM); leg.position.set(-0.1, 0.02, 0.22); rider.add(leg);
+    var leg2 = leg.clone(); leg2.position.z = -0.22; rider.add(leg2);
+    // 番号の旗（遠くからでも分かるように、選手の背中の上に小さく）
+    var tag = new T.Sprite(new T.SpriteMaterial({ map:numTex, depthTest:false, transparent:true }));
+    tag.scale.set(0.95, 0.95, 1); tag.position.set(-0.5, 2.25, 0); tag.renderOrder = 5; yaw.add(tag);
+    return { yaw:yaw, roll:roll, rider:rider, leg:leg, leg2:leg2, tag:tag, n:n };
+  }
+  // 引き波（艇の後ろの白い帯）：古い点ほど広く・薄く
+  function makeWake(){
+    var T = THREE, N = 32;
+    var pos = new Float32Array(N * 2 * 3), colA = new Float32Array(N * 2), idx = [];
+    for(var i = 0; i < N - 1; i++){ var a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    var g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('alpha', new T.BufferAttribute(colA, 1)); g.setIndex(idx);
+    var mat = new T.ShaderMaterial({ transparent:true, depthWrite:false, side:T.DoubleSide,
+      vertexShader:'attribute float alpha; varying float vA; void main(){ vA = alpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader:'varying float vA; void main(){ gl_FragColor = vec4(0.96, 0.99, 1.0, vA); }' });
+    var m = new T.Mesh(g, mat);
+    m.frustumCulled = false; m.renderOrder = 1;
+    return { mesh:m, g:g, pts:[], N:N, at:0 };
+  }
+  function paintWake(w){
+    var pts = w.pts, N = w.N, P = w.g.attributes.position.array, C = w.g.attributes.alpha.array;
+    for(var i = 0; i < N; i++){
+      var p = pts[Math.min(i, pts.length - 1)] || { x:0, z:0, dx:1, dz:0, sp:0 };
+      var age = i / (N - 1), wd = 0.3 + age * 1.6 + p.sp * 0.2, nx = -p.dz, nz = p.dx, a = Math.pow(Math.max(0, 1 - age), 1.8) * 0.8 * Math.min(1, p.sp + 0.2);
+      var k = i * 6;
+      P[k] = p.x + nx * wd; P[k + 1] = 0.06; P[k + 2] = p.z + nz * wd;
+      P[k + 3] = p.x - nx * wd; P[k + 4] = 0.06; P[k + 5] = p.z - nz * wd;
+      C[i * 2] = a; C[i * 2 + 1] = a;
+    }
+    w.g.attributes.position.needsUpdate = true; w.g.attributes.alpha.needsUpdate = true;
+  }
+  function buildScene(T){
+    var sc = new T.Scene();
+    sc.background = new T.Color(0x8fd3f4); sc.fog = new T.Fog(0x8fd3f4, 150, 420);
+    sc.add(new T.HemisphereLight(0xffffff, 0x2a7f99, 0.8));
+    var sun = new T.DirectionalLight(0xffffff, 0.75); sun.position.set(-60, 120, 80); sc.add(sun);
+    // 水面（さざ波の模様がゆっくり流れます）
+    var wtex = canvasTex(256, 256, function(g, w, h){
+      g.fillStyle = '#19a6c9'; g.fillRect(0, 0, w, h);
+      for(var i = 0; i < 520; i++){ var x = Math.random() * w, y = Math.random() * h, l = 6 + Math.random() * 22; g.strokeStyle = 'rgba(255,255,255,' + (0.05 + Math.random() * 0.12) + ')'; g.lineWidth = 1 + Math.random() * 1.5; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l / 2, y - 2, x + l, y); g.stroke(); }
+      for(var j = 0; j < 140; j++){ g.fillStyle = 'rgba(8,80,110,' + (0.05 + Math.random() * 0.08) + ')'; g.fillRect(Math.random() * w, Math.random() * h, 10 + Math.random() * 30, 2); }
+    });
+    wtex.wrapS = wtex.wrapT = T.RepeatWrapping; wtex.repeat.set(34, 20);
+    var water = new T.Mesh(new T.PlaneGeometry(900, 520), new T.MeshLambertMaterial({ map:wtex, color:0x6fb2c4 })); water.rotation.x = -Math.PI / 2; sc.add(water);
+    // ターンマーク（1マーク・2マーク）：オレンジと白の大きなブイ
+    var markM = new T.MeshLambertMaterial({ color:0xff7a1a }), whiteM = new T.MeshLambertMaterial({ color:0xffffff });
+    [-1, 1].forEach(function(sg){
+      var g = new T.Group(); g.position.set(sg * C3.L / 2, 0, 0);
+      var a = new T.Mesh(new T.CylinderGeometry(1.1, 1.5, 1.6, 20), markM); a.position.y = 0.8; g.add(a);
+      var b = new T.Mesh(new T.CylinderGeometry(0.9, 1.1, 1.2, 20), whiteM); b.position.y = 2.2; g.add(b);
+      var c = new T.Mesh(new T.ConeGeometry(0.9, 1.2, 20), markM); c.position.y = 3.4; g.add(c);
+      sc.add(g);
+    });
+    // コースのブイ：内側（マークどうしを結ぶ線）と外側の小さな浮き
+    var floats = [], o = {};
+    for(var s = 0; s < C3.LAP; s += 5){ trackAt(s, 33, o); floats.push([o.x, o.z]); }
+    for(var x = -C3.L / 2 + 6; x <= C3.L / 2 - 6; x += 6){ floats.push([x, 0]); }
+    var fl = new T.InstancedMesh(new T.SphereGeometry(0.38, 8, 6), new T.MeshLambertMaterial({ color:0xff5a1f }), floats.length), m4 = new T.Matrix4();
+    floats.forEach(function(p, i){ m4.makeTranslation(p[0], 0.15, p[1]); fl.setMatrixAt(i, m4); });
+    sc.add(fl);
+    // スタート・ゴールのアーチ（ホームストレッチの x = 0）
+    var poleM = new T.MeshLambertMaterial({ color:0xe2e8f0 });
+    [C3.RIN - 3, C3.RIN + 34].forEach(function(z){ var p = new T.Mesh(new T.CylinderGeometry(0.35, 0.35, 12, 10), poleM); p.position.set(0, 6, z); sc.add(p); });
+    var banTex = canvasTex(1024, 128, function(g, w, h){
+      g.fillStyle = '#0b3a8a'; g.fillRect(0, 0, w, h);
+      for(var i = 0; i < 32; i++){ g.fillStyle = (i % 2) ? '#ffffff' : '#111827'; g.fillRect(i * 32, 0, 32, 16); g.fillStyle = (i % 2) ? '#111827' : '#ffffff'; g.fillRect(i * 32, h - 16, 32, 16); }
+      g.fillStyle = '#facc15'; g.font = '900 64px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('江戸川競艇  双六記念杯', w / 2, h / 2 + 2);
+    });
+    var ban = new T.Mesh(new T.PlaneGeometry(38, 4.6), new T.MeshBasicMaterial({ map:banTex, side:T.DoubleSide })); ban.position.set(0, 10.5, (C3.RIN - 3 + C3.RIN + 34) / 2); ban.rotation.y = Math.PI / 2; sc.add(ban);
+    // 観客席（ホームストレッチの外側）と 遠くの街並み
+    var crowd = canvasTex(512, 128, function(g, w, h){
+      g.fillStyle = '#475569'; g.fillRect(0, 0, w, h);
+      var cs = ['#f87171', '#fbbf24', '#60a5fa', '#f1f5f9', '#34d399', '#f472b6', '#a78bfa', '#fb923c'];
+      for(var i = 0; i < 1500; i++){ g.fillStyle = cs[i % cs.length]; g.fillRect(Math.random() * w, Math.random() * h, 3, 4); }
+      for(var r = 0; r < 8; r++){ g.fillStyle = 'rgba(15,23,42,.45)'; g.fillRect(0, r * 16, w, 2); }
+    });
+    crowd.wrapS = T.RepeatWrapping; crowd.repeat.set(3, 1);
+    var stand = new T.Mesh(new T.BoxGeometry(170, 16, 14), [new T.MeshLambertMaterial({ color:0x64748b }), new T.MeshLambertMaterial({ color:0x64748b }), new T.MeshLambertMaterial({ color:0x94a3b8 }), new T.MeshLambertMaterial({ color:0x64748b }), new T.MeshLambertMaterial({ map:crowd }), new T.MeshLambertMaterial({ color:0x64748b })]);
+    stand.position.set(0, 8, C3.RIN + 62); stand.rotation.x = -0.35; sc.add(stand);
+    var roof = new T.Mesh(new T.BoxGeometry(176, 1.2, 22), new T.MeshLambertMaterial({ color:0xe2e8f0 })); roof.position.set(0, 19, C3.RIN + 68); sc.add(roof);
+    var bm = new T.MeshLambertMaterial({ color:0xcbd5e1 }), bm2 = new T.MeshLambertMaterial({ color:0x94a3b8 });
+    for(var i = 0; i < 26; i++){ var hgt = 10 + Math.random() * 40, b = new T.Mesh(new T.BoxGeometry(10 + Math.random() * 14, hgt, 10), i % 3 ? bm : bm2); b.position.set(-200 + i * 16, hgt / 2, -170 - Math.random() * 40); sc.add(b); }
+    var tower = new T.Mesh(new T.BoxGeometry(5, 70, 5), new T.MeshLambertMaterial({ color:0xf1f5f9 })); tower.position.set(70, 35, -190); sc.add(tower);
+    return sc;
+  }
+
+  var R3 = null;
+  function stop3D(){
+    if(!R3) return;
+    try{ cancelAnimationFrame(R3.raf); }catch(e){}
+    try{ R3.ro && R3.ro.disconnect(); }catch(e){}
+    try{ R3.renderer.dispose(); R3.renderer.forceContextLoss && R3.renderer.forceContextLoss(); }catch(e){}
+    try{ R3.canvas.remove(); R3.ranks.remove(); }catch(e){}
+    var vp = $('race-viewport'); if(vp) vp.classList.remove('r3d');
+    R3 = null;
+  }
+  // 3Dのレース会場を出します（スタート前は 艇が待機）。go(fin, onDone) で走り出します
+  //   できないときは null → これまでの横のレース
+  function race3D(r){
+    if(!USE3D || !window.THREE || !r) return null;
+    var T = THREE, vp = $('race-viewport'); if(!vp) return null;
+    var fin = null, onDone = null, goT0 = 0;
+    stop3D();
+    var renderer;
+    try{ renderer = new T.WebGLRenderer({ antialias:true, powerPreference:'high-performance' }); }catch(e){ USE3D = false; return null; }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    vp.classList.add('r3d'); vp.scrollLeft = 0;
+    var canvas = renderer.domElement; canvas.className = 'r3d-canvas'; vp.appendChild(canvas);
+    var ranks = document.createElement('div'); ranks.className = 'r3d-ranks'; vp.appendChild(ranks);
+    var cam = new T.PerspectiveCamera(50, 1, 0.5, 900);
+    var sc = buildScene(T);
+    var boats = {}, wakes = {}, o = {}, laneD = {};
+    for(var n = 1; n <= 5; n++){
+      boats[n] = makeBoat(n); sc.add(boats[n].yaw);
+      wakes[n] = makeWake(); sc.add(wakes[n].mesh);
+      laneD[n] = 2.2 + (n - 1) * 3.4;   // スタートは 1号艇がいちばん内側
+    }
+    var place = {}; r.forEach(function(b, k){ place[b] = k; });
+    var phase = {}; for(var b = 1; b <= 5; b++) phase[b] = Math.random() * Math.PI * 2;
+    var D = C3.APPROACH + C3.LAP, firstTurn = C3.L / 2 + Math.PI * C3.RC * 0.5;
+    var size = function(){ var w = Math.max(1, vp.clientWidth), h = Math.max(1, vp.clientHeight); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+    size();
+    var ro = null; try{ ro = new ResizeObserver(size); ro.observe(vp); }catch(e){ window.addEventListener('resize', size); }
+    var t0 = performance.now(), last = t0, done = false, camP = new T.Vector3(-40, 14, 60), camL = new T.Vector3(0, 0, 20), rollNow = {}, finished = {}, wtex = null;
+    sc.traverse(function(x){ if(x.isMesh && x.material && x.material.map && x.material.map.repeat && x.material.map.repeat.x > 20) wtex = x.material.map; });
+    var distOf = function(b, t){
+      if(!fin) return -C3.APPROACH - 4 + Math.sin(t / 700 + phase[b]) * 0.4;   // スタート前：ゆっくり待機
+      var f = fin[b], p = Math.min(1, t / f);
+      var base = -C3.APPROACH + D * p;
+      if(t > f) base = C3.LAP + Math.min(16, (t - f) / f * D * 0.55);       // ゴール後は ゆっくり流します
+      var wob = Math.sin(t / 1300 * Math.PI * 2 / 1.6 + phase[b]) * 5.5 * 4 * p * (1 - p);   // とちゅうの抜きつ抜かれつ（ゴールでは着順どおり）
+      return base + wob;
+    };
+    R3 = { renderer:renderer, canvas:canvas, ranks:ranks, ro:ro, raf:0,
+      go:function(f, cb){ fin = f; onDone = cb; goT0 = performance.now(); },
+      running:function(){ return !!fin && !done; } };
+    function frame(now){
+      if(!R3 || R3.renderer !== renderer) return;
+      var t = goT0 ? now - goT0 : now - t0, dt = Math.min(0.05, (now - last) / 1000); last = now;
+      var list = [];
+      for(var b = 1; b <= 5; b++){
+        var ds = distOf(b, t);
+        // 1マークまでに内側へ寄り、そのあとは着順に近い並びで少しずつ外へ
+        var k = Math.min(1, Math.max(0, (ds - 10) / (firstTurn - 10))), pack = 1.6 + place[b] * 1.7;
+        var d = laneD[b] * (1 - k) + pack * k;
+        trackAt(ds, d, o);
+        var bt = boats[b];
+        bt.yaw.position.set(o.x, 0, o.z);
+        bt.yaw.rotation.y = Math.atan2(-o.dz, o.dx);
+        // モンキーターン：ターンでは内側（左）へ大きく傾け、選手は腰を上げて体を倒します
+        var target = -0.62 * o.turn;
+        rollNow[b] = (rollNow[b] || 0) + (target - (rollNow[b] || 0)) * Math.min(1, dt * 7);
+        bt.roll.rotation.x = rollNow[b];
+        bt.roll.rotation.z = 0.06 + Math.sin(t / 90 + b) * 0.015 + o.turn * 0.05;
+        bt.roll.position.y = 0.05 + Math.sin(t / 140 + b * 2) * 0.03;
+        bt.rider.rotation.x = rollNow[b] * 0.55;
+        bt.rider.position.y = 0.5 + o.turn * 0.22;
+        bt.leg.rotation.z = o.turn * 0.9; bt.leg2.rotation.z = -o.turn * 0.25;
+        // 引き波
+        var w = wakes[b], sp = ds < C3.LAP + 5 ? 1 : Math.max(0, 1 - (ds - C3.LAP - 5) / 25);
+        var np = { x:o.x - o.dx * 1.6, z:o.z - o.dz * 1.6, dx:o.dx, dz:o.dz, sp:sp * (0.7 + o.turn * 0.6) };
+        if(!w.pts.length || now - w.at >= 40){ w.pts.unshift(np); w.at = now; } else w.pts[0] = np;
+        if(w.pts.length > w.N) w.pts.length = w.N;
+        paintWake(w);
+        list.push({ b:b, ds:ds, x:o.x, z:o.z, dx:o.dx, dz:o.dz });
+        if(fin && t >= fin[b] && !finished[b]) finished[b] = Object.keys(finished).length + 1;
+      }
+      if(wtex){ wtex.offset.x += dt * 0.02; wtex.offset.y += dt * 0.012; }
+      // カメラ：先頭の艇を斜め後ろの上から追いかけ、ゴール前は ゴールラインの横から
+      list.sort(function(a, b2){ return b2.ds - a.ds; });
+      var lead = list[0], mid = list[Math.min(2, list.length - 1)];
+      var fx = (lead.x * 0.78 + mid.x * 0.22), fz = (lead.z * 0.78 + mid.z * 0.22);
+      var wantP, wantL;
+      if(lead.ds > C3.LAP - 34){ wantP = new T.Vector3(34, 5.5, C3.RIN + 22); wantL = new T.Vector3(-4, 0.5, C3.RIN + 6); }
+      else if(!fin || t < 1600){ wantP = new T.Vector3(fx + 26, 9, fz + 30); wantL = new T.Vector3(fx - 4, 0, fz + 2); }
+      else{ var nx = -lead.dz, nz = lead.dx; wantP = new T.Vector3(fx - lead.dx * 13 - nx * 7, 8, fz - lead.dz * 13 - nz * 7); wantL = new T.Vector3(fx + lead.dx * 6, 0.5, fz + lead.dz * 6); }
+      var kk = Math.min(1, dt * 2.2);
+      camP.lerp(wantP, kk); camL.lerp(wantL, kk * 1.3);
+      cam.position.copy(camP); cam.lookAt(camL);
+      // 左上：いまの順位（ゴールした艇は着順）
+      var order = list.map(function(x){ return x.b; });
+      var fins = Object.keys(finished).map(Number).sort(function(a, b2){ return finished[a] - finished[b2]; });
+      var shown = fins.concat(order.filter(function(x){ return !finished[x]; }));
+      var html = shown.map(function(x, i){ return '<span class="rk' + (finished[x] ? ' fin' : '') + '" style="background:' + FRAME[x] + ';color:' + FRAME_INK[x] + '"><i>' + (i + 1) + '</i>' + x + '</span>'; }).join('');
+      if(ranks.__h !== html){ ranks.__h = html; ranks.innerHTML = html; }
+      renderer.render(sc, cam);
+      if(fin && !done && Object.keys(finished).length >= 5){ done = true; setTimeout(function(){ onDone && onDone(); }, 400); }
+      R3.raf = requestAnimationFrame(frame);
+    }
+    R3.raf = requestAnimationFrame(frame);
+    window.__EDO_BOAT3D = { boats:boats, cam:cam, scene:sc, R3:function(){ return R3; } };
+    return R3;
+  }
+
+  var animT = null, animated = false;
+  function runAnimation(onDone){
+    if(!ST || !ST.rankResult || animated) return; animated = true;
+    var r = ST.rankResult;
+    var text = 'スタートしました！' + r[0] + '号艇、インから先マイへ！外から' + r[1] + '号艇が食い下がる！' + r[2] + '号艇も懸命に追う！最終ターンマークを回って直線、先頭は' + r[0] + '号艇！まもなくゴール！';
+    var raceMs = announce(text, RATE_FAST);
+    // 3D：1周（ターンマーク2つ）を走るので、少し長め（7〜10秒）。1着から順に 0.38秒ずつ
+    if(!R3 && USE3D) race3D(r);
+    if(R3){
+      var lead3 = Math.max(7000, Math.min(10000, raceMs - 400)), fin3 = {};
+      r.forEach(function(b, k){ fin3[b] = lead3 + k * 380; });
+      animT = 'r3d';
+      R3.go(fin3, function(){ animT = null; onDone && onDone(); });
+      return;
+    }
+    var lead = Math.max(3800, Math.min(9000, raceMs - 400)), fin = {};
+    r.forEach(function(b, k){ fin[b] = lead + k * 220; });
+    var t0 = Date.now();
+    clearInterval(animT);
+    animT = every(function(){
+      var t = Date.now() - t0, all = true;
+      r.forEach(function(b, k){
+        var el = $('boat-' + b); if(!el) return;
+        var ratio = Math.min(1, t / fin[b]), jit = ratio < 1 ? Math.sin(t / 220 + b) * 1.1 : 0;
+        el.style.left = Math.min(88, 6 + 82 * ratio + jit) + '%';
+        if(ratio < 1) all = false; else { var rk = $('rank-' + b); if(rk && !rk.textContent) rk.textContent = (k + 1) + '着'; }
+      });
+      var vp = $('race-viewport');
+      if(vp){ var lr = Math.min(1, t / fin[r[0]]), mx = Math.max(0, vp.scrollWidth - vp.clientWidth); vp.scrollLeft = Math.round(mx * Math.max(0, Math.min(1, (lr - 0.06) / 0.94))); }
+      if(all){ clearInterval(animT); animT = null; onDone && onDone(); }
+    }, 80);
+  }
+  function showRace(){
+    show('race-screen');
+    $('race-env').textContent = ST.weather.text;
+    paintTrack(); paintBetsSummary(null);
+    if(USE3D && window.THREE && !R3) race3D(ST.rankResult);   // 3D：スタート前の会場（艇が待機）
+  }
+  var resultShown = false, resultAt = 0, closing = false;
+  function paintResult(){
+    var r = ST.rankResult, win = r[0] + '-' + r[1];
+    $('res-rank').innerHTML = '確定 2連単 <span class="text-amber-300 font-black text-2xl">' + win + '</span>（' + boatIc(r[0]) + ' → ' + boatIc(r[1]) + '）　払戻 <span class="text-amber-300 font-bold">' + ST.odds[win] + '倍</span>';
+    var CIRC = ['', '①', '②', '③', '④', '⑤'];
+    $('res-order').innerHTML = '<span class="ord"><span class="ok">着順：</span><span class="o1"><b>1着</b> ' + r[0] + '号艇' + boatIc(r[0]) + '</span><span class="o1"><b>2着</b> ' + r[1] + '号艇' + boatIc(r[1]) + '</span></span>' +
+      '<span class="o2">（' + r.slice(2).map(function(n, i){ return (i + 3) + '着' + CIRC[n] + boatIc(n); }).join('／') + '）</span>';
+    $('res-list').innerHTML = partIds().map(function(id){
+      var p = pl(id); if(!p) return '';
+      var bs = (ST.bets && ST.bets[id]) || [], pay = (ST.payouts && ST.payouts[id]) || { spent:0, payout:0 };
+      var diff = (Number(pay.payout) || 0) - (Number(pay.spent) || 0);
+      var hitAmt = bs.filter(function(b){ return b.pair === win; }).reduce(function(m, b){ return m + (Number(b.amount) || 0); }, 0), hit = hitAmt > 0;
+      var av = p.img ? '<img src="' + esc(p.img) + '" alt="">' : esc(p.avatar || '');
+      return '<div class="pr"><span class="pa">' + av + '</span><span class="pn">' + esc(p.name || '') + '</span>' +
+        '<span class="pk r1' + (hit ? ' hit' : '') + '">' + (hit ? '的中' : '') + '</span><span class="pv r1' + (hit ? ' hit' : '') + '">' + (hit ? yen(hitAmt) : '') + '</span>' +
+        '<span class="pk r2">収支</span><span class="pv r2 ' + (diff > 0 ? 'plus' : diff < 0 ? 'minus' : 'zero') + '">' + signed(diff) + '</span>' +
+        '<span class="ps">' + (hit ? '<span class="stamp">🎯</span>' : '') + '</span></div>';
+    }).join('');
+    var me = pl(meId()), el = $('res-mine');
+    if(!me || !(ST.participants && ST.participants[meId()])) el.innerHTML = '<div class="none">今回は見学でした。</div>';
+    else{
+      var pay = (ST.payouts && ST.payouts[meId()]) || { spent:0, payout:0 }, fee = (ST.fees && ST.fees[meId()]) || 0, yo = (ST.yosaoPaid && ST.yosaoPaid[meId()]) || 0, m = myMoney();
+      var sub = [fee ? '参加費 ' + yen(fee) : '', yo ? '予想屋 ' + yen(yo) : ''].filter(Boolean).join(' ／ ');
+      el.innerHTML = '<div class="t">' + esc((me.avatar || '') + ' ' + me.name) + 'の収支</div><div class="l">投票 ' + yen(pay.spent) + ' ／ 払戻金 ' + yen(pay.payout) + '</div>' +
+        (sub ? '<div class="s">（' + sub + '）</div>' : '') + '<div class="m' + (m < 0 ? ' neg' : '') + '"><span>所持金</span> ' + money(m) + '</div>';
+    }
+  }
+  function showResult(){
+    if(resultShown) return; resultShown = true; resultAt = Date.now();
+    clearInterval(animT); animT = null; stop3D();
+    paintBetsSummary(ST.rankResult[0] + '-' + ST.rankResult[1]);
+    show('result-screen'); paintResult();
+    // 締めの実況：「2連単、3の5、3.2倍です。」→「ではまた次回、お会いしましょう。」（言い終わるまで閉じません。少なくとも6秒）
+    var a = ST.rankResult[0], b = ST.rankResult[1], odds = ST.odds[a + '-' + b];
+    marquee('２連単 ' + a + '-' + b + ' ' + odds + '倍', 4.5);
+    var outroDone = false;
+    speak('2連単、' + a + 'の' + b + '、' + odds + '倍です。', RATE_CALM, function(){ speak('ではまた次回、お会いしましょう。', RATE_CALM, function(){ outroDone = true; }); });
+    var bar = $('res-bar');
+    every(function(){
+      var t = Date.now() - resultAt, sp = !outroDone && (speaking || (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)));
+      if(bar) bar.style.width = Math.min(100, t / RESULT_MIN_MS * 100) + '%';
+      if(t >= RESULT_MAX_MS || (t >= RESULT_MIN_MS && !sp)) close();
+    }, 250);
+  }
+  function close(){
+    if(closing) return; closing = true;
+    hush(); stopAll(); stop3D();
+    setTimeout(function(){ try{ speechSynthesis.cancel(); }catch(e){} }, 60);
+    post({ type:'EDOGAWA_MINIGAME_CLOSE' });
+    if(window.parent === window){ show('wait'); $('wait').innerHTML = '🚤 またのお越しを！<br><button type="button" id="again" class="mt-4 bg-amber-500 text-slate-950 font-black py-2 px-6 rounded-xl">もう1レース</button>'; $('again').onclick = function(){ location.reload(); }; }
+  }
+
+  // 状態の変化に合わせて画面を出します（全員）
+  var lastPhase = null;
+  function render(){
+    if(!ST) return;
+    var ph = ST.phase;
+    if(ph === 'betting'){
+      if(lastPhase !== 'betting') show('bet-screen');
+      if(screen === 'bet-screen') paintBetting();
+      if(screen === 'buy-screen') $('buy-money').textContent = money(myMoney());
+    }else if(ph === 'race'){
+      if(lastPhase !== 'race'){ showRace(); if(!isHost()) runAnimation(null); }
+    }else if(ph === 'result'){
+      if(lastPhase !== 'result' && !isHost()){
+        // 参加した人：レースの演出がまだ途中なら、走り終わってから結果へ
+        if(!animated){ showRace(); runAnimation(function(){ later(showResult, 1200); }); }
+        else if(animT){ var wt = every(function(){ if(!animT){ clearInterval(wt); later(showResult, 1200); } }, 100); }
+        else showResult();
+      }
+    }
+    lastPhase = ph;
+  }
+
+  // ════════════════════════════════════════════════════════════
+  //  進行役（host）
+  // ════════════════════════════════════════════════════════════
+  function emit(){ if(!ST) return; ST.now = Date.now(); ST.seq = (ST.seq || 0) + 1; post({ type:'EDOGAWA_BOAT_STATE', state:JSON.parse(JSON.stringify(ST)) }); }
+  var moneyQueue = [];
+  function pay(id, delta, log){
+    delta = Math.round(Number(delta) || 0); if(!delta && !log) return;
+    ST.money[id] = (Number(ST.money[id]) || 0) + delta;
+    moneyQueue.push({ id:id, delta:delta, log:log || '' });
+  }
+  function flushMoney(){ if(!moneyQueue.length) return; var c = moneyQueue; moneyQueue = []; post({ type:'EDOGAWA_BOAT_MONEY', changes:c }); }
+  function cpuBets(){
+    var pairs = Object.keys(ST.odds);
+    ST.players.forEach(function(p){
+      if(!p.auto || !ST.participants[p.id] || ST.bets[p.id]) return;
+      var n = 1 + Math.floor(Math.random() * 3), list = [];
+      for(var i = 0; i < n; i++){
+        var pair = pairs[Math.floor(Math.random() * pairs.length)];
+        if(list.some(function(b){ return b.pair === pair; })) continue;
+        var amount = [100, 500, 1000, 3000][Math.floor(Math.random() * 4)];
+        pay(p.id, -amount); list.push({ pair:pair, amount:amount });
+      }
+      ST.bets[p.id] = list;
+    });
+  }
+  function hostStart(){
+    var winds = [2, 4, 8, 12], waves = [5, 15, 35, 50];
+    var wind = winds[Math.floor(Math.random() * winds.length)], wave = waves[Math.floor(Math.random() * waves.length)];
+    var w = [0, 50, 15, 15, 15, 5]; if(wind >= 7) w[2] += 25; if(wave >= 30) w[3] += 25;   // ⛵️は風、🛥️は波でパワーアップ
+    var odds = {};
+    for(var i = 1; i <= 5; i++) for(var j = 1; j <= 5; j++){
+      if(i === j) continue;
+      var p = w[i] * 0.7 + w[j] * 0.3, base = p > 0 ? (100 / p) * (0.8 + Math.random() * 0.4) : 299.9;
+      odds[i + '-' + j] = Math.max(1.1, Math.min(299.9, base)).toFixed(1);
+    }
+    ST = { phase:'betting', forcedPlayerId:CFG.forcedId, continued:!!CFG.continued,
+      players:CFG.players.map(function(p){ return { id:Number(p.id), name:String(p.name || ''), avatar:String(p.avatar || ''), img:p.img || null, auto:!!p.auto, luck:Number(p.luck) || 0 }; }),
+      participants:{}, bets:{}, yosao:{}, odds:odds, weights:w, weather:{ wind:wind, wave:wave, text:'天候: 晴れ ｜ 風速: ' + wind + 'm ｜ 波高: ' + wave + 'cm' },
+      money:{}, moneyAtStart:{}, fees:{}, yosaoPaid:{}, payouts:null, rankResult:null, startedAt:Date.now(), deadline:Date.now() + BET_SEC * 1000 };
+    CFG.players.forEach(function(p){ ST.money[p.id] = Number(p.money) || 0; ST.moneyAtStart[p.id] = ST.money[p.id]; });
+    // 強制参加：全員から参加費（キッズモードの人などは参加しません）
+    CFG.players.forEach(function(p){
+      if(p.participant === false) return;
+      ST.participants[p.id] = true; ST.fees[p.id] = FEE;
+      pay(p.id, -FEE, '🚤 ' + p.name + (p.cpu ? '（CPU）' : '') + ' が江戸川競艇に強制参加（参加費 ¥' + FEE.toLocaleString() + '）');
+    });
+    cpuBets(); flushMoney();
+    show('bet-screen'); paintBetting(); lastPhase = 'betting';
+    announce('江戸川競艇場、双六記念杯。天候は晴れ、風速' + wind + 'メートル、波の高さ' + wave + 'センチ。締め切りまであと30秒です。', RATE_CALM);
+    emit();
+    var warned = false;
+    every(function(){
+      if(!ST || ST.phase !== 'betting') return;
+      var left = Math.ceil((ST.deadline - Date.now()) / 1000);
+      if(left === 10 && !warned){ warned = true; announce('締め切りまで、あと10秒。お買い忘れのないよう、お願いします。', RATE_CALM); }
+      if(screen === 'bet-screen') paintBetting();
+      if(Date.now() >= ST.deadline) hostRace();
+    }, 400);
+  }
+  function hostAction(id, a){
+    if(!ST || ST.phase !== 'betting' || !a) return;
+    var p = pl(id); if(!p) return;
+    if(a.type === 'yosao'){
+      pay(id, -YOSAO_YEN, '🔮 ' + p.name + ' は予想屋 ' + (a.emoji || '') + ' に ¥100 を支払いました。');
+      ST.yosaoPaid[id] = (ST.yosaoPaid[id] || 0) + YOSAO_YEN;
+      ST.yosao[id] = { emoji:String(a.emoji || ''), pair:String(a.pair || '') };
+    }else if(a.type === 'bet'){
+      if(!ST.participants[id] || Date.now() >= ST.deadline) return;
+      var list = ST.bets[id] || []; if(list.length >= 3) return;
+      var amount = Math.floor(Number(a.amount) / 100) * 100;
+      if(amount < 100 || amount > 500000 || !ST.odds[a.pair]) return;
+      pay(id, -amount, '🎟️ ' + p.name + ': ' + a.pair + ' に ¥' + amount.toLocaleString() + ' 投票');   // マイナスも許容（借金になります）
+      list.push({ pair:a.pair, amount:amount }); ST.bets[id] = list;
+    }else return;
+    flushMoney(); emit();
+    if(screen === 'bet-screen') paintBetting();
+    if(screen === 'buy-screen') $('buy-money').textContent = money(myMoney());
+  }
+  function hostRace(){
+    if(!ST || ST.phase !== 'betting') return;
+    ST.phase = 'race';
+    cpuBets(); flushMoney();
+    var w = (ST.weights || [0, 50, 15, 15, 15, 5]).slice(); if(Math.random() < 0.05) w[5] += 200;   // 5%で大穴
+    var boats = [1, 2, 3, 4, 5], res = [];
+    while(boats.length){
+      var tot = boats.reduce(function(s, b){ return s + w[b]; }, 0), r = Math.random() * tot, acc = 0;
+      for(var i = 0; i < boats.length; i++){ acc += w[boats[i]]; if(r <= acc){ res.push(boats[i]); boats.splice(i, 1); break; } }
+    }
+    ST.rankResult = res;
+    showRace(); lastPhase = 'race';
+    emit();
+    var pit = announce('各艇ピットを離れました。大時計が回ります。', RATE_MID);
+    later(function(){
+      var c = 0, bt = every(function(){
+        if(c < 3) tone(440, 'square', .12, .06); else tone(880, 'square', .4, .07);
+        if(c >= 3){ clearInterval(bt); later(function(){ runAnimation(hostFinish); }, 250); }
+        c++;
+      }, 400);
+    }, pit);
+  }
+  function hostFinish(){
+    if(!ST || ST.phase !== 'race') return;
+    var win = ST.rankResult[0] + '-' + ST.rankResult[1];
+    // CPUの運（得意なCPUは、ときどき当たりに変わります）
+    ST.players.forEach(function(p){ var bs = ST.bets[p.id]; if(p.luck && bs && bs.length && !bs.some(function(b){ return b.pair === win; }) && Math.random() < p.luck) bs[0].pair = win; });
+    var payouts = {};
+    partIds().forEach(function(id){
+      var spent = 0, got = 0;
+      (ST.bets[id] || []).forEach(function(b){ spent += b.amount; if(b.pair === win) got += Math.floor(b.amount * parseFloat(ST.odds[b.pair] || 1)); });
+      if(got > 0) pay(id, got);
+      payouts[id] = { spent:spent, payout:got };
+    });
+    ST.payouts = payouts; ST.phase = 'result';
+    pay(meId(), 0, '🏁 [江戸川競艇] 2連単 ' + win + ' （' + ST.odds[win] + '倍）が的中。');
+    flushMoney();
+    paintBetsSummary(win);
+    var goal = announce('ゴールイン！1着' + ST.rankResult[0] + '号艇、2着' + ST.rankResult[1] + '号艇！', RATE_CALM);
+    emit(); lastPhase = 'result';
+    var net = {}; partIds().forEach(function(id){ net[id] = (ST.money[id] || 0) - (ST.moneyAtStart[id] || 0); });
+    post({ type:'EDOGAWA_MINIGAME_RESULT', manualClose:true, state:JSON.parse(JSON.stringify(ST)), payouts:payouts, win:win, net:net,
+      delta:net[meId()] || 0, score:(payouts[meId()] || {}).payout || 0, detail:'2連単 ' + win + '（' + ST.odds[win] + '倍）' });
+    later(showResult, Math.max(1200, goal));
+  }
+
+  // ── 親からの合図 ──
+  var started = false;
+  function startAsHost(){ if(started) return; started = true; hostStart(); }
+  function defaults(){
+    // 単体（親なし）・設定が来ないとき：自分＋CPU3人
+    if(CFG.players.length) return;
+    var names = ['江戸ぴょん吉', '船堀金魚王', 'アキラ先輩'], ics = ['🐸', '🐠', '😎'];
+    CFG.players = [{ id:0, name:'あなた', avatar:'🙂', money:1000000 }].concat(names.map(function(n, i){ return { id:i + 1, name:n, avatar:ics[i], cpu:true, auto:true, money:1000000 }; }));
+    CFG.myId = 0; CFG.role = 'host';
+  }
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if(d.type === 'EDOGAWA_BOAT_SETUP'){
+      CFG.role = d.role === 'view' ? 'view' : 'host';
+      CFG.myId = Number(d.myId) || 0; CFG.players = Array.isArray(d.players) ? d.players : [];
+      if(typeof d.speech === 'boolean') CFG.speech = d.speech; CFG.muted = !!d.muted;
+      CFG.forcedId = Number(d.forcedId) || 0; CFG.continued = !!d.continued;
+      if(CFG.role === 'host') startAsHost();
+      return;
+    }
+    if(d.type === 'EDOGAWA_BOAT_STATE' && CFG.role === 'view'){
+      var s = d.state; if(!s) return;
+      if(ST && (s.seq || 0) <= (ST.seq || 0) && s.phase === ST.phase) return;
+      if(s.now) clockSkew = s.now - Date.now();
+      var first = !ST; ST = s;
+      if(first && s.phase === 'betting') announce('江戸川競艇場、双六記念杯。天候は晴れ、風速' + s.weather.wind + 'メートル、波の高さ' + s.weather.wave + 'センチ。', RATE_CALM);
+      render(); return;
+    }
+    if(d.type === 'EDOGAWA_BOAT_ACTION' && isHost()){ hostAction(Number(d.playerId), d.action || {}); return; }
+    if(d.type === 'EDOGAWA_COMMON_MINIGAME_START' || d.type === 'EDOGAWA_AUTO_START'){
+      // ミニゲーム集：設定が来ていなければ、少し待ってから自分＋CPUで始めます
+      if(CFG.role === 'view') return;
+      later(function(){ if(!started){ defaults(); startAsHost(); } }, 600);
+      return;
+    }
+    if(d.type === 'EDOGAWA_FORCE_END' || d.type === 'EDOGAWA_MINIGAME_TEARDOWN'){ closing = true; hush(); stopAll(); stop3D(); return; }
+  });
+  // 毎秒：参加した人の締切の秒数
+  setInterval(function(){ if(CFG.role === 'view' && ST && ST.phase === 'betting' && screen === 'bet-screen') paintBetting(); }, 500);
+
+  // ボタン
+  $('yosao-open').onclick = openYosao;
+  $('close-early').onclick = function(){ if(isHost()) hostRace(); };
+  $('buy-x').onclick = back;
+  $('res-close').onclick = function(){ if(isHost() || window.parent === window) close(); else { closing = true; hush(); stopAll(); post({ type:'EDOGAWA_MINIGAME_CLOSE', viewOnly:true }); } };
+  $('odds-table').addEventListener('click', function(e){ var b = e.target.closest && e.target.closest('[data-pair]'); if(b) openBuy(b.getAttribute('data-pair')); });
+  $('yosao-picker').innerHTML = YOSAO.map(function(y, i){ return '<button type="button" class="yosao-item" data-y="' + i + '"><span class="yosao-ic">' + y.emoji + '</span><span class="yosao-tx"><span class="yosao-t1">' + esc(y.name) +
+    '<span class="yosao-pop">（人気度: ' + y.pop + '%）</span></span><span class="yosao-t2">' + esc(y.desc) + '</span></span></button>'; }).join('');
+  $('yosao-picker').addEventListener('click', function(e){ var b = e.target.closest && e.target.closest('[data-y]'); if(b) selectYosao(Number(b.getAttribute('data-y'))); });
+  paintEntries($('entries'));
+  if(window.parent === window){ later(function(){ if(!started){ defaults(); startAsHost(); } }, 300); }
+  try{ post({ type:'EDOGAWA_MINIGAME_RENDERED' }); }catch(e){}
+  window.__EDOGAWA_BOAT_TEST = function(){ return { CFG:CFG, ST:ST, screen:screen, closing:closing, resultShown:resultShown }; };
+  window.__EDOGAWA_BOAT_DO = { race:function(){ if(isHost()) hostRace(); }, act:act, openBuy:openBuy, openYosao:openYosao, selectYosao:selectYosao, close:close };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"amida",d2:false};</script><script src="mg/mg-common.js?v=1.8.1"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>江戸川あみだくじ</title>
+  <link rel="stylesheet" href="mg/mg-common.css?v=1.8.1">
+  <style>
+    /* スクロールバー非表示 */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* シールの剥がれ落ちアニメーション */
+    @keyframes peelOff {
+      0% {
+        transform: rotate(0deg) scale(1);
+        opacity: 1;
+      }
+      50% {
+        transform: rotate(15deg) translateY(-20px) scale(1.1);
+        opacity: 0.8;
+      }
+      100% {
+        transform: rotate(45deg) translateY(300px) scale(0.5);
+        opacity: 0;
+      }
+    }
+    .peel-off {
+      animation: peelOff 1.2s forwards ease-in;
+    }
+
+    /* パルスアニメーション */
+    @keyframes pulseText {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.2); }
+    }
+    .pulse-text {
+      animation: pulseText 0.5s infinite;
+    }
+  </style>
+<style id="edo-amida-modal-v124">
+  /* 【v124】ほかのモーダルと同じ見た目にそろえます */
+  .edo-om{ position:fixed; inset:0; z-index:2147483000; display:flex;
+    align-items:center; justify-content:center; padding:18px;
+    background:rgba(2,6,23,.92); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); }
+  .edo-om.hidden{ display:none !important; }
+  .edo-om-box{ position:relative; width:min(420px,94vw); max-height:92vh; overflow-y:auto;
+    border-radius:22px; background:linear-gradient(180deg,#0f172a 0%,#020617 100%);
+    border:2px solid rgba(251,191,36,.45); box-shadow:0 24px 60px rgba(0,0,0,.65);
+    padding:22px 20px 20px; text-align:center;
+    animation:edo-om-in .28s cubic-bezier(.2,.9,.3,1.2); }
+  @keyframes edo-om-in{ from{opacity:0;transform:translateY(18px) scale(.94)} to{opacity:1;transform:none} }
+  .edo-om-x{ position:absolute; top:10px; right:10px; width:34px; height:34px;
+    border-radius:11px; background:#1e293b; border:1px solid #475569; color:#cbd5e1;
+    font-size:19px; line-height:1; font-weight:900; display:flex; align-items:center;
+    justify-content:center; padding:0; cursor:pointer; transition:.15s; z-index:40; }
+  .edo-om-x:active{ transform:scale(.94); }
+  .edo-om-emoji{ font-size:44px; line-height:1.1; margin-bottom:6px; }
+  .edo-om-kicker{ font-size:13px; font-weight:900; letter-spacing:.18em; color:#fbbf24; margin-bottom:6px; }
+  .edo-om-title{ font-size:23px; font-weight:900; color:#fff; line-height:1.3; margin-bottom:12px; }
+  .edo-om-rules{ text-align:left; background:rgba(15,23,42,.85); border:1px solid rgba(148,163,184,.25);
+    border-radius:14px; padding:13px 14px; margin:0 0 14px; }
+  .edo-om-rules li{ font-size:15px; line-height:1.65; color:#e2e8f0; list-style:none;
+    padding-left:17px; position:relative; }
+  .edo-om-rules li+li{ margin-top:5px; }
+  .edo-om-rules li::before{ content:"・"; position:absolute; left:0; color:#fbbf24; font-weight:900; }
+  .edo-om-lead{ font-size:15px; color:#cbd5e1; margin-bottom:6px; }
+  .edo-om-prize{ font-size:72px; line-height:1.1; margin:10px 0 6px; animation:edo-om-bounce 1s infinite; }
+  @keyframes edo-om-bounce{ 0%,100%{transform:translateY(0)} 50%{transform:translateY(-10px)} }
+  .edo-om-name{ font-size:21px; font-weight:900; color:#fff; line-height:1.4; margin-bottom:14px; }
+  .edo-om-bar{ height:6px; border-radius:99px; background:rgba(148,163,184,.22);
+    overflow:hidden; margin-top:12px; }
+  .edo-om-bar > i{ display:block; height:100%; width:100%;
+    background:linear-gradient(90deg,#fbbf24,#f59e0b);
+    transform-origin:left center; animation:edo-om-run linear forwards; }
+  @keyframes edo-om-run{ from{transform:scaleX(1)} to{transform:scaleX(0)} }
+</style>
+</head>
+<body class="bg-slate-900 text-white font-sans antialiased touch-none select-none flex flex-col justify-center items-center h-screen overflow-hidden">
+
+  <!-- メインスマホコンテナ -->
+  <div id="app-container" class="w-full max-w-md h-full bg-slate-800 flex flex-col relative overflow-hidden shadow-2xl">
+    
+    <!-- ヘッダー -->
+    <header class="bg-indigo-700 text-white py-3 px-4 shadow-md flex justify-between items-center z-20 shrink-0">
+      <h1 class="font-bold text-lg tracking-wider flex items-center gap-1">
+        <span>🏯</span> 江戸川あみだくじ
+      </h1>
+      <span id="game-status" style="display:none" class="text-xs bg-indigo-900 px-2 py-1 rounded-full text-indigo-200">準備中</span>
+    </header>
+
+    <!-- メインゲームエリア (スクロール表示用) -->
+    <div id="scroll-area" class="flex-1 overflow-y-auto relative no-scrollbar bg-amber-50">
+      
+      <!-- あみだくじ全体のキャンバス・レイヤー -->
+      <div id="ladder-container" class="relative w-full h-[1200px] bg-amber-100/80">
+        
+        <!-- SVGで線を描画 -->
+        <svg id="svg-canvas" class="absolute inset-0 w-full h-full pointer-events-none z-0"></svg>
+
+        <!-- スタート地点（一番上） -->
+        <div class="absolute top-6 left-0 right-0 flex justify-around px-4 z-10">
+          <button onclick="selectStart(0)" disabled class="start-btn bg-red-500 hover:bg-red-600 text-white font-bold w-12 h-12 rounded-full shadow-lg border-2 border-white flex items-center justify-center transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
+            <span class="text-base">①</span>
+          </button>
+          <button onclick="selectStart(1)" disabled class="start-btn bg-blue-500 hover:bg-blue-600 text-white font-bold w-12 h-12 rounded-full shadow-lg border-2 border-white flex items-center justify-center transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
+            <span class="text-base">②</span>
+          </button>
+          <button onclick="selectStart(2)" disabled class="start-btn bg-green-500 hover:bg-green-600 text-white font-bold w-12 h-12 rounded-full shadow-lg border-2 border-white flex items-center justify-center transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
+            <span class="text-base">③</span>
+          </button>
+          <button onclick="selectStart(3)" disabled class="start-btn bg-yellow-500 hover:bg-yellow-600 text-white font-bold w-12 h-12 rounded-full shadow-lg border-2 border-white flex items-center justify-center transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
+            <span class="text-base">④</span>
+          </button>
+        </div>
+
+        <!-- 隠し黒シール（コース中央付近） -->
+        <div id="black-seal" class="absolute top-[480px] left-1/2 -translate-x-1/2 w-[85%] h-52 bg-slate-900 border-4 border-amber-600 rounded-xl shadow-2xl z-10 flex flex-col items-center justify-center p-4">
+          <div class="text-amber-400 font-bold tracking-widest text-lg mb-1">秘伝・隠しルート</div>
+          <div class="text-slate-400 text-xs">何が通るかは開いてのお楽しみ！</div>
+        </div>
+
+        <!-- 最終商品（一番下：乗り物シリーズ） -->
+        <div id="prizes-container" class="absolute bottom-8 left-0 right-0 flex justify-around px-4 z-10 pointer-events-none">
+          <!-- JSで配置 -->
+        </div>
+
+        <!-- プレイヤーキャラクター (👦) -->
+        <div id="player-char" class="absolute w-10 h-10 -ml-5 -mt-5 text-3xl flex items-center justify-center z-20 hidden transition-none">
+          👦
+        </div>
+
+      </div>
+    </div>
+
+    <!-- カウントダウンオーバーレイ -->
+    <div id="countdown-overlay" class="absolute inset-0 z-30 flex items-center justify-center bg-black/40 backdrop-blur-xs hidden pointer-events-none">
+      <div id="countdown-text" class="text-7xl font-extrabold text-amber-300 drop-shadow-[0_5px_5px_rgba(0,0,0,0.8)] pulse-text">
+        3
+      </div>
+    </div>
+
+    <!-- スタート案内フッター -->
+    <footer class="bg-slate-900 text-slate-300 py-3 px-4 text-center text-xs z-20 border-t border-slate-700 shrink-0">
+      <span id="footer-hint">準備中...</span>
+    </footer>
+
+  </div>
+
+  <!-- ルールモーダル -->
+  <div id="intro-modal" class="edo-om">
+    <div class="edo-om-box">
+      <button type="button" class="edo-om-x" aria-label="閉じる" onclick="closeIntroModal()">×</button>
+      <div class="edo-om-emoji">🏯</div>
+      <div class="edo-om-kicker">ミニゲーム</div>
+      <div class="edo-om-title">江戸川あみだくじ</div>
+      <ul class="edo-om-rules">
+        <li>画面上に4本の縦線あみだくじがあります。</li>
+        <li>中央の「黒シール」はカウントダウン後に剥がれます！</li>
+        <li>①〜④の中から好きな番号を選んでタップしてください。</li>
+        <li>キャラクター（👦）があみだくじを進み、乗り物（🚅・🚃・🚗・🚲️）を狙います！</li>
+      </ul>
+      <div class="edo-om-bar"><i style="animation-duration:3000ms"></i></div>
+    </div>
+  </div>
+
+  <!-- 結果表示モーダル -->
+  <div id="result-modal" class="edo-om hidden">
+    <div class="edo-om-box">
+      <button type="button" class="edo-om-x" aria-label="閉じる" onclick="closeResultModal()">×</button>
+      <div class="edo-om-kicker">結果発表</div>
+      <div class="edo-om-title">江戸川あみだくじ</div>
+      <div id="result-lead" class="edo-om-lead">あなたが獲得した乗り物は…</div>
+      <div id="result-prize" class="edo-om-prize">🚅</div>
+      <div id="result-title" class="edo-om-name">超特急！新幹線ゲット！</div>
+      <div class="edo-om-bar"><i style="animation-duration:3000ms"></i></div>
+    </div>
+  </div>
+
+  <script>
+    const PRIZES_MASTER = [
+      { symbol: '🚅', name: '超特急！新幹線！' },
+      { symbol: '🚃', name: '快適！電車！' },
+      { symbol: '🚗', name: 'かっこいい！自動車！' },
+      { symbol: '🚲️', name: 'スイスイ！自転車！' }
+    ];
+
+    let currentPrizes = [];
+    let verticalLines = [];
+    let horizontalRungs = [];
+    let pathCoordinates = [];
+    let selectedStartIdx = null;
+    let isGameRunning = false;
+    let introTimer = null;
+    let resultTimer = null;
+
+    // Web Audio API（効果音生成）
+    let audioCtx = null;
+
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+    
+    function playBeep(freq, duration, type = 'sine') {
+      try {
+        initAudio();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {
+        console.log('Audio Error:', e);
+      }
+    }
+
+    function playF1Low() { playBeep(523.25, 0.25, 'sawtooth'); } // C5
+    function playF1High() { playBeep(1046.50, 0.6, 'sawtooth'); } // C6
+
+    // 画面タップ時に音声コンテキストを解凍（ブラウザ制限対策）
+    window.addEventListener('click', initAudio, { once: true });
+    window.addEventListener('touchstart', initAudio, { once: true });
+
+    function scrollToBottomNow() {
+      const scrollArea = document.getElementById('scroll-area');
+      scrollArea.scrollTop = scrollArea.scrollHeight;
+    }
+
+    window.addEventListener('message', (e) => {
+      const d = e.data || {};
+      if (d.type === 'EDOGAWA_SET_PLAYER_AVATAR') {
+        const el = document.getElementById('player-char');
+        if (el) {
+          // 写真（LINEのアイコンなど）が届いたら画像で表示します。
+          // 届かないときだけ絵文字にします。
+          if (d.avatarImage && /^(https?:|data:)/i.test(String(d.avatarImage))) {
+            el.textContent = '';
+            const img = document.createElement('img');
+            img.src = String(d.avatarImage);
+            img.alt = '';
+            img.referrerPolicy = 'no-referrer';
+            img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:50%;' +
+                                'box-shadow:0 0 0 2px #fff,0 2px 6px rgba(0,0,0,.35);display:block';
+            img.onerror = function(){ el.textContent = d.avatar || '🧑‍🦱'; };
+            el.appendChild(img);
+          } else if (d.avatar) {
+            el.textContent = d.avatar;
+          }
+        }
+      }
+      // 【ver1.0.36】景品の1つをアイテムにします（親から届いたアイテムを、4つのうちランダムな1か所に入れます）
+      if (d.type === 'EDOGAWA_AMIDA_ITEM' && d.item && d.item.symbol && !window.__amidaItemApplied) {
+        window.__amidaItem = { symbol: String(d.item.symbol), name: String(d.item.name || 'アイテム'), isItem: true };
+        if (!isGameRunning) applyAmidaItem();
+      }
+      if (d.type === 'EDOGAWA_AMIDA_AUTO_START') {
+        setTimeout(() => {
+          if (isGameRunning) return;
+          const intro = document.getElementById('intro-modal');
+          if (intro && !intro.classList.contains('hidden')) closeIntroModal();
+          setTimeout(() => {
+            if (!isGameRunning) selectStart(Math.floor(Math.random() * 4));
+          }, 3200);
+        }, 100);
+      }
+    });
+
+    window.addEventListener('load', () => {
+      initGame();
+
+      setTimeout(() => {
+        scrollToBottomNow();
+      }, 50);
+
+      // 初回モーダル自動閉じタイマー（3秒）
+      introTimer = setTimeout(() => {
+        closeIntroModal();
+      }, 3000);
+    });
+
+    window.addEventListener('resize', () => {
+      if (!isGameRunning) {
+        generateLadder();
+        scrollToBottomNow();
+      }
+    });
+
+    // カウントダウン終了後は手動スクロールを完全禁止。
+    // scrollTop はゲーム側の自動アニメーションだけが変更できるようにする。
+    let manualScrollLocked = false;
+    let lockedScrollTop = 0;
+    const gameScrollArea = document.getElementById('scroll-area');
+
+    function lockManualScroll() {
+      if (!gameScrollArea) return;
+      manualScrollLocked = true;
+      lockedScrollTop = gameScrollArea.scrollTop;
+      gameScrollArea.style.overflowY = 'hidden';
+      gameScrollArea.style.overscrollBehavior = 'none';
+      gameScrollArea.style.touchAction = 'none';
+      document.documentElement.style.overscrollBehavior = 'none';
+      document.body.style.overscrollBehavior = 'none';
+      document.body.style.touchAction = 'none';
+    }
+
+    function keepManualScrollLocked() {
+      if (!manualScrollLocked || !gameScrollArea) return;
+      // 指やホイールによる scrollTop の変化を即座に元へ戻す。
+      if (gameScrollArea.scrollTop !== lockedScrollTop) {
+        gameScrollArea.scrollTop = lockedScrollTop;
+      }
+    }
+
+    function unlockManualScroll() {
+      manualScrollLocked = false;
+      if (!gameScrollArea) return;
+      gameScrollArea.style.overflowY = '';
+      gameScrollArea.style.touchAction = '';
+      document.documentElement.style.overscrollBehavior = '';
+      document.body.style.overscrollBehavior = '';
+      document.body.style.touchAction = '';
+    }
+
+    if (gameScrollArea) {
+      gameScrollArea.style.overscrollBehavior = 'none';
+      gameScrollArea.addEventListener('touchmove', (e) => {
+        if (manualScrollLocked) e.preventDefault();
+      }, { passive: false, capture: true });
+      gameScrollArea.addEventListener('wheel', (e) => {
+        if (manualScrollLocked) e.preventDefault();
+      }, { passive: false, capture: true });
+      gameScrollArea.addEventListener('scroll', keepManualScrollLocked, { passive: true });
+    }
+    document.addEventListener('touchmove', (e) => {
+      if (manualScrollLocked) e.preventDefault();
+    }, { passive: false, capture: true });
+    document.addEventListener('wheel', (e) => {
+      if (manualScrollLocked) e.preventDefault();
+    }, { passive: false, capture: true });
+    document.addEventListener('scroll', keepManualScrollLocked, { passive: true, capture: true });
+
+    // 【v124】モーダルの外をタップしても閉じます
+    window.addEventListener('load', () => {
+      const intro = document.getElementById('intro-modal');
+      const res   = document.getElementById('result-modal');
+      if (intro) intro.addEventListener('click', (ev) => { if (ev.target === intro) closeIntroModal(); });
+      if (res)   res.addEventListener('click',   (ev) => { if (ev.target === res)   closeResultModal(); });
+    });
+
+    // 初回モーダルを閉じる
+    function closeIntroModal() {
+      initAudio(); // 音声アンロックを確実に実行
+      const modal = document.getElementById('intro-modal');
+      if (modal.classList.contains('hidden')) return;
+      
+      modal.classList.add('hidden');
+      if (introTimer) clearTimeout(introTimer);
+
+      startCountdownAndScroll();
+    }
+
+    // 結果モーダルを閉じる
+    function closeResultModal() {
+      initAudio();
+      const modal = document.getElementById('result-modal');
+      modal.classList.add('hidden');
+      if (resultTimer) clearTimeout(resultTimer);
+      if (window.parent !== window) {
+        const finalX = pathCoordinates.length ? pathCoordinates[pathCoordinates.length - 1].x : verticalLines[0];
+        const finalCol = verticalLines.indexOf(finalX);
+        const wonItem = currentPrizes[finalCol] || currentPrizes[0];
+        window.parent.postMessage({
+          type: 'EDOGAWA_AMIDA_RESULT',
+          prize: wonItem?.symbol || '🚲️',
+          prizeName: wonItem?.name || ''
+        }, '*');
+        window.parent.postMessage({ type: 'EDOGAWA_AMIDA_CLOSE' }, '*');
+        return;
+      }
+      initGame();
+      setTimeout(() => {
+        scrollToBottomNow();
+        startCountdownAndScroll();
+      }, 50);
+    }
+
+    function renderAmidaPrizes() {
+      const pContainer = document.getElementById('prizes-container');
+      if (!pContainer) return;
+      pContainer.innerHTML = currentPrizes.map(p => p && p.isItem ? `
+        <div class="w-14 h-14 rounded-xl border-2 border-fuchsia-400 shadow-lg flex flex-col items-center justify-center font-bold" style="background:linear-gradient(160deg,#fdf4ff,#f5d0fe);">
+          <span class="text-3xl leading-none">${p.symbol}</span><span style="font-size:8px;color:#86198f;font-weight:900;line-height:1;margin-top:2px">アイテム</span>
+        </div>
+      ` : `
+        <div class="w-14 h-14 bg-white rounded-xl border-2 border-amber-400 shadow-lg flex items-center justify-center text-3xl font-bold">
+          ${p.symbol}
+        </div>
+      `).join('');
+    }
+    function applyAmidaItem() {
+      if (!window.__amidaItem || window.__amidaItemApplied || isGameRunning || !currentPrizes.length) return;
+      currentPrizes[Math.floor(Math.random() * currentPrizes.length)] = window.__amidaItem;
+      window.__amidaItemApplied = true;
+      renderAmidaPrizes();
+    }
+    window.__EDOGAWA_AMIDA_TEST = () => ({ prizes: currentPrizes.map(p => p.symbol), running: isGameRunning });
+
+    function initGame() {
+      isGameRunning = false;
+      document.getElementById('game-status').innerText = '準備中';
+      document.getElementById('footer-hint').innerText = 'カウントダウン後に番号を選択できます';
+      document.getElementById('player-char').classList.add('hidden');
+      
+      document.querySelectorAll('.start-btn').forEach(btn => btn.disabled = true);
+
+      const seal = document.getElementById('black-seal');
+      seal.classList.remove('peel-off');
+      seal.style.display = 'flex';
+
+      currentPrizes = [...PRIZES_MASTER].sort(() => Math.random() - 0.5);
+      if (window.__amidaItem) { window.__amidaItemApplied = false; currentPrizes[Math.floor(Math.random() * 4)] = window.__amidaItem; window.__amidaItemApplied = true; }
+
+      const pContainer = document.getElementById('prizes-container');
+      renderAmidaPrizes();
+
+      generateLadder();
+    }
+
+    function generateLadder() {
+      const container = document.getElementById('ladder-container');
+      const width = container.clientWidth || 360;
+      const height = 1200;
+      
+      const padding = width / 8;
+      const step = (width - padding * 2) / 3;
+      verticalLines = [0, 1, 2, 3].map(i => padding + step * i);
+
+      horizontalRungs = [];
+      const startY = 100;
+      const endY = height - 160;
+      const lineCount = 18;
+      const intervalY = (endY - startY) / (lineCount + 1);
+
+      for (let i = 1; i <= lineCount; i++) {
+        const y = startY + intervalY * i + (Math.random() * 8 - 4);
+        const isSkip = Math.random() < 0.25;
+
+        if (isSkip) {
+          const fromCol = Math.random() < 0.5 ? 0 : 1;
+          const toCol = fromCol + 2;
+          horizontalRungs.push({ y, fromCol, toCol, isSkip: true });
+        } else {
+          const fromCol = Math.floor(Math.random() * 3);
+          const toCol = fromCol + 1;
+          horizontalRungs.push({ y, fromCol, toCol, isSkip: false });
+        }
+      }
+
+      drawSVG(width, height);
+    }
+
+    function drawSVG(width, height) {
+      const svg = document.getElementById('svg-canvas');
+      svg.setAttribute('width', width);
+      svg.setAttribute('height', height);
+      
+      let svgHtml = '';
+
+      verticalLines.forEach(x => {
+        svgHtml += `<line x1="${x}" y1="60" x2="${x}" y2="${height - 120}" stroke="#78350f" stroke-width="6" stroke-linecap="round" />`;
+      });
+
+      horizontalRungs.forEach(rung => {
+        const x1 = verticalLines[rung.fromCol];
+        const x2 = verticalLines[rung.toCol];
+        const y = rung.y;
+
+        if (!rung.isSkip) {
+          svgHtml += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="#78350f" stroke-width="5" stroke-linecap="round" />`;
+        } else {
+          const middleCol = rung.fromCol + 1;
+          const xMid = verticalLines[middleCol];
+          const bridgeGap = 16;
+          const bridgeHeight = 28;
+
+          const pathD = `
+            M ${x1} ${y} 
+            L ${xMid - bridgeGap} ${y} 
+            L ${xMid - bridgeGap} ${y - bridgeHeight} 
+            L ${xMid + bridgeGap} ${y - bridgeHeight} 
+            L ${xMid + bridgeGap} ${y} 
+            L ${x2} ${y}
+          `;
+
+          svgHtml += `<path d="${pathD}" fill="none" stroke="#d97706" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />`;
+        }
+      });
+
+      svg.innerHTML = svgHtml;
+    }
+
+    // カウントダウン開始＆同時上スクロール
+    function startCountdownAndScroll() {
+      const overlay = document.getElementById('countdown-overlay');
+      const text = document.getElementById('countdown-text');
+      const scrollArea = document.getElementById('scroll-area');
+
+      document.querySelectorAll('.start-btn').forEach(btn => btn.disabled = true);
+      overlay.classList.remove('hidden');
+
+      scrollToBottomNow();
+      const startScrollTop = scrollArea.scrollTop;
+      const startTime = performance.now();
+      const scrollDuration = 3000;
+
+      function smoothScrollStep(now) {
+        const elapsed = now - startTime;
+        const progress = Math.min(elapsed / scrollDuration, 1);
+        
+        const easeInOut = progress < 0.5 
+          ? 2 * progress * progress 
+          : -1 + (4 - 2 * progress) * progress;
+
+        scrollArea.scrollTop = startScrollTop * (1 - easeInOut);
+
+        if (progress < 1) {
+          requestAnimationFrame(smoothScrollStep);
+        } else {
+          scrollArea.scrollTop = 0;
+        }
+      }
+      requestAnimationFrame(smoothScrollStep);
+
+      let count = 3;
+      text.innerText = count;
+      playF1Low();
+
+      const timer = setInterval(() => {
+        count--;
+        if (count > 0) {
+          text.innerText = count;
+          playF1Low();
+        } else if (count === 0) {
+          text.innerText = "Go!";
+          playF1High();
+          // カウントダウン終了と同時に手動スクロールを完全ロック。
+          lockManualScroll();
+
+          const seal = document.getElementById('black-seal');
+          seal.classList.add('peel-off');
+
+        } else {
+          clearInterval(timer);
+          overlay.classList.add('hidden');
+          
+          document.querySelectorAll('.start-btn').forEach(btn => btn.disabled = false);
+          document.getElementById('game-status').innerText = 'スタート選択！';
+          document.getElementById('footer-hint').innerText = '①〜④の中からスタート番号を選んでタップ！';
+        }
+      }, 1000);
+    }
+
+    function selectStart(startIdx) {
+      if (isGameRunning) return;
+      lockManualScroll();
+      isGameRunning = true;
+
+      selectedStartIdx = startIdx;
+      document.querySelectorAll('.start-btn').forEach(btn => btn.disabled = true);
+      document.getElementById('game-status').innerText = '進行中...';
+      document.getElementById('footer-hint').innerText = 'ゴールを目指して進んでいます！';
+
+      calculatePath(startIdx);
+      animatePlayer();
+    }
+
+    function calculatePath(startIdx) {
+      pathCoordinates = [];
+      let currentCol = startIdx;
+      let currentY = 70;
+      const height = 1200;
+      const endY = height - 120;
+
+      pathCoordinates.push({ x: verticalLines[currentCol], y: currentY });
+
+      const sortedRungs = [...horizontalRungs].sort((a, b) => a.y - b.y);
+
+      sortedRungs.forEach(rung => {
+        if (rung.fromCol === currentCol || rung.toCol === currentCol) {
+          pathCoordinates.push({ x: verticalLines[currentCol], y: rung.y });
+
+          const targetCol = (rung.fromCol === currentCol) ? rung.toCol : rung.fromCol;
+
+          if (!rung.isSkip) {
+            pathCoordinates.push({ x: verticalLines[targetCol], y: rung.y });
+          } else {
+            const middleCol = rung.fromCol + 1;
+            const xMid = verticalLines[middleCol];
+            const bridgeGap = 16;
+            const bridgeHeight = 28;
+
+            if (currentCol < targetCol) {
+              pathCoordinates.push({ x: xMid - bridgeGap, y: rung.y });
+              pathCoordinates.push({ x: xMid - bridgeGap, y: rung.y - bridgeHeight });
+              pathCoordinates.push({ x: xMid + bridgeGap, y: rung.y - bridgeHeight });
+              pathCoordinates.push({ x: xMid + bridgeGap, y: rung.y });
+              pathCoordinates.push({ x: verticalLines[targetCol], y: rung.y });
+            } else {
+              pathCoordinates.push({ x: xMid + bridgeGap, y: rung.y });
+              pathCoordinates.push({ x: xMid + bridgeGap, y: rung.y - bridgeHeight });
+              pathCoordinates.push({ x: xMid - bridgeGap, y: rung.y - bridgeHeight });
+              pathCoordinates.push({ x: xMid - bridgeGap, y: rung.y });
+              pathCoordinates.push({ x: verticalLines[targetCol], y: rung.y });
+            }
+          }
+
+          currentCol = targetCol;
+        }
+      });
+
+      pathCoordinates.push({ x: verticalLines[currentCol], y: endY });
+    }
+
+    function animatePlayer() {
+      const player = document.getElementById('player-char');
+      const scrollArea = document.getElementById('scroll-area');
+      player.classList.remove('hidden');
+
+      const totalDuration = 15000;
+      const startTime = performance.now();
+
+      let totalDistance = 0;
+      const segmentDistances = [];
+
+      for (let i = 0; i < pathCoordinates.length - 1; i++) {
+        const p1 = pathCoordinates[i];
+        const p2 = pathCoordinates[i + 1];
+        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        segmentDistances.push(dist);
+        totalDistance += dist;
+      }
+
+      function step(now) {
+        const elapsed = now - startTime;
+        const progress = Math.min(elapsed / totalDuration, 1);
+        const currentTargetDist = totalDistance * progress;
+
+        let accumulatedDist = 0;
+        let currentPos = { x: pathCoordinates[0].x, y: pathCoordinates[0].y };
+
+        for (let i = 0; i < segmentDistances.length; i++) {
+          const segDist = segmentDistances[i];
+          if (accumulatedDist + segDist >= currentTargetDist) {
+            const segProgress = segDist === 0 ? 0 : (currentTargetDist - accumulatedDist) / segDist;
+            const p1 = pathCoordinates[i];
+            const p2 = pathCoordinates[i + 1];
+
+            currentPos.x = p1.x + (p2.x - p1.x) * segProgress;
+            currentPos.y = p1.y + (p2.y - p1.y) * segProgress;
+            break;
+          }
+          accumulatedDist += segDist;
+        }
+
+        player.style.left = `${currentPos.x}px`;
+        player.style.top = `${currentPos.y}px`;
+
+        scrollArea.scrollTop = currentPos.y - scrollArea.clientHeight / 2;
+
+        if (progress < 1) {
+          requestAnimationFrame(step);
+        } else {
+          onGoalReached();
+        }
+      }
+
+      requestAnimationFrame(step);
+    }
+
+    function onGoalReached() {
+      const finalX = pathCoordinates[pathCoordinates.length - 1].x;
+      const finalCol = verticalLines.indexOf(finalX);
+
+      const wonItem = currentPrizes[finalCol];
+
+      // 【江戸川双六 ver1.1.16】アイテムが当たったときは「アイテムは…」と出します
+      { const ld = document.getElementById('result-lead'); if (ld) ld.innerText = (wonItem && wonItem.isItem) ? 'あなたが獲得したアイテムは…' : 'あなたが獲得した乗り物は…'; }
+      document.getElementById('result-prize').innerText = wonItem.symbol;
+      document.getElementById('result-title').innerText = wonItem.name;
+
+      const resultModal = document.getElementById('result-modal');
+      resultModal.classList.remove('hidden');
+
+      // 【ver1.0.5】結果モーダルは3秒で自動的に閉じます
+      resultTimer = setTimeout(() => {
+        closeResultModal();
+      }, 3000);
+    }
+  </script>
+</body>
+</html>
