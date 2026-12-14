@@ -228,6 +228,9 @@ try{
     const k = keyOfMs(Date.now());
     return '<div class="edo-dh">' + dayHead(k, WX).replace(/<span class="rel">[^<]*<\/span>/, '') + '</div>';
   }
+  // 【v1.8.1】終わったイベント（時間指定で、終わりの時刻を過ぎたもの）：一覧には出しますが、グレーにしてタップできないようにします
+  const evEnded = e => !!(e && e.end && !e.end.allDay && e.end.ms < Date.now());
+  const endAttr = e => evEnded(e) ? ' disabled aria-disabled="true"' : '';
   function dayList(k, evs, warns){
     const hol = holidayName(k);
     let h = '';
@@ -235,7 +238,7 @@ try{
     if(hol) h += '<div class="hol" data-edo-norc="1"><span>' + esc(hol) + '</span></div>';
     if(evs == null) h += '<div class="msg">' + (EV_ERR ? 'イベントを読み込めませんでした' : '読み込み中…') + '</div>';
     else if(!evs.length) h += '<div class="msg">イベントはありません</div>';
-    else h += evs.map((e, i) => '<button type="button" class="ev' + (e.start.allDay && i > 0 && !evs[i - 1].start.allDay ? ' adfirst' : '') + '" data-uid="' + esc(e.uid || e.summary) + '"><span class="tm">' + esc(timeLabel(e)) + '</span><span class="nb">' + (imageOf(e) ? '<img class="th" alt="" loading="lazy" referrerpolicy="no-referrer" src="' + esc(imageOf(e)) + '" onload="window.__edoDropTiny&&__edoDropTiny(this)" onerror="this.remove()">' : '') + '<span class="nm">' + esc(e.summary) + '</span></span></button>').join('');
+    else h += evs.map((e, i) => '<button type="button" class="ev' + (e.start.allDay && i > 0 && !evs[i - 1].start.allDay ? ' adfirst' : '') + (evEnded(e) ? ' edo-ev-ended' : '') + '" data-uid="' + esc(e.uid || e.summary) + '"' + endAttr(e) + '><span class="tm">' + esc(timeLabel(e)) + '</span><span class="nb">' + (imageOf(e) ? '<img class="th" alt="" loading="lazy" referrerpolicy="no-referrer" src="' + esc(imageOf(e)) + '" onload="window.__edoDropTiny&&__edoDropTiny(this)" onerror="this.remove()">' : '') + '<span class="nm">' + esc(e.summary) + '</span></span></button>').join('');
     return h;
   }
   // 【ver1.6.3】今日から14日間：1枠に2日ずつ、7枠
@@ -563,11 +566,12 @@ try{
   app.__edoShareIcon = shareIcon;
   app.__edoToast = t => toast(t);
   // 【ver1.7.0】さんぽの「イベントへGo！」用：今日開催のイベント（座標のあるもの）。終わった時間指定のイベントは除きます
-  app.__edoTodayEvents = async function(){
+  //   【v1.8.1】{ withEnded:true } のときは、終わったイベントも ended:true を付けて返します（一覧でグレーにして出すため）
+  app.__edoTodayEvents = async function(o){
     try{ await loadEvents(); }catch(e){ return null; }
-    const k = keyOfMs(Date.now()), now = Date.now();
-    return (EV || []).filter(e => e.geo && onDay(e, k) && !(e.end && !e.end.allDay && e.end.ms < now))
-      .map(e => ({ uid:e.uid || e.summary, title:String(e.summary || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim(), venue:venueName(e) || String(e.location || '').split(/[\s　]/)[0], time:timeLabel(e), now:!!(e.start.allDay || e.start.ms <= now), startMs:e.start.allDay ? 0 : e.start.ms, range:(() => { try{ return fmtRange(e); }catch(x){ return ''; } })(), lat:e.geo.lat, lng:e.geo.lng, placeId:e.placeId || '', ev:e }));
+    const k = keyOfMs(Date.now()), now = Date.now(), withEnded = !!(o && o.withEnded);
+    return (EV || []).filter(e => e.geo && onDay(e, k) && (withEnded || !evEnded(e)))
+      .map(e => ({ ended:evEnded(e), uid:e.uid || e.summary, title:String(e.summary || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim(), venue:venueName(e) || String(e.location || '').split(/[\s　]/)[0], time:timeLabel(e), now:!!(e.start.allDay || e.start.ms <= now), startMs:e.start.allDay ? 0 : e.start.ms, range:(() => { try{ return fmtRange(e); }catch(x){ return ''; } })(), lat:e.geo.lat, lng:e.geo.lng, placeId:e.placeId || '', ev:e }));
   };
   app.__edoOpenEvent = e => { try{ openEvent(e); }catch(x){} };
   // 【ver1.7.0】さんぽの「ここのことを日記登録」：今日の天気予報（午前/午後）
@@ -846,7 +850,7 @@ try{
     if(!m){ showDetail(list[0]); return showList(list); }
     const today = keyOfMs(Date.now());
     m.innerHTML = '<div class="bx" role="dialog" aria-modal="true"><div class="sc"><div class="tl">📅 この場所のイベント（' + list.length + '件）</div>' +
-      list.map((e, i) => '<button type="button" class="pick" data-i="' + i + '"><span class="pd">' + esc(fmtRange(e)) + '</span><span class="pn">' + esc(e.summary) + '</span></button>').join('') +
+      list.map((e, i) => '<button type="button" class="pick' + (evEnded(e) ? ' edo-ev-ended' : '') + '" data-i="' + i + '"' + endAttr(e) + '><span class="pd">' + esc(fmtRange(e)) + '</span><span class="pn">' + esc(e.summary) + '</span></button>').join('') +
       '</div><div class="ft"><div class="bt"><button type="button" class="cl">閉じる</button></div></div></div>';
     m.classList.add('show');
     m.querySelector('.cl').onclick = () => m.classList.remove('show');
@@ -993,7 +997,7 @@ try{
         if(g){
           const box = document.createElement('div'); box.id = 'facility-events';
           box.innerHTML = '<div class="fe-h">📅 この場所のイベント（' + g.evs.length + '件）</div>' +
-            g.evs.map((e, i) => '<button type="button" class="fe-pick" data-i="' + i + '"><span class="pd">' + esc(fmtRange(e)) + '</span><span class="pn">' + esc(e.summary) + '</span></button>').join('');
+            g.evs.map((e, i) => '<button type="button" class="fe-pick' + (evEnded(e) ? ' edo-ev-ended' : '') + '" data-i="' + i + '"' + endAttr(e) + '><span class="pd">' + esc(fmtRange(e)) + '</span><span class="pn">' + esc(e.summary) + '</span></button>').join('');
           box.querySelectorAll('.fe-pick').forEach(b => b.onclick = () => showDetail(g.evs[Number(b.getAttribute('data-i'))]));
           const anchor = document.getElementById('facility-address-row') || document.getElementById('facility-modal-title');
           if(anchor){
@@ -2506,14 +2510,14 @@ try{
     });
     paintDayHead(m.querySelector('.mp-dh'));   // 【v1.8.1】「今日のイベント」の横に、トップページと同じデザインの日付・天気
     let list = null;
-    try{ list = app.__edoTodayEvents ? await app.__edoTodayEvents() : null; }catch(e){ list = null; }
+    try{ list = app.__edoTodayEvents ? await app.__edoTodayEvents({ withEnded:true }) : null; }catch(e){ list = null; }   // 【v1.8.1】終わったイベントも（グレー・タップできない）
     const box = m.querySelector('.mp-ev'); if(!box) return;
     if(!list || !list.length){ box.innerHTML = '<div class="mp-none">' + (list ? '今日のイベントはありません' : '読み込めませんでした') + '</div>'; return; }
-    const ls = list.map(e => Object.assign({ d:POS ? dist(POS, e) : 0 }, e)).sort((a, b) => a.d - b.d);
+    const ls = list.map(e => Object.assign({ d:POS ? dist(POS, e) : 0 }, e)).sort((a, b) => (a.ended - b.ended) || (a.d - b.d));   // 終わったイベントは下に
     // 【ver1.7.0】今日のイベントは ぜんぶ出します（マイページの中で縦にスクロール）
-    box.innerHTML = ls.map((e, i) => '<button type="button" class="mp-evr" data-i="' + i + '"><b>' + esc(e.title) + '</b><small>' + (e.now ? '<i class="on">開催中</i>' : '<i>' + esc(e.time) + '〜</i>') + esc(e.venue || '') + (POS ? '・' + (luckyDirTo(e) ? '<i class="mp-lucky">⭐️</i>' : '') + fmtM(e.d) : '') + '</small></button>').join('');
+    box.innerHTML = ls.map((e, i) => '<button type="button" class="mp-evr' + (e.ended ? ' edo-ev-ended' : '') + '" data-i="' + i + '"' + (e.ended ? ' disabled aria-disabled="true"' : '') + '><b>' + esc(e.title) + '</b><small>' + (e.now && !e.ended ? '<i class="on">開催中</i>' : '<i>' + esc(e.time) + '〜</i>') + esc(e.venue || '') + (POS ? '・' + (luckyDirTo(e) ? '<i class="mp-lucky">⭐️</i>' : '') + fmtM(e.d) : '') + '</small></button>').join('');
     // タップ：「イベントへGo！」と同じく、その会場へのコース（「戻る」でこのマイページへ）
-    box.querySelectorAll('.mp-evr').forEach(b => b.onclick = () => evGoFromMy(ls[+b.dataset.i]));
+    box.querySelectorAll('.mp-evr').forEach(b => b.onclick = () => { const e = ls[+b.dataset.i]; if(e && !e.ended) evGoFromMy(e); });
   }
   // 【ver1.7.0】マイページの「今日のイベント」から イベントへGo！
   //   ・歩いているコースがあっても、そのまま「イベントへGo！」のコースを作ります（いまのコースは「決定」するまで残します）
@@ -2906,10 +2910,10 @@ try{
     CUR_MODE = ev; paintTitle();
     el.className = 'sp-panel mid'; el.innerHTML = '<div class="sp-wait">🎪 今日のイベントを探しています…</div>';
     let list = null;
-    try{ list = typeof app.__edoTodayEvents === 'function' ? await app.__edoTodayEvents() : null; }catch(e){ list = null; }
+    try{ list = typeof app.__edoTodayEvents === 'function' ? await app.__edoTodayEvents({ withEnded:true }) : null; }catch(e){ list = null; }   // 【v1.8.1】終わったイベントも（グレー・タップできない）
     if(COURSE || CUR_MODE !== ev) return;
     const head = '<div class="sp-lh sp-lh-ev"><button type="button" class="sp-back">‹ もどる</button><b>今日のイベント</b><span class="sp-dh"></span></div>';   // 【v1.8.1】見出しは「今日のイベント」、右に日付・天気
-    const near = (list || []).map(e => Object.assign({ d:dist(POS, e) }, e)).filter(e => inWard(e)).sort((a, b) => a.d - b.d);
+    const near = (list || []).map(e => Object.assign({ d:dist(POS, e) }, e)).filter(e => inWard(e)).sort((a, b) => (a.ended - b.ended) || (a.d - b.d));   // 終わったイベントは下に
     if(!near.length){
       el.className = 'sp-panel mid';
       el.innerHTML = head + '<div class="sp-wait">' + (list == null ? '今日のイベントを読み込めませんでした。時間をおいてお試しください' : '今日は、地図にのせられるイベントがありません') + '</div>';
@@ -2917,10 +2921,10 @@ try{
     }
     el.className = 'sp-panel list';
     el.innerHTML = head + '<div class="sp-sub">現在地から近い順（開催中・これから開催）</div><div class="sp-list">' + near.map((e, i) =>
-      '<button type="button" class="sp-fac sp-evrow" data-i="' + i + '"><span class="ic">🎪</span><span class="nm"><b>' + esc(e.title) + '</b><small>' +
-      (e.now ? '<i class="on">開催中</i>' : '<i>' + esc(e.time) + '〜</i>') + esc(e.venue || '') + '</small></span><span class="d">' + (luckyDirTo(e) ? '<i class="sp-lucky" title="ラッキー方角">⭐️</i>' : '') + fmtM(e.d) + '</span></button>').join('') + '</div>';
+      '<button type="button" class="sp-fac sp-evrow' + (e.ended ? ' edo-ev-ended' : '') + '" data-i="' + i + '"' + (e.ended ? ' disabled aria-disabled="true"' : '') + '><span class="ic">🎪</span><span class="nm"><b>' + esc(e.title) + '</b><small>' +
+      (e.now && !e.ended ? '<i class="on">開催中</i>' : '<i>' + esc(e.time) + '〜</i>') + esc(e.venue || '') + '</small></span><span class="d">' + (luckyDirTo(e) ? '<i class="sp-lucky" title="ラッキー方角">⭐️</i>' : '') + fmtM(e.d) + '</span></button>').join('') + '</div>';
     el.querySelector('.sp-back').onclick = () => paintPanel(); paintDayHead(el.querySelector('.sp-dh'));
-    el.querySelectorAll('.sp-evrow').forEach(b => b.onclick = () => goEvent(near[+b.dataset.i]));
+    el.querySelectorAll('.sp-evrow').forEach(b => b.onclick = () => { const e = near[+b.dataset.i]; if(e && !e.ended) goEvent(e); });
   }
   function goEvent(pick){
     const ev = MODES.find(m => m.ev);
