@@ -2797,10 +2797,27 @@ try{
   // 【ver1.7.0】江戸川区の外では使えません（区の境界で判定）
   function inWard(p){ try{ return typeof window.__EDOGAWA_IN_WARD === 'function' ? !!window.__EDOGAWA_IN_WARD(p.lat, p.lng) : true; }catch(e){ return true; } }
   let WAS_IN = null;
+  // 【v1.8.1】さんぽを始めるとき（1km・3km・5km・10km・おでかけフリー探索・イベントへGo！）は、まず現在地を確かめ、
+  //   江戸川区の外なら、コースの選択画面・一覧を出さずに「江戸川区内の場所でご利用ください」を出して、もとの画面（双六・トップページ）へ戻します
+  let LAUNCH = false;
+  function showOutWard(){
+    let m = g('edo-sp-outw');
+    if(!m){ m = document.createElement('div'); m.id = 'edo-sp-outw'; m.setAttribute('data-edo-norc', '1'); document.body.appendChild(m); m.addEventListener('click', ev => { if(ev.target === m) m.classList.remove('show'); }); }
+    m.innerHTML = '<div class="ow-box" role="dialog" aria-modal="true"><div class="ow-t">📍 江戸川区内の場所でご利用ください</div><div class="ow-s">いまは江戸川区の外にいるようです。江戸川区内に入ると、コースを選べます。</div><button type="button" class="ow-ok">OK</button></div>';
+    m.querySelector('.ow-ok').onclick = () => m.classList.remove('show');
+    m.classList.add('show');
+  }
+  function outWard(){
+    LAUNCH = false;
+    if(COURSE && COURSE.preview){ COURSE = null; try{ drawCourse(); }catch(e){} }
+    CUR_MODE = null;
+    close(); showOutWard();
+  }
+  const wardNG = () => !!(POS && !inWard(POS));
   function paintPanel(msg){
     const el = g('edo-sampo-panel'); if(!el) return;
     if(COURSE){ paintCourse(); return; }
-    if(!POS){ el.className = 'sp-panel mid'; el.innerHTML = '<div class="sp-wait">' + esc(msg || '📍 現在地を確認しています…') + '</div>'; return; }
+    if(!POS || LAUNCH){ el.className = 'sp-panel mid'; el.innerHTML = '<div class="sp-wait">' + esc(msg || '📍 現在地を確認しています…') + '</div>'; return; }
     el.className = 'sp-panel mid';
     if(!inWard(POS)){
       el.innerHTML = '<div class="sp-out">📍 江戸川区内の場所でご利用ください<small>いまは江戸川区の外にいるようです。江戸川区内に入ると、コースを選べます。</small></div>';
@@ -2819,6 +2836,7 @@ try{
   }
   function pickMode(mode){
     const el = g('edo-sampo-panel'); if(!el || !POS) return;
+    if(wardNG()){ outWard(); return; }
     const maxM = mode.km * 1000 * STRAIGHT, minM = Math.min(maxM * 0.35, 600);
     // ⭐️ラッキー方角の目的地を先に（そのあと 公共施設 → 遠い順）
     //   ⭐️は先頭に 最大10か所。そのほかは これまでの並び（ほかの方角も選べるように）
@@ -2842,6 +2860,7 @@ try{
   let EV_SEL = null;
   async function pickEvent(){
     const el = g('edo-sampo-panel'); if(!el || !POS) return;
+    if(wardNG()){ outWard(); return; }
     const ev = MODES.find(m => m.ev);
     CUR_MODE = ev; paintTitle();
     el.className = 'sp-panel mid'; el.innerHTML = '<div class="sp-wait">🎪 今日のイベントを探しています…</div>';
@@ -2901,6 +2920,7 @@ try{
   const angle0 = () => { let a = 0; while(a === 0) a = Math.floor(Math.random() * 25) - 12; return a; };
   function pickFree(){
     if(!POS) return;
+    if(wardNG()){ outWard(); return; }
     const mode = MODES.find(m => m.free), start = { lat:POS.lat, lng:POS.lng };
     const picked = freePick(start, FREE_N, []);
     if(!picked.length){ toast('まわり約1kmに施設が見つかりませんでした（施設のデータを読み込み中かもしれません）', 3600); return; }
@@ -4670,7 +4690,7 @@ try{
     try{ mpGauge(); }catch(e){}
     try{ mpMarks(); }catch(e){}
     const st = document.querySelector('#edo-sampo .sd-st');
-    if(st){ const t = mpWith() ? 'マルチ散歩中（' + MP.members.size + '人）' : MP.role === 'joining' ? '参加をお願いしています…' : (SP_TOP ? '👤 マイページ' : '現在散歩中です'); if(st.textContent !== t) st.textContent = t; }
+    if(st){ const t = mpWith() ? 'マルチ散歩中（' + MP.members.size + '人）' : MP.role === 'joining' ? '参加をお願いしています…' : (SP_TOP ? 'マイページ' : '現在散歩中です'); if(st.textContent !== t) st.textContent = t; st.classList.toggle('edo-my-label', t === 'マイページ'); }
     talkPaint();
   }
   setInterval(() => { if(mpOn()) paintMp(); }, 1500);
@@ -4826,9 +4846,9 @@ try{
     // 双六：「あなたの番です」の枠は、所持金のかわりに今日の歩数（所持金は下の4人の枠に出ています）
     const am = g('active-player-money'), badge = g('active-player-status-badge');
     // 【v1.8.0】「江戸川さんぽ」のメニューが出た人は、「あなたの番です」→「👤 マイページ」（枠をタップでマイページ）
-    const myTurn = () => { const b = g('active-player-status-badge'); const t = (b && b.textContent || '').trim(); return /あなたの番です/.test(t) || t === '👤 マイページ'; };
+    const myTurn = () => { const b = g('active-player-status-badge'); const t = (b && b.textContent || '').trim(); return /あなたの番です/.test(t) || t === 'マイページ'; };
     if(badge){
-      const fix = () => { if(SP_TOP && /^\s*あなたの番です\s*$/.test(badge.textContent || '')) badge.textContent = '👤 マイページ'; };
+      const fix = () => { if(SP_TOP && /^\s*あなたの番です\s*$/.test(badge.textContent || '')) badge.textContent = 'マイページ'; badge.classList.toggle('edo-my-label', (badge.textContent || '').trim() === 'マイページ'); };   // 【v1.8.1】「👤」はなしで、右揃え
       fix();
       if(!badge.__edoObs){ badge.__edoObs = true; new MutationObserver(fix).observe(badge, { childList:true, characterData:true, subtree:true }); }
     }
@@ -5080,12 +5100,15 @@ try{
 
   // 江戸川さんぽを始める：散歩の画面を開いて、現在地が取れたら そのモードへ
   function spLaunch(kind){
-    open();
+    LAUNCH = true;
+    open(); paintPanel();
     let n = 0;
     const t = setInterval(() => {
-      if(++n > 80){ clearInterval(t); return; }
+      if(++n > 80){ clearInterval(t); LAUNCH = false; paintPanel(); return; }
       if(!POS) return;
       clearInterval(t);
+      if(wardNG()){ outWard(); return; }
+      LAUNCH = false; paintPanel();
       try{
         if(kind === 'ev') pickEvent();
         else if(kind === 'free'){ pickFree(); if(COURSE && COURSE.preview) previewGo(); }   // おでかけフリー探索は、確認なしで すぐスタート
@@ -5128,7 +5151,7 @@ try{
     const gb = g('edo-game-menu-tool');
     if(gb && !gb.__spSwap){ gb.__spSwap = true; gb.textContent = '🚶 江戸川さんぽ'; gb.onclick = ev => { ev.stopPropagation(); spToSampo(); }; }
     const st = document.querySelector('#edo-sampo .sd-st');   // 「現在散歩中です」→「👤 マイページ」（枠をタップでマイページ）
-    if(st && !mpWith() && MP.role !== 'joining' && st.textContent !== '👤 マイページ') st.textContent = '👤 マイページ';
+    if(st && !mpWith() && MP.role !== 'joining' && st.textContent !== 'マイページ'){ st.textContent = 'マイページ'; st.classList.add('edo-my-label'); }   // 【v1.8.1】「👤」はなしで、右揃え
     const sb = document.querySelector('#edo-sampo .sd-my');
     if(sb && !sb.__spSwap){ sb.__spSwap = true; sb.textContent = '🎲 江戸川すごろく'; sb.onclick = ev => { ev.stopPropagation(); spToGame(); }; }
   }
