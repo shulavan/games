@@ -11,12 +11,22 @@
  * アプリを更新した時は、下の CACHE_VERSION の数字を1つ上げてアップロードしてください。
  * 次回起動時に古いキャッシュを破棄して新しいHTMLを取り込みます。
  */
-const CACHE_VERSION = 'v8';   // ver1.8.0（江戸川歩けば・シェアボタン・散歩の占い／⭐️・3Dボートレースの版）
+const CACHE_VERSION = 'v9';   // ver1.8.1（軽さへの配慮：HTML・CSS・JS とミニゲームを、ファイルごとに分けた版）
 const CACHE_NAME = `edogawa-sugoroku-${CACHE_VERSION}`;
 
+// 【ver1.8.1】画面の骨組み（HTML）と、見た目（CSS）・動き（JS）を分けました。JS・CSS は名前に版（?v=）を付けているので、
+//   一度読みこめば、次の版までは端末に残したもの（キャッシュ）を使います（2回目からの起動が速く、通信もしません）
+const V = '?v=1.8.1';
 const PRECACHE_URLS = [
   './sugoroku.html',
   './manifest.json',
+  './css/edo.css' + V,
+  './js/vendor/leaflet-1.9.4.js',
+  './js/edo-core.js' + V,
+  './js/edo-ui.js' + V,
+  './js/edo-sampo.js' + V,
+  './mg/mg-common.js' + V,
+  './mg/mg-common.css' + V,
   // データは /data/ に、アイコンは /img/ に置いています
   '../data/sugoroku-data.json',
   '../data/edogawa-places.json',
