@@ -1,0 +1,1912 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"bicycle",d2:true};</script><script src="mg/mg-common.js?v=1.8.1"></script><script>window.__EDOGAWA_2D=true;</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>爆走！親水緑道SeSeラギー</title>
+    <!-- Tailwind CSS for UI -->
+    <link rel="stylesheet" href="mg/mg-common.css?v=1.8.1">
+    <!-- Three.js Library -->
+    <script>/* ============================================================================
+   【2D版ミニゲーム用】Three.js の代わりの「かるい入れ物」（three2d-shim）
+   ・ゲームの決まり（位置・速さ・当たり判定・コースの曲線）の計算に使う部分だけは、Three.js と同じ計算をします
+       Vector2/3・Quaternion・Euler・MathUtils・CatmullRomCurve3（コースの曲線。centripetal）・Clock・Color
+   ・3Dの見た目を作る部分（ジオメトリ・マテリアル・ライト・影・WebGL）は、何もしない入れ物です
+   ・renderer.render() が呼ばれたら、window.__EDO2D_RENDER() を呼びます（それぞれの2D版が Canvas 2D で描きます）
+   ・renderer.domElement は、2D用の <canvas> です
+   ============================================================================ */
+(function(){
+  'use strict';
+  if (window.THREE && !window.THREE.__edo2d) return;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  class Vector2 {
+    constructor(x = 0, y = 0){ this.x = x; this.y = y; }
+    set(x, y){ this.x = x; this.y = y; return this; }
+    copy(v){ this.x = v.x; this.y = v.y; return this; }
+    clone(){ return new Vector2(this.x, this.y); }
+    add(v){ this.x += v.x; this.y += v.y; return this; }
+    sub(v){ this.x -= v.x; this.y -= v.y; return this; }
+    multiplyScalar(s){ this.x *= s; this.y *= s; return this; }
+    length(){ return Math.hypot(this.x, this.y); }
+    normalize(){ const l = this.length() || 1; this.x /= l; this.y /= l; return this; }
+    lerp(v, t){ this.x += (v.x - this.x) * t; this.y += (v.y - this.y) * t; return this; }
+    distanceTo(v){ return Math.hypot(this.x - v.x, this.y - v.y); }
+  }
+  class Vector3 {
+    constructor(x = 0, y = 0, z = 0){ this.x = x; this.y = y; this.z = z; this.isVector3 = true; }
+    set(x, y, z){ this.x = x; this.y = y; this.z = z; return this; }
+    setScalar(s){ this.x = this.y = this.z = s; return this; }
+    setX(v){ this.x = v; return this; } setY(v){ this.y = v; return this; } setZ(v){ this.z = v; return this; }
+    copy(v){ this.x = v.x; this.y = v.y; this.z = v.z; return this; }
+    clone(){ return new Vector3(this.x, this.y, this.z); }
+    add(v){ this.x += v.x; this.y += v.y; this.z += v.z; return this; }
+    addScalar(s){ this.x += s; this.y += s; this.z += s; return this; }
+    addVectors(a, b){ this.x = a.x + b.x; this.y = a.y + b.y; this.z = a.z + b.z; return this; }
+    addScaledVector(v, s){ this.x += v.x * s; this.y += v.y * s; this.z += v.z * s; return this; }
+    sub(v){ this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; }
+    subVectors(a, b){ this.x = a.x - b.x; this.y = a.y - b.y; this.z = a.z - b.z; return this; }
+    multiply(v){ this.x *= v.x; this.y *= v.y; this.z *= v.z; return this; }
+    multiplyScalar(s){ this.x *= s; this.y *= s; this.z *= s; return this; }
+    divideScalar(s){ return this.multiplyScalar(1 / (s || 1)); }
+    negate(){ this.x = -this.x; this.y = -this.y; this.z = -this.z; return this; }
+    dot(v){ return this.x * v.x + this.y * v.y + this.z * v.z; }
+    lengthSq(){ return this.x * this.x + this.y * this.y + this.z * this.z; }
+    length(){ return Math.sqrt(this.lengthSq()); }
+    setLength(l){ return this.normalize().multiplyScalar(l); }
+    normalize(){ const l = this.length() || 1; return this.divideScalar(l); }
+    distanceTo(v){ return Math.sqrt(this.distanceToSquared(v)); }
+    distanceToSquared(v){ const dx = this.x - v.x, dy = this.y - v.y, dz = this.z - v.z; return dx * dx + dy * dy + dz * dz; }
+    cross(v){ return this.crossVectors(this, v); }
+    crossVectors(a, b){ const ax = a.x, ay = a.y, az = a.z, bx = b.x, by = b.y, bz = b.z; this.x = ay * bz - az * by; this.y = az * bx - ax * bz; this.z = ax * by - ay * bx; return this; }
+    lerp(v, t){ this.x += (v.x - this.x) * t; this.y += (v.y - this.y) * t; this.z += (v.z - this.z) * t; return this; }
+    lerpVectors(a, b, t){ this.x = a.x + (b.x - a.x) * t; this.y = a.y + (b.y - a.y) * t; this.z = a.z + (b.z - a.z) * t; return this; }
+    equals(v){ return v.x === this.x && v.y === this.y && v.z === this.z; }
+    min(v){ this.x = Math.min(this.x, v.x); this.y = Math.min(this.y, v.y); this.z = Math.min(this.z, v.z); return this; }
+    max(v){ this.x = Math.max(this.x, v.x); this.y = Math.max(this.y, v.y); this.z = Math.max(this.z, v.z); return this; }
+    clampScalar(a, b){ this.x = clamp(this.x, a, b); this.y = clamp(this.y, a, b); this.z = clamp(this.z, a, b); return this; }
+    applyAxisAngle(axis, angle){ return this.applyQuaternion(new Quaternion().setFromAxisAngle(axis, angle)); }
+    applyEuler(e){ return this.applyQuaternion(new Quaternion().setFromEuler(e)); }
+    applyQuaternion(q){
+      const x = this.x, y = this.y, z = this.z, qx = q.x, qy = q.y, qz = q.z, qw = q.w;
+      const ix = qw * x + qy * z - qz * y, iy = qw * y + qz * x - qx * z, iz = qw * z + qx * y - qy * x, iw = -qx * x - qy * y - qz * z;
+      this.x = ix * qw + iw * -qx + iy * -qz - iz * -qy; this.y = iy * qw + iw * -qy + iz * -qx - ix * -qz; this.z = iz * qw + iw * -qz + ix * -qy - iy * -qx;
+      return this;
+    }
+    applyMatrix4(){ return this; }
+    project(){ return this; } unproject(){ return this; }
+    angleTo(v){ const d = Math.sqrt(this.lengthSq() * v.lengthSq()) || 1; return Math.acos(clamp(this.dot(v) / d, -1, 1)); }
+    toArray(){ return [this.x, this.y, this.z]; }
+    fromArray(a, o = 0){ this.x = a[o]; this.y = a[o + 1]; this.z = a[o + 2]; return this; }
+    setFromMatrixPosition(){ return this; }
+  }
+  class Quaternion {
+    constructor(x = 0, y = 0, z = 0, w = 1){ this.x = x; this.y = y; this.z = z; this.w = w; }
+    set(x, y, z, w){ this.x = x; this.y = y; this.z = z; this.w = w; return this; }
+    copy(q){ return this.set(q.x, q.y, q.z, q.w); } clone(){ return new Quaternion(this.x, this.y, this.z, this.w); }
+    setFromAxisAngle(a, ang){ const h = ang / 2, s = Math.sin(h); return this.set(a.x * s, a.y * s, a.z * s, Math.cos(h)); }
+    setFromEuler(e){
+      const c1 = Math.cos(e.x / 2), c2 = Math.cos(e.y / 2), c3 = Math.cos(e.z / 2), s1 = Math.sin(e.x / 2), s2 = Math.sin(e.y / 2), s3 = Math.sin(e.z / 2);
+      return this.set(s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 + s1 * s2 * c3, c1 * c2 * c3 - s1 * s2 * s3);
+    }
+    multiply(q){ return this.multiplyQuaternions(this, q); }
+    premultiply(q){ return this.multiplyQuaternions(q, this); }
+    invert(){ this.x *= -1; this.y *= -1; this.z *= -1; return this; } conjugate(){ return this.invert(); }
+    multiplyQuaternions(a, b){
+      const ax = a.x, ay = a.y, az = a.z, aw = a.w, bx = b.x, by = b.y, bz = b.z, bw = b.w;
+      return this.set(ax * bw + aw * bx + ay * bz - az * by, ay * bw + aw * by + az * bx - ax * bz, az * bw + aw * bz + ax * by - ay * bx, aw * bw - ax * bx - ay * by - az * bz);
+    }
+    slerp(q, t){ this.x += (q.x - this.x) * t; this.y += (q.y - this.y) * t; this.z += (q.z - this.z) * t; this.w += (q.w - this.w) * t; const l = Math.hypot(this.x, this.y, this.z, this.w) || 1; this.x /= l; this.y /= l; this.z /= l; this.w /= l; return this; }
+    normalize(){ const l = Math.hypot(this.x, this.y, this.z, this.w) || 1; this.x /= l; this.y /= l; this.z /= l; this.w /= l; return this; }
+    setFromRotationMatrix(){ return this; } setFromUnitVectors(){ return this; }
+  }
+  class Euler {
+    constructor(x = 0, y = 0, z = 0, order = 'XYZ'){ this.x = x; this.y = y; this.z = z; this.order = order; }
+    set(x, y, z, o){ this.x = x; this.y = y; this.z = z; if (o) this.order = o; return this; }
+    copy(e){ return this.set(e.x, e.y, e.z, e.order); } clone(){ return new Euler(this.x, this.y, this.z, this.order); }
+    setFromQuaternion(){ return this; }
+  }
+  const MathUtils = {
+    lerp: (a, b, t) => a + (b - a) * t, clamp, degToRad: d => d * Math.PI / 180, radToDeg: r => r * 180 / Math.PI,
+    randFloat: (a, b) => a + Math.random() * (b - a), randFloatSpread: r => r * (0.5 - Math.random()), randInt: (a, b) => a + Math.floor(Math.random() * (b - a + 1)),
+    smoothstep: (x, a, b) => { if (x <= a) return 0; if (x >= b) return 1; x = (x - a) / (b - a); return x * x * (3 - 2 * x); },
+    damp: (x, y, l, dt) => x + (y - x) * (1 - Math.exp(-l * dt)), euclideanModulo: (n, m) => ((n % m) + m) % m,
+    mapLinear: (x, a1, a2, b1, b2) => b1 + (x - a1) * (b2 - b1) / (a2 - a1), generateUUID: () => Math.random().toString(36).slice(2)
+  };
+  // ---- 曲線（CatmullRomCurve3：Three.js r128 と同じ centripetal の計算）----
+  function CubicPoly(){ let c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+    function init(x0, x1, t0, t1){ c0 = x0; c1 = t0; c2 = -3 * x0 + 3 * x1 - 2 * t0 - t1; c3 = 2 * x0 - 2 * x1 + t0 + t1; }
+    return { initCatmullRom(x0, x1, x2, x3, tension){ init(x1, x2, tension * (x2 - x0), tension * (x3 - x1)); },
+      initNonuniformCatmullRom(x0, x1, x2, x3, dt0, dt1, dt2){ let t1 = (x1 - x0) / dt0 - (x2 - x0) / (dt0 + dt1) + (x2 - x1) / dt1, t2 = (x2 - x1) / dt1 - (x3 - x1) / (dt1 + dt2) + (x3 - x2) / dt2; t1 *= dt1; t2 *= dt1; init(x1, x2, t1, t2); },
+      calc(t){ const t2 = t * t, t3 = t2 * t; return c0 + c1 * t + c2 * t2 + c3 * t3; } };
+  }
+  class Curve {
+    constructor(){ this.arcLengthDivisions = 200; this.cacheArcLengths = null; this.needsUpdate = false; }
+    getPoints(div = 5){ const p = []; for (let d = 0; d <= div; d++) p.push(this.getPoint(d / div)); return p; }
+    getSpacedPoints(div = 5){ const p = []; for (let d = 0; d <= div; d++) p.push(this.getPointAt(d / div)); return p; }
+    getLength(){ const l = this.getLengths(); return l[l.length - 1]; }
+    getLengths(div){
+      if (div === undefined) div = this.arcLengthDivisions;
+      if (this.cacheArcLengths && this.cacheArcLengths.length === div + 1 && !this.needsUpdate) return this.cacheArcLengths;
+      this.needsUpdate = false; const cache = []; let last = this.getPoint(0), sum = 0; cache.push(0);
+      for (let p = 1; p <= div; p++){ const cur = this.getPoint(p / div); sum += cur.distanceTo(last); cache.push(sum); last = cur; }
+      this.cacheArcLengths = cache; return cache;
+    }
+    updateArcLengths(){ this.needsUpdate = true; this.getLengths(); }
+    getUtoTmapping(u, distance){
+      const arc = this.getLengths(); const il = arc.length; const target = distance ? distance : u * arc[il - 1];
+      let low = 0, high = il - 1, i;
+      while (low <= high){ i = Math.floor(low + (high - low) / 2); const c = arc[i] - target; if (c < 0) low = i + 1; else if (c > 0) high = i - 1; else { high = i; break; } }
+      i = high; if (arc[i] === target) return i / (il - 1);
+      const before = arc[i], after = arc[i + 1], seg = after - before; const frac = (target - before) / seg;
+      return (i + frac) / (il - 1);
+    }
+    getPointAt(u, opt){ return this.getPoint(this.getUtoTmapping(u), opt); }
+    getTangent(t, opt){ const d = 0.0001; let t1 = t - d, t2 = t + d; if (t1 < 0) t1 = 0; if (t2 > 1) t2 = 1; const p1 = this.getPoint(t1), p2 = this.getPoint(t2); const tg = opt || new Vector3(); return tg.copy(p2).sub(p1).normalize(); }
+    getTangentAt(u, opt){ return this.getTangent(this.getUtoTmapping(u), opt); }
+  }
+  const tmp = new Vector3(), px = CubicPoly(), py = CubicPoly(), pz = CubicPoly();
+  class CatmullRomCurve3 extends Curve {
+    constructor(points = [], closed = false, curveType = 'centripetal', tension = 0.5){ super(); this.points = points; this.closed = closed; this.curveType = curveType; this.tension = tension; }
+    getPoint(t, opt = new Vector3()){
+      const point = opt, points = this.points, l = points.length;
+      const p = (l - (this.closed ? 0 : 1)) * t; let intPoint = Math.floor(p), weight = p - intPoint;
+      if (this.closed){ intPoint += intPoint > 0 ? 0 : (Math.floor(Math.abs(intPoint) / l) + 1) * l; }
+      else if (weight === 0 && intPoint === l - 1){ intPoint = l - 2; weight = 1; }
+      let p0, p3;
+      if (this.closed || intPoint > 0) p0 = points[(intPoint - 1) % l]; else { tmp.subVectors(points[0], points[1]).add(points[0]); p0 = tmp; }
+      const p1 = points[intPoint % l], p2 = points[(intPoint + 1) % l];
+      if (this.closed || intPoint + 2 < l) p3 = points[(intPoint + 2) % l]; else { p3 = new Vector3().subVectors(points[l - 1], points[l - 2]).add(points[l - 1]); }
+      if (this.curveType === 'centripetal' || this.curveType === 'chordal'){
+        const pow = this.curveType === 'chordal' ? 0.5 : 0.25;
+        let dt0 = Math.pow(p0.distanceToSquared(p1), pow), dt1 = Math.pow(p1.distanceToSquared(p2), pow), dt2 = Math.pow(p2.distanceToSquared(p3), pow);
+        if (dt1 < 1e-4) dt1 = 1.0; if (dt0 < 1e-4) dt0 = dt1; if (dt2 < 1e-4) dt2 = dt1;
+        px.initNonuniformCatmullRom(p0.x, p1.x, p2.x, p3.x, dt0, dt1, dt2); py.initNonuniformCatmullRom(p0.y, p1.y, p2.y, p3.y, dt0, dt1, dt2); pz.initNonuniformCatmullRom(p0.z, p1.z, p2.z, p3.z, dt0, dt1, dt2);
+      } else { px.initCatmullRom(p0.x, p1.x, p2.x, p3.x, this.tension); py.initCatmullRom(p0.y, p1.y, p2.y, p3.y, this.tension); pz.initCatmullRom(p0.z, p1.z, p2.z, p3.z, this.tension); }
+      point.set(px.calc(weight), py.calc(weight), pz.calc(weight));
+      return point;
+    }
+  }
+  class LineCurve3 extends Curve { constructor(a = new Vector3(), b = new Vector3()){ super(); this.v1 = a; this.v2 = b; } getPoint(t, o = new Vector3()){ return o.copy(this.v2).sub(this.v1).multiplyScalar(t).add(this.v1); } }
+  class QuadraticBezierCurve3 extends Curve {
+    constructor(a = new Vector3(), b = new Vector3(), c = new Vector3()){ super(); this.v0 = a; this.v1 = b; this.v2 = c; }
+    getPoint(t, o = new Vector3()){ const k = 1 - t; return o.set(k * k * this.v0.x + 2 * k * t * this.v1.x + t * t * this.v2.x, k * k * this.v0.y + 2 * k * t * this.v1.y + t * t * this.v2.y, k * k * this.v0.z + 2 * k * t * this.v1.z + t * t * this.v2.z); }
+  }
+  class Clock {
+    constructor(auto = true){ this.autoStart = auto; this.startTime = 0; this.oldTime = 0; this.elapsedTime = 0; this.running = false; }
+    start(){ this.startTime = performance.now(); this.oldTime = this.startTime; this.elapsedTime = 0; this.running = true; }
+    stop(){ this.getElapsedTime(); this.running = false; }
+    getElapsedTime(){ this.getDelta(); return this.elapsedTime; }
+    getDelta(){ let d = 0; if (this.autoStart && !this.running){ this.start(); return 0; } if (this.running){ const n = performance.now(); d = (n - this.oldTime) / 1000; this.oldTime = n; this.elapsedTime += d; } return d; }
+  }
+  class Color {
+    constructor(r, g, b){ this.r = 1; this.g = 1; this.b = 1; if (g === undefined && r !== undefined) this.set(r); else if (r !== undefined) { this.r = r; this.g = g; this.b = b; } }
+    set(v){ if (v && v.isColor) return this.copy(v); if (typeof v === 'number'){ this.setHex(v); } else if (typeof v === 'string'){ const m = /^#?([0-9a-f]{6})$/i.exec(v.trim()); if (m) this.setHex(parseInt(m[1], 16)); } return this; }
+    setHex(h){ h = Math.floor(h); this.r = (h >> 16 & 255) / 255; this.g = (h >> 8 & 255) / 255; this.b = (h & 255) / 255; return this; }
+    setRGB(r, g, b){ this.r = r; this.g = g; this.b = b; return this; }
+    setHSL(h, s, l){ const f = (n) => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; this.r = f(0); this.g = f(8); this.b = f(4); return this; }
+    copy(c){ this.r = c.r; this.g = c.g; this.b = c.b; return this; } clone(){ return new Color().copy(this); }
+    lerp(c, t){ this.r += (c.r - this.r) * t; this.g += (c.g - this.g) * t; this.b += (c.b - this.b) * t; return this; }
+    getHex(){ return (Math.round(this.r * 255) << 16) ^ (Math.round(this.g * 255) << 8) ^ Math.round(this.b * 255); }
+    getHexString(){ return ('000000' + this.getHex().toString(16)).slice(-6); }
+    getStyle(){ return '#' + this.getHexString(); }
+    offsetHSL(){ return this; } multiplyScalar(s){ this.r *= s; this.g *= s; this.b *= s; return this; }
+  }
+  Color.prototype.isColor = true;
+  // ---- 3Dの見た目：何もしない入れ物（位置・向き・大きさ・子ども だけは持ちます）----
+  class Object3D {
+    constructor(){ this.position = new Vector3(); this.rotation = new Euler(); this.scale = new Vector3(1, 1, 1); this.quaternion = new Quaternion(); this.children = []; this.parent = null; this.visible = true; this.userData = {}; this.layers = { set(){}, enable(){}, enableAll(){}, disable(){}, test(){ return true; } }; this.castShadow = false; this.receiveShadow = false; this.renderOrder = 0; this.matrix = {}; this.matrixWorld = {}; this.up = new Vector3(0, 1, 0); this.name = ''; }
+    add(...o){ o.forEach(c => { if (!c) return; if (c.parent) c.parent.remove(c); c.parent = this; this.children.push(c); }); return this; }
+    remove(...o){ o.forEach(c => { const i = this.children.indexOf(c); if (i >= 0){ this.children.splice(i, 1); c.parent = null; } }); return this; }
+    clear(){ this.children.slice().forEach(c => this.remove(c)); return this; }
+    traverse(f){ f(this); this.children.forEach(c => c.traverse(f)); }
+    traverseVisible(f){ if (!this.visible) return; f(this); this.children.forEach(c => c.traverseVisible(f)); }
+    lookAt(x, y, z){ const t = x && x.isVector3 ? x : new Vector3(x, y, z); this.__look = t.clone(); this.rotation.y = Math.atan2(t.x - this.position.x, t.z - this.position.z); }
+    // 親をたどった、おおよその世界の位置（回転は Y 軸だけ考えます）
+    getWorldPosition(o = new Vector3()){
+      o.copy(this.position); let p = this.parent;
+      while (p){ const ry = p.rotation ? p.rotation.y : 0, c = Math.cos(ry), s = Math.sin(ry); const x = o.x * p.scale.x, z = o.z * p.scale.z; o.set(x * c + z * s + p.position.x, o.y * p.scale.y + p.position.y, -x * s + z * c + p.position.z); p = p.parent; }
+      return o;
+    }
+    getWorldDirection(o = new Vector3()){ const ry = this.rotation.y; return o.set(Math.sin(ry), 0, Math.cos(ry)); }
+    getWorldQuaternion(o = new Quaternion()){ return o.copy(this.quaternion); }
+    updateMatrix(){} updateMatrixWorld(){} updateWorldMatrix(){}
+    clone(){ const c = new this.constructor(); c.position.copy(this.position); c.rotation.copy(this.rotation); c.scale.copy(this.scale); c.geometry = this.geometry; c.material = this.material; c.visible = this.visible; c.userData = Object.assign({}, this.userData); this.children.forEach(k => c.add(k.clone())); return c; }
+    rotateX(a){ this.rotation.x += a; return this; } rotateY(a){ this.rotation.y += a; return this; } rotateZ(a){ this.rotation.z += a; return this; }
+    translateX(d){ this.position.x += d; return this; } translateY(d){ this.position.y += d; return this; } translateZ(d){ this.position.z += d; return this; }
+    localToWorld(v){ return v.add(this.position); } worldToLocal(v){ return v.sub(this.position); }
+    attach(o){ return this.add(o); }
+    raycast(){}
+    getObjectByName(n){ if (this.name === n) return this; for (const c of this.children){ const r = c.getObjectByName(n); if (r) return r; } return undefined; }
+    getObjectById(){ return undefined; }
+  }
+  // タップした物を探す：2D版がそれぞれ window.__EDO2D_PICK(mouse, list) で答えます（無いときは、何にも当たりません）
+  class Raycaster {
+    constructor(){ this.mouse = new Vector2(); this.camera = null; this.ray = { origin:new Vector3(), direction:new Vector3(0, 0, -1) }; this.params = {}; this.far = Infinity; this.near = 0; }
+    setFromCamera(m, cam){ this.mouse.set(m.x, m.y); this.camera = cam; }
+    set(){ }
+    intersectObjects(list){ return typeof window.__EDO2D_PICK === 'function' ? (window.__EDO2D_PICK(this.mouse, list || [], this.camera) || []) : []; }
+    intersectObject(o){ return this.intersectObjects([o]); }
+  }
+  class Mesh extends Object3D { constructor(g, m){ super(); this.geometry = g || stub(); this.material = m || stub(); this.isMesh = true; } }
+  class InstancedMesh extends Object3D { constructor(g, m, n){ super(); this.geometry = g || stub(); this.material = m || stub(); this.count = n || 0; this.instanceMatrix = { needsUpdate:false, setUsage(){ return this; } }; this.instanceColor = null; this.isInstancedMesh = true; } setMatrixAt(){} getMatrixAt(){} setColorAt(){} getColorAt(){} dispose(){} }
+  class Group extends Object3D { constructor(){ super(); this.isGroup = true; } }
+  class Scene extends Object3D { constructor(){ super(); this.background = null; this.fog = null; this.isScene = true; } }
+  class Camera extends Object3D { constructor(fov, aspect, near, far){ super(); this.fov = fov; this.aspect = aspect; this.near = near; this.far = far; this.zoom = 1; } updateProjectionMatrix(){} }
+  // なんでも受けとって何もしない入れ物（ジオメトリ・マテリアル・ライト・テクスチャ など）
+  function stub(){
+    const tgt = function(){};
+    return new Proxy(tgt, {
+      get(t, k){
+        if (k in t) return t[k];
+        if (k === Symbol.toPrimitive) return () => 0;
+        if (k === 'then') return undefined;
+        if (k === 'clone') return () => stub();
+        if (k === 'isColor') return false;
+        if (k === 'array') return t.array || (t.array = new Float32Array(0));
+        if (k === 'count') return 0;
+        if (k === 'position') return t[k] = new Vector3();
+        if (k === 'color' || k === 'emissive') return t[k] = new Color();
+        if (k === 'attributes') return t[k] = new Proxy({}, { get(o, n){ return o[n] || (o[n] = stub()); } });
+        return t[k] = stub();
+      },
+      set(t, k, v){ t[k] = v; return true; },
+      apply(){ return stub(); },
+      construct(){ return stub(); }
+    });
+  }
+  class WebGLRenderer {
+    constructor(opt){
+      this.domElement = (opt && opt.canvas) || document.createElement('canvas');
+      this.domElement.className = 'edo2d-canvas';
+      if (!(opt && opt.canvas)) this.domElement.style.cssText = 'display:block;width:100%;height:100%';
+      this.shadowMap = { enabled:false, type:0 }; this.info = { render:{}, memory:{} }; this.capabilities = { isWebGL2:false, maxTextureSize:4096 };
+      this.outputEncoding = 0; this.toneMapping = 0; this.toneMappingExposure = 1; this.autoClear = true; this.__w = 0; this.__h = 0; this.__pr = 1;
+    }
+    setSize(w, h, style){ this.__w = w; this.__h = h; if (style !== false){ this.domElement.style.width = w + 'px'; this.domElement.style.height = h + 'px'; } this.__fit(); }
+    setPixelRatio(p){ this.__pr = Math.min(2, p || 1); this.__fit(); }
+    __fit(){ const c = this.domElement; const w = Math.round((this.__w || c.clientWidth || 1) * this.__pr), h = Math.round((this.__h || c.clientHeight || 1) * this.__pr); if (c.width !== w) c.width = w; if (c.height !== h) c.height = h; }
+    getPixelRatio(){ return this.__pr; } getSize(v = new Vector2()){ return v.set(this.__w, this.__h); }
+    render(scene, camera){ if (typeof window.__EDO2D_RENDER === 'function') window.__EDO2D_RENDER(this.domElement, scene, camera, this); }
+    setClearColor(){} clear(){} clearDepth(){} dispose(){} setAnimationLoop(f){ const loop = () => { if (!f) return; f(performance.now()); requestAnimationFrame(loop); }; if (f) requestAnimationFrame(loop); }
+    compile(){} forceContextLoss(){} getContext(){ return { isContextLost(){ return false; }, getExtension(){ return null; }, getParameter(){ return 0; } }; }   // ミニゲーム集の「WebGLが作れたか」の確認には、作れたと答えます（2Dで描くので） setScissorTest(){} setViewport(){} setScissor(){}
+  }
+  const base = {
+    __edo2d:true, REVISION:'128-2d',
+    Vector2, Vector3, Vector4:Vector3, Quaternion, Euler, MathUtils, Math:MathUtils, Color, Clock,
+    Curve, CatmullRomCurve3, LineCurve3, QuadraticBezierCurve3,
+    Object3D, Mesh, Group, Scene, Line:Mesh, LineSegments:Mesh, Points:Mesh, Sprite:Mesh, InstancedMesh, LOD:Group, Bone:Object3D,
+    PerspectiveCamera:Camera, OrthographicCamera:Camera, Camera,
+    WebGLRenderer, Raycaster,
+    DoubleSide:2, FrontSide:0, BackSide:1, PCFSoftShadowMap:2, PCFShadowMap:1, sRGBEncoding:3001, LinearEncoding:3000, ACESFilmicToneMapping:4, AdditiveBlending:2, NormalBlending:1, RepeatWrapping:1000, ClampToEdgeWrapping:1001, NearestFilter:1003, LinearFilter:1006
+  };
+  window.THREE = new Proxy(base, { get(t, k){ if (k in t) return t[k]; const S = function(){ return stub(); }; t[k] = S; return S; } });
+})();
+</script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            touch-action: manipulation;
+        }
+        #game-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            background: linear-gradient(to bottom, #38bdf8 0%, #7dd3fc 45%, #94a3b8 70%, #64748b 100%);
+        }
+    </style>
+<style id="edo-noshift">#gyro-indicator{box-sizing:border-box;width:min(352px,calc(100vw - 16px));min-height:66px;display:flex;align-items:center;justify-content:center;border-radius:18px}</style>
+</head>
+<body class="bg-sky-400 text-slate-800">
+
+    <!-- Game Canvas Element -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- UI Overlay: HUD Header -->
+    <div id="hud-container" class="hidden absolute top-0 left-0 w-full h-full p-4 flex flex-col items-center justify-between pointer-events-none z-10">
+        <!-- Top Container -->
+        <div class="flex flex-col items-center">
+            <!-- Main Score / Distance -->
+            <div class="bg-slate-900/50 text-white font-extrabold text-3xl px-6 py-2 rounded-full shadow-xl border border-white/30 backdrop-blur-md flex items-center gap-2">
+                <span class="text-yellow-400 text-2xl">🚴</span>
+                <span id="score-text">0</span> <span class="text-sm font-normal text-gray-200">m</span>
+            </div>
+
+            <!-- Active Item Countdown Display -->
+            <div id="item-hud" class="hidden mt-3 bg-white/95 shadow-2xl rounded-2xl p-3 border-2 border-amber-400 flex items-center gap-3 min-w-[240px] transition-all duration-300 transform scale-100">
+                <div id="item-icon" class="text-4xl animate-bounce">🌟</div>
+                <div class="flex-1">
+                    <div id="item-name" class="font-black text-xs text-gray-800 uppercase tracking-wider">AUTO-PILOT (SAFE)</div>
+                    <!-- Progress Bar -->
+                    <div class="w-full bg-gray-200 h-3 rounded-full overflow-hidden mt-1 shadow-inner">
+                        <div id="item-progress" class="bg-amber-500 h-full rounded-full transition-all duration-75" style="width: 100%;"></div>
+                    </div>
+                </div>
+                <div id="item-timer" class="font-black text-2xl text-slate-800 w-12 text-right">5.0</div>
+            </div>
+        </div>
+
+        <!-- Gyro Sensor Controls Helper Info -->
+        <div id="gyro-indicator" class="mb-4 text-xs text-white bg-black/50 px-4 py-2 rounded-full backdrop-blur-md border border-white/20 shadow-md font-bold text-center">
+            📱 調整中：まっすぐを保ってください (自動計測中...)
+        </div>
+    </div>
+
+    <!-- Screen Touch Controls for Fallback -->
+    <div id="touch-controls" class="absolute inset-0 flex z-0 pointer-events-none">
+        <div id="touch-left" class="w-1/2 h-full pointer-events-auto"></div>
+        <div id="touch-right" class="w-1/2 h-full pointer-events-auto"></div>
+    </div>
+
+    <!-- 開始・結果は双六の共通モーダルを使います（ver1.2.0） -->
+
+
+<script>
+    // --- Global Game State ---
+    const STATE = { START: 0, PLAYING: 1, FINISHING: 2, GAMEOVER: 3 };
+    let currentState = STATE.START;
+
+    let distance = 0;
+    const TARGET_DISTANCE = 1000;
+    let baseSpeed = 0.32;
+    let currentSpeedMultiplier = 1.0;
+    let gyroOffset = 0;
+    let playerLateralPos = 0;
+    let activeItem = null;
+    let itemTimer = 0;
+    let isAutoPilot = false;
+
+    // Calibration & Control State (100m straight run)
+    let isGyroActive = false;
+    let gyroStraightTimer = 0;
+
+    // Finish Sequence Dynamics
+    let finishAnimTimer = 0;
+    const FINISH_ORBIT_DURATION = 5.2; // ゴール演出の水平カメラ移動時間
+    let currentRunningSpeed = 0;
+    let finishGestureProgress = 0;
+
+    // Item Collection Counters
+    let collectedItems = { TURTLE: 0, HEART: 0, STAR: 0 };
+
+    // Airborne & Physics
+    let isGrounded = true;
+    let verticalVelocity = 0;
+    let playerYOffset = 0;
+    let hasJumpedOnCurrentRamp = false;
+    const gravity = 0.022;
+    let pedalAngle = 0;
+
+    // --- Simple WebAudio Sound Synth ---
+    const sound = {
+        ctx: null,
+        init() {
+            try {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) this.ctx = new AudioCtx();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            } catch(e) {
+                console.warn("Audio Context init error:", e);
+            }
+        },
+        playItemGet(type) {
+            if (!this.ctx) return;
+            try {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                const now = this.ctx.currentTime;
+                let freq = 600;
+                if (type === 'HEART') freq = 800;
+                if (type === 'STAR') freq = 1000;
+                osc.frequency.setValueAtTime(freq, now);
+                osc.frequency.exponentialRampToValueAtTime(freq * 1.5, now + 0.15);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.15);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(now + 0.15);
+            } catch(e) {}
+        },
+        playJump() {
+            if (!this.ctx) return;
+            try {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                const now = this.ctx.currentTime;
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.exponentialRampToValueAtTime(600, now + 0.2);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.2);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(now + 0.2);
+            } catch(e) {}
+        },
+        playThud() {
+            if (!this.ctx) return;
+            try {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                const now = this.ctx.currentTime;
+                osc.frequency.setValueAtTime(120, now);
+                osc.frequency.linearRampToValueAtTime(40, now + 0.1);
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.1);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(now + 0.1);
+            } catch(e) {}
+        },
+        playGameOver() {
+            if (!this.ctx) return;
+            try {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                const now = this.ctx.currentTime;
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.linearRampToValueAtTime(100, now + 0.4);
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.4);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(now + 0.4);
+            } catch(e) {}
+        }
+    };
+
+    // --- Three.js Setup ---
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.shadowMap.enabled = false; // mobile GPU負荷を抑えてフレーム落ちを軽減
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.Fog(0x87ceeb, 100, 430);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 1.05);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+    dirLight.position.set(40, 80, 40);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
+    scene.add(dirLight);
+
+    // Decorative Sky Clouds
+    const cloudGroup = new THREE.Group();
+    const cloudGeo = new THREE.DodecahedronGeometry(6, 1);
+    const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, transparent: true, opacity: 0.85 });
+    
+    for (let i = 0; i < 25; i++) {
+        const cloud = new THREE.Group();
+        const pCount = 3 + Math.floor(Math.random() * 3);
+        for(let j=0; j<pCount; j++) {
+            const p = new THREE.Mesh(cloudGeo, cloudMat);
+            p.position.set((Math.random()-0.5)*10, (Math.random()-0.5)*3, (Math.random()-0.5)*10);
+            const s = 0.7 + Math.random()*0.7;
+            p.scale.set(s, s, s);
+            cloud.add(p);
+        }
+        cloud.position.set((Math.random() - 0.5) * 500, 35 + Math.random() * 45, (Math.random() - 0.5) * 500);
+        cloudGroup.add(cloud);
+    }
+    scene.add(cloudGroup);
+
+    // --- Procedural Bicycle Model Generator ---
+    function createBicycleModel() {
+        const bikeGroup = new THREE.Group();
+
+        const frameMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.3, metalness: 0.7 });
+        const metalMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.9, roughness: 0.2 });
+        const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.8 });
+        const seatMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.5 });
+        
+        const jerseyMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4 }); 
+        const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.5 });  
+        const helmetMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2 }); 
+        const hairMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });   
+
+        function createWheel() {
+            const wheelGroup = new THREE.Group();
+            const tireGeo = new THREE.TorusGeometry(0.65, 0.08, 12, 24);
+            const tire = new THREE.Mesh(tireGeo, tireMat);
+            tire.rotation.y = Math.PI / 2;
+            wheelGroup.add(tire);
+
+            const spokeMat = new THREE.LineBasicMaterial({ color: 0x9ca3af });
+            const spokeGeo = new THREE.BufferGeometry();
+            const pos = [];
+            for (let i = 0; i < 12; i++) {
+                const angle = (i / 12) * Math.PI * 2;
+                pos.push(0, Math.sin(angle) * 0.6, Math.cos(angle) * 0.6);
+                pos.push(0, 0, 0);
+            }
+            spokeGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            const spokes = new THREE.LineSegments(spokeGeo, spokeMat);
+            wheelGroup.add(spokes);
+
+            return wheelGroup;
+        }
+
+        const rearWheel = createWheel();
+        rearWheel.position.set(0, 0.65, -0.9);
+        bikeGroup.add(rearWheel);
+        bikeGroup.userData.rearWheel = rearWheel;
+
+        const frontWheel = createWheel();
+        frontWheel.position.set(0, 0.65, 0.9);
+        bikeGroup.add(frontWheel);
+        bikeGroup.userData.frontWheel = frontWheel;
+
+        const frameGeo = new THREE.CylinderGeometry(0.035, 0.035, 1.3);
+        const tube1 = new THREE.Mesh(frameGeo, frameMat);
+        tube1.position.set(0, 1.0, 0.1);
+        tube1.rotation.x = Math.PI / 4;
+        bikeGroup.add(tube1);
+
+        const tube2 = new THREE.Mesh(frameGeo, frameMat);
+        tube2.position.set(0, 0.85, -0.3);
+        tube2.rotation.x = -Math.PI / 6;
+        bikeGroup.add(tube2);
+
+        const handlePost = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.8), metalMat);
+        handlePost.position.set(0, 1.15, 0.8);
+        bikeGroup.add(handlePost);
+
+        const handleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.8), metalMat);
+        handleBar.position.set(0, 1.5, 0.8);
+        handleBar.rotation.z = Math.PI / 2;
+        bikeGroup.add(handleBar);
+        bikeGroup.userData.handleBar = handleBar;   // 【ver1.5.0】水路に落ちたときの「あたふた」に使います
+
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.08, 0.35), seatMat);
+        seat.position.set(0, 1.25, -0.35);
+        bikeGroup.add(seat);
+
+        const crankGroup = new THREE.Group();
+        crankGroup.position.set(0, 0.65, 0);
+
+        const crankAxle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.35), metalMat);
+        crankAxle.rotation.z = Math.PI / 2;
+        crankGroup.add(crankAxle);
+
+        const pedalL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.08), metalMat);
+        pedalL.position.set(-0.2, 0.25, 0);
+        crankGroup.add(pedalL);
+
+        const pedalR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.08), metalMat);
+        pedalR.position.set(0.2, -0.25, 0);
+        crankGroup.add(pedalR);
+
+        // 足先をペダルに固定。クランクと一緒に回るため、ペダルだけが空回りして見えない。
+        const shoeMat = new THREE.MeshStandardMaterial({ color: 0x202938, roughness: 0.75 });
+        const shoeGeo = new THREE.BoxGeometry(0.22, 0.11, 0.32);
+        const shoeL = new THREE.Mesh(shoeGeo, shoeMat);
+        shoeL.position.set(-0.2, 0.31, 0.03);
+        crankGroup.add(shoeL);
+        const shoeR = new THREE.Mesh(shoeGeo, shoeMat);
+        shoeR.position.set(0.2, -0.31, 0.03);
+        crankGroup.add(shoeR);
+        bikeGroup.userData.shoeL = shoeL;
+        bikeGroup.userData.shoeR = shoeR;
+
+        bikeGroup.add(crankGroup);
+        bikeGroup.userData.crankGroup = crankGroup;
+
+        const riderGroup = new THREE.Group();
+        
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.6, 0.25), jerseyMat);
+        torso.position.set(0, 1.7, -0.2);
+        torso.rotation.x = 0.25;
+        riderGroup.add(torso);
+
+        const headGroup = new THREE.Group();
+        headGroup.position.set(0, 2.18, -0.1);
+
+        // 頭部を全面的に再構成：肌色の顔を前面に、黒髪を後頭部と側面に、白い自転車ヘルメットを上部に配置。
+        // 旧モデルの「黒い球に顔だけが埋まった」見え方を避けるため、顔と髪を前後で明確に分離する。
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xf2c6a5, roughness: 0.82 });
+        const eyeMat = new THREE.MeshStandardMaterial({ color: 0x172033, roughness: 0.72 });
+        const hairGlossMat = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.76 });
+        const strapMat = new THREE.MeshStandardMaterial({ color: 0x30343b, roughness: 0.8 });
+        const helmetVentMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.5 });
+
+        // 黒髪の後頭部。顔より後ろに置いて、顔の周囲を黒い輪で囲まない。
+        const backHair = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 16), hairGlossMat);
+        backHair.scale.set(1.02, 1.08, 0.72);
+        backHair.position.set(0, -0.005, -0.045);
+        headGroup.add(backHair);
+
+        // 顔は肌色の大きな楕円体として独立させ、前面へはっきり出す。
+        const face = new THREE.Mesh(new THREE.SphereGeometry(0.14, 24, 18), skinMat);
+        face.scale.set(0.88, 1.08, 0.82);
+        face.position.set(0, -0.012, 0.045);
+        headGroup.add(face);
+
+        // 耳と左右の黒いもみあげで、ヘルメットの下から黒髪が見える形にする。
+        for (const side of [-1, 1]) {
+            const ear = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 10), skinMat);
+            ear.scale.set(0.72, 1.05, 0.72);
+            ear.position.set(side * 0.125, -0.025, 0.025);
+            headGroup.add(ear);
+
+            const sideHair = new THREE.Mesh(new THREE.SphereGeometry(0.052, 14, 12), hairGlossMat);
+            sideHair.scale.set(0.7, 1.42, 0.58);
+            sideHair.position.set(side * 0.108, -0.005, -0.005);
+            headGroup.add(sideHair);
+        }
+
+        // 額の生え際を少しだけ見せ、ヘルメットと黒髪の境目を自然にする。
+        const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.105, 18, 12), hairGlossMat);
+        fringe.scale.set(0.94, 0.34, 0.23);
+        fringe.position.set(0, 0.086, 0.103);
+        headGroup.add(fringe);
+
+        // 白い自転車ヘルメット。上半球のシェルに前方の短いひさしを加える。
+        const helmetTop = new THREE.Mesh(
+            new THREE.SphereGeometry(0.175, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+            helmetMat
+        );
+        helmetTop.scale.set(1.08, 0.92, 1.12);
+        helmetTop.position.set(0, 0.092, -0.004);
+        headGroup.add(helmetTop);
+
+        const helmetBrim = new THREE.Mesh(new THREE.BoxGeometry(0.285, 0.022, 0.105), helmetMat);
+        helmetBrim.position.set(0, 0.096, 0.118);
+        helmetBrim.rotation.x = -0.08;
+        headGroup.add(helmetBrim);
+
+        // 小さな通気口を入れて、白い丸帽子ではなく自転車用ヘルメットと分かる形にする。
+        for (const ventZ of [-0.045, 0.005, 0.048]) {
+            const vent = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.006, 0.026), helmetVentMat);
+            vent.position.set(0, 0.224 - Math.abs(ventZ) * 0.25, ventZ);
+            vent.rotation.x = -0.22;
+            headGroup.add(vent);
+        }
+
+        // 目、眉、鼻、笑顔を顔の前面に配置。黒い頭部に穴を開けたような表現にはしない。
+        for (const eyeX of [-0.043, 0.043]) {
+            const brow = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.007, 0.006), hairGlossMat);
+            brow.position.set(eyeX, 0.044, 0.153);
+            brow.rotation.z = eyeX < 0 ? -0.08 : 0.08;
+            headGroup.add(brow);
+
+            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), eyeMat);
+            eye.position.set(eyeX, 0.014, 0.157);
+            headGroup.add(eye);
+        }
+
+        const nose = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), skinMat);
+        nose.scale.set(0.75, 0.9, 0.85);
+        nose.position.set(0, -0.018, 0.16);
+        headGroup.add(nose);
+
+        const smileCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-0.026, -0.064, 0.151),
+            new THREE.Vector3(0, -0.074, 0.16),
+            new THREE.Vector3(0.026, -0.064, 0.151)
+        ]);
+        const smile = new THREE.Mesh(new THREE.TubeGeometry(smileCurve, 8, 0.004, 6, false), eyeMat);
+        headGroup.add(smile);
+
+        // ヘルメットのあごひもを左右に追加し、頭部に装着していることを明確にする。
+        for (const side of [-1, 1]) {
+            const strap = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.105, 0.009), strapMat);
+            strap.position.set(side * 0.105, -0.095, 0.064);
+            strap.rotation.z = side * -0.24;
+            headGroup.add(strap);
+        }
+
+        riderGroup.add(headGroup);
+
+        const armGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.65);
+        const leftArm = new THREE.Mesh(armGeo, jerseyMat);
+        leftArm.position.set(-0.2, 1.75, 0.25);
+        leftArm.rotation.x = -Math.PI / 3;
+        riderGroup.add(leftArm);
+
+        const rightArm = new THREE.Mesh(armGeo, jerseyMat);
+        rightArm.position.set(0.2, 1.75, 0.25);
+        rightArm.rotation.x = -Math.PI / 3;
+        riderGroup.add(rightArm);
+
+        // 片手の👍サイン。手のひらと立てた親指を別パーツにして、横からも判別できる形にする。
+        const handGroup = new THREE.Group();
+        const handPalm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.085), skinMat);
+        handPalm.position.set(0, 0.11, 0);
+        handGroup.add(handPalm);
+        const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.17, 0.075), skinMat);
+        thumb.position.set(0.105, 0.235, 0);
+        thumb.rotation.z = -0.12;
+        handGroup.add(thumb);
+        const fingerMat = skinMat;
+        for (const fingerX of [-0.055, 0, 0.055]) {
+            const finger = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.095, 0.07), fingerMat);
+            finger.position.set(fingerX, 0.055, 0.025);
+            handGroup.add(finger);
+        }
+        handGroup.visible = false;
+        riderGroup.add(handGroup);
+
+        bikeGroup.userData.headGroup = headGroup;
+        bikeGroup.userData.rightArm = rightArm;
+        bikeGroup.userData.thumbHand = handGroup;
+
+        const thighGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.5);
+        const leftThigh = new THREE.Mesh(thighGeo, pantsMat);
+        leftThigh.position.set(-0.16, 1.3, -0.15);
+        riderGroup.add(leftThigh);
+        bikeGroup.userData.leftThigh = leftThigh;
+
+        const rightThigh = new THREE.Mesh(thighGeo, pantsMat);
+        rightThigh.position.set(0.16, 1.3, -0.15);
+        riderGroup.add(rightThigh);
+        bikeGroup.userData.rightThigh = rightThigh;
+
+        bikeGroup.add(riderGroup);
+        bikeGroup.userData.riderGroup = riderGroup;
+        bikeGroup.scale.set(0.75, 0.75, 0.75);
+        return bikeGroup;
+    }
+
+    const playerBike = createBicycleModel();
+    scene.add(playerBike);
+
+    // 街並みの下地。空と地面を分離し、遠景まで地面が続くようにする。
+    const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(1800, 1800),
+        new THREE.MeshStandardMaterial({ color: 0x6b9b58, roughness: 1 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.55;
+    ground.receiveShadow = false;
+    scene.add(ground);
+
+    // --- House & Environment Generator ---
+    const houseColors = [0x8B5A2B, 0x222222, 0x87CEEB, 0xFFFDD0, 0xEEDC82];
+
+    function createBuildingMesh(typeIndex, colorHex) {
+        const group = new THREE.Group();
+        const wallMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.6 });
+        const roofMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
+        const windowMat = new THREE.MeshStandardMaterial({ color: 0xbfdbfe, roughness: 0.2 });
+        const doorMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 });
+        const balconyMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55 });
+        const frameMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.5 });
+        const sillMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 });
+
+        let w = 8, h = 6, d = 8;
+
+        if (typeIndex === 0) { 
+            w = 7; h = 4; d = 7;
+            const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+            body.position.y = h / 2;
+            group.add(body);
+
+            const roof = new THREE.Mesh(new THREE.ConeGeometry(6, 3, 4), roofMat);
+            roof.position.y = h + 1.5;
+            roof.rotation.y = Math.PI / 4;
+            group.add(roof);
+        } else if (typeIndex === 1) { 
+            w = 8; h = 7; d = 8;
+            const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+            body.position.y = h / 2;
+            group.add(body);
+
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.6, d + 0.6), roofMat);
+            roof.position.y = h + 0.3;
+            group.add(roof);
+        } else if (typeIndex === 2) { 
+            w = 8; h = 10; d = 9;
+            const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+            body.position.y = h / 2;
+            group.add(body);
+
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 0.5, d + 0.4), roofMat);
+            roof.position.y = h + 0.25;
+            group.add(roof);
+        } else if (typeIndex === 3) { 
+            w = 12; h = 8; d = 8;
+            const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+            body.position.y = h / 2;
+            group.add(body);
+
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.5, d + 0.6), roofMat);
+            roof.position.y = h + 0.25;
+            group.add(roof);
+        } else { 
+            w = 10; h = 9; d = 10;
+            const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+            body.position.y = h / 2;
+            group.add(body);
+
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.5, d + 0.6), roofMat);
+            roof.position.y = h + 0.25;
+            group.add(roof);
+        }
+
+        const sides = [
+            { name: 'front', rotY: 0, pos: [0, 0, d / 2 + 0.06] },
+            { name: 'back', rotY: Math.PI, pos: [0, 0, -d / 2 - 0.06] },
+            { name: 'left', rotY: -Math.PI / 2, pos: [-w / 2 - 0.06, 0, 0] },
+            { name: 'right', rotY: Math.PI / 2, pos: [w / 2 + 0.06, 0, 0] }
+        ];
+
+        sides.forEach((side) => {
+            const sideGroup = new THREE.Group();
+            sideGroup.position.set(side.pos[0], side.pos[1], side.pos[2]);
+            sideGroup.rotation.y = side.rotY;
+
+            const isWidthSide = (side.name === 'front' || side.name === 'back');
+            const faceWidth = isWidthSide ? w : d;
+
+            if (side.name === 'front' || side.name === 'back') {
+                const door = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, 0.1), doorMat);
+                door.position.set(0, 1.1, 0);
+                sideGroup.add(door);
+            }
+
+            const floors = Math.floor(h / 3);
+            for (let f = 1; f <= floors; f++) {
+                const posY = f * 2.8;
+
+                const winLeft = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 0.08), windowMat);
+                winLeft.position.set(-faceWidth / 4, posY, 0);
+                sideGroup.add(winLeft);
+                const frameL = new THREE.Mesh(new THREE.BoxGeometry(1.34, 1.34, 0.07), frameMat);
+                frameL.position.set(-faceWidth / 4, posY, -0.025);
+                sideGroup.add(frameL);
+                const winRight = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 0.08), windowMat);
+                winRight.position.set(faceWidth / 4, posY, 0);
+                sideGroup.add(winRight);
+                const frameR = new THREE.Mesh(new THREE.BoxGeometry(1.34, 1.34, 0.07), frameMat);
+                frameR.position.set(faceWidth / 4, posY, -0.025);
+                sideGroup.add(frameR);
+                const sillL = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.16), sillMat);
+                sillL.position.set(-faceWidth / 4, posY - 0.68, 0.04);
+                sideGroup.add(sillL);
+                const sillR = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.16), sillMat);
+                sillR.position.set(faceWidth / 4, posY - 0.68, 0.04);
+                sideGroup.add(sillR);
+
+                if (f >= 2) {
+                    const balcony = new THREE.Mesh(new THREE.BoxGeometry(faceWidth * 0.7, 0.7, 0.8), balconyMat);
+                    balcony.position.set(0, posY - 0.7, 0.35);
+                    sideGroup.add(balcony);
+                }
+            }
+
+            group.add(sideGroup);
+        });
+
+        return group;
+    }
+
+    // --- Track & Waterway ---
+    let trackCurve = null;
+    let roadMesh = null;
+    let leftWaterMesh = null;
+    let rightWaterMesh = null;
+    let trackPoints = [];
+    let roadWidths = [];
+    let itemObjects = [];
+    let sceneryObjects = [];
+
+    function generateTrack() {
+        if (roadMesh) scene.remove(roadMesh);
+        if (leftWaterMesh) scene.remove(leftWaterMesh);
+        if (rightWaterMesh) scene.remove(rightWaterMesh);
+        itemObjects.forEach(item => scene.remove(item.mesh));
+        sceneryObjects.forEach(obj => scene.remove(obj));
+        itemObjects = [];
+        sceneryObjects = [];
+
+        const points = [];
+        const widths = [];
+        const numSegments = 200;
+        let currentPos = new THREE.Vector3(0, 0, 0);
+
+        points.push(currentPos.clone());
+        widths.push(6);
+
+        let currentAngleY = 0;
+
+        for (let i = 1; i <= numSegments; i++) {
+            const distStep = 18;
+            let yOffset = 0;
+            let width = 5.5 + Math.sin(i * 0.25) * 2.0;
+
+            if (i > 20) {
+                currentAngleY += (Math.sin(i * 0.2) * 0.3);
+            }
+
+            if (i >= 110 && i <= 114) { 
+                yOffset = (i - 110) * 2.5;
+            } else if (i > 114 && i <= 122) { 
+                yOffset = -2.5;
+            } else {
+                yOffset = Math.sin(i * 0.12) * 3.5;
+            }
+
+            const forward = new THREE.Vector3(
+                Math.sin(currentAngleY) * distStep,
+                yOffset,
+                Math.cos(currentAngleY) * distStep
+            );
+
+            currentPos.add(forward);
+            points.push(currentPos.clone());
+            widths.push(Math.max(2.5, width));
+        }
+
+        trackCurve = new THREE.CatmullRomCurve3(points);
+        const subDivs = numSegments * 8;
+        trackPoints = trackCurve.getPoints(subDivs);
+        roadWidths = widths;
+
+        function buildRoadGeometry() {
+            const roadGeo = new THREE.BufferGeometry();
+            const roadVerts = [];
+            const roadUvs = [];
+            const roadIndices = [];
+            const upVector = new THREE.Vector3(0, 1, 0);
+
+            for (let i = 0; i < subDivs; i++) {
+                const progress = i / (subDivs - 1);
+                const pt = trackCurve.getPointAt(progress).clone();
+                const tangent = trackCurve.getTangentAt(progress).normalize();
+                const side = new THREE.Vector3().crossVectors(tangent, upVector).normalize();
+
+                const widthIndex = Math.min(Math.floor(progress * numSegments), numSegments - 1);
+                let w = (roadWidths[widthIndex] || 5);
+
+                if (widthIndex >= 114 && widthIndex <= 122) {
+                    const vLeft = pt.clone();
+                    const vRight = pt.clone();
+                    roadVerts.push(vLeft.x, vLeft.y, vLeft.z, vRight.x, vRight.y, vRight.z);
+                } else {
+                    const vLeft = pt.clone().addScaledVector(side, -w / 2);
+                    const vRight = pt.clone().addScaledVector(side, w / 2);
+                    roadVerts.push(vLeft.x, vLeft.y, vLeft.z, vRight.x, vRight.y, vRight.z);
+                }
+
+                roadUvs.push(0, progress * 60, 1, progress * 60);
+
+                if (i < subDivs - 1) {
+                    const base = i * 2;
+                    roadIndices.push(base, base + 1, base + 2);
+                    roadIndices.push(base + 1, base + 3, base + 2);
+                }
+            }
+
+            roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadVerts, 3));
+            roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUvs, 2));
+            roadGeo.setIndex(roadIndices);
+            roadGeo.computeVertexNormals();
+            return roadGeo;
+        }
+
+        function buildContinuousWaterGeometry(sideDirection) {
+            const waterGeo = new THREE.BufferGeometry();
+            const verts = [];
+            const uvs = [];
+            const indices = [];
+            const upVector = new THREE.Vector3(0, 1, 0);
+            const waterWidth = 1.0;
+
+            for (let i = 0; i < subDivs; i++) {
+                const progress = i / (subDivs - 1);
+                const pt = trackCurve.getPointAt(progress).clone();
+                const tangent = trackCurve.getTangentAt(progress).normalize();
+                const side = new THREE.Vector3().crossVectors(tangent, upVector).normalize();
+
+                const widthIndex = Math.min(Math.floor(progress * numSegments), numSegments - 1);
+                const w = roadWidths[widthIndex] || 5;
+
+                if (widthIndex >= 114 && widthIndex <= 122) {
+                    verts.push(pt.x, pt.y - 0.2, pt.z, pt.x, pt.y - 0.2, pt.z);
+                } else {
+                    const innerEdge = pt.clone().addScaledVector(side, sideDirection * (w / 2 + 0.1)).add(new THREE.Vector3(0, -0.15, 0));
+                    const outerEdge = pt.clone().addScaledVector(side, sideDirection * (w / 2 + 0.1 + waterWidth)).add(new THREE.Vector3(0, -0.15, 0));
+                    verts.push(innerEdge.x, innerEdge.y, innerEdge.z, outerEdge.x, outerEdge.y, outerEdge.z);
+                }
+
+                uvs.push(0, progress * 100, 1, progress * 100);
+
+                if (i < subDivs - 1) {
+                    const base = i * 2;
+                    indices.push(base, base + 1, base + 2);
+                    indices.push(base + 1, base + 3, base + 2);
+                }
+            }
+
+            waterGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+            waterGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+            waterGeo.setIndex(indices);
+            waterGeo.computeVertexNormals();
+            return waterGeo;
+        }
+
+        const roadCanvas = document.createElement('canvas');
+        roadCanvas.width = 256;
+        roadCanvas.height = 256;
+        const ctx = roadCanvas.getContext('2d');
+        
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = '#15803d';
+        ctx.fillRect(0, 0, 256, 128);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, 12, 256);
+        ctx.fillRect(244, 0, 12, 256);
+        ctx.fillRect(120, 0, 16, 256);
+
+        const roadTex = new THREE.CanvasTexture(roadCanvas);
+        roadTex.wrapS = THREE.RepeatWrapping;
+        roadTex.wrapT = THREE.RepeatWrapping;
+        roadTex.repeat.set(1, 80);
+
+        const roadMat = new THREE.MeshStandardMaterial({
+            map: roadTex,
+            roughness: 0.5,
+            side: THREE.DoubleSide
+        });
+
+        const roadGeo = buildRoadGeometry();
+        roadMesh = new THREE.Mesh(roadGeo, roadMat);
+        roadMesh.receiveShadow = true;
+        scene.add(roadMesh);
+
+        const waterMat = new THREE.MeshStandardMaterial({ 
+            color: 0x0284c7, 
+            roughness: 0.1, 
+            metalness: 0.1,
+            transparent: true, 
+            opacity: 0.85,
+            side: THREE.DoubleSide
+        });
+
+        leftWaterMesh = new THREE.Mesh(buildContinuousWaterGeometry(-1), waterMat);
+        rightWaterMesh = new THREE.Mesh(buildContinuousWaterGeometry(1), waterMat);
+        scene.add(leftWaterMesh);
+        scene.add(rightWaterMesh);
+
+        buildEnvironment(subDivs, numSegments);
+        spawnItemsOnTrack(numSegments);
+    }
+
+    function buildEnvironment(subDivs, numSegments) {
+        const upVector = new THREE.Vector3(0, 1, 0);
+
+        const trunkGeo = new THREE.CylinderGeometry(0.12, 0.17, 0.9, 7);
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x70452a, roughness: 1 });
+        const foliageMats = [0x267344,0x39834a,0x557f35,0x2f6b48,0x6b8e3b,0x226644,0x4f8a55,0x3b7040,0x708c43,0x287653]
+            .map(color => new THREE.MeshStandardMaterial({ color, roughness: 0.9, flatShading: true }));
+        const foliageGeos = [
+            new THREE.SphereGeometry(0.72, 7, 5),
+            new THREE.ConeGeometry(0.72, 1.8, 7),
+            new THREE.BoxGeometry(1.15, 1.15, 1.15),
+            new THREE.DodecahedronGeometry(0.72, 0),
+            new THREE.SphereGeometry(0.62, 6, 4),
+            new THREE.ConeGeometry(0.85, 1.4, 5),
+            new THREE.OctahedronGeometry(0.72),
+            new THREE.SphereGeometry(0.75, 8, 5),
+            new THREE.BoxGeometry(1.0, 1.35, 1.0),
+            new THREE.DodecahedronGeometry(0.85, 1)
+        ];
+
+        for (let i = 0; i < subDivs; i += 8) {
+            const progress = i / (subDivs - 1);
+            const pt = trackCurve.getPointAt(progress);
+            const tangent = trackCurve.getTangentAt(progress).normalize();
+            const side = new THREE.Vector3().crossVectors(tangent, upVector).normalize();
+
+            const wIndex = Math.min(Math.floor(progress * numSegments), numSegments - 1);
+            if (wIndex >= 114 && wIndex <= 122) continue;
+
+            const w = roadWidths[wIndex] || 5;
+
+            [-1, 1].forEach(dir => {
+                const treeGroup = new THREE.Group();
+                
+                const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+                trunk.position.y = 0.4;
+                trunk.castShadow = true;
+                treeGroup.add(trunk);
+
+                const variant = Math.floor(Math.random() * 10);
+                const leaves = new THREE.Mesh(foliageGeos[variant], foliageMats[variant]);
+                leaves.position.y = 1.35 + Math.random() * 0.18;
+                const scale = 0.78 + Math.random() * 0.55;
+                leaves.scale.set(scale, scale * (0.85 + Math.random() * 0.45), scale);
+                treeGroup.add(leaves);
+
+                const treePos = pt.clone().addScaledVector(side, dir * (w / 2 + 1.6));
+                treeGroup.position.copy(treePos);
+                
+                const angleY = Math.atan2(tangent.x, tangent.z);
+                treeGroup.rotation.set(0, angleY, 0);
+
+                scene.add(treeGroup);
+                sceneryObjects.push(treeGroup);
+            });
+        }
+
+        let houseIndex = 0;
+        for (let i = 0; i < subDivs; i += 20) {
+            const progress = i / (subDivs - 1);
+            const pt = trackCurve.getPointAt(progress);
+            const tangent = trackCurve.getTangentAt(progress).normalize();
+            const side = new THREE.Vector3().crossVectors(tangent, upVector).normalize();
+
+            const wIndex = Math.min(Math.floor(progress * numSegments), numSegments - 1);
+            if (wIndex >= 114 && wIndex <= 122) continue;
+
+            const w = roadWidths[wIndex] || 5;
+
+            [-1, 1].forEach(dir => {
+                const color = houseColors[houseIndex % houseColors.length];
+                const type = houseIndex % 5;
+                const bldg = createBuildingMesh(type, color);
+
+                const bldgPos = pt.clone().addScaledVector(side, dir * (w / 2 + 9.5));
+                bldgPos.y = pt.y;
+                bldg.position.copy(bldgPos);
+
+                const roadMatrix = new THREE.Matrix4();
+                roadMatrix.makeBasis(side, upVector, tangent);
+                bldg.quaternion.setFromRotationMatrix(roadMatrix);
+
+                scene.add(bldg);
+                sceneryObjects.push(bldg);
+
+                houseIndex++;
+            });
+        }
+    }
+
+    // --- Items Spawn ---
+    function spawnItemsOnTrack(numSegments) {
+        const itemTypes = ['TURTLE', 'HEART', 'STAR', 'CONE'];
+
+        for (let i = 6; i < numSegments - 6; i += 3) {
+            if (i >= 110 && i <= 124) continue;
+
+            const progress = i / numSegments;
+            const pt = trackCurve.getPointAt(progress);
+            const tangent = trackCurve.getTangentAt(progress).normalize();
+            const side = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
+
+            const offset = (Math.random() - 0.5) * 3.2;
+            const itemPos = pt.clone().addScaledVector(side, offset).add(new THREE.Vector3(0, 1.2, 0));
+
+            const type = itemTypes[Math.floor(Math.random() * itemTypes.length)];
+            const mesh = createItemMesh(type);
+            mesh.position.copy(itemPos);
+
+            scene.add(mesh);
+            itemObjects.push({
+                mesh: mesh,
+                type: type,
+                progress: progress,
+                taken: false
+            });
+        }
+    }
+
+    function createItemMesh(type) {
+        const group = new THREE.Group();
+
+        if (type === 'TURTLE') {
+            const shellGeo = new THREE.SphereGeometry(0.55, 12, 12);
+            shellGeo.scale(1, 0.6, 1);
+            const mat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.3 });
+            const shell = new THREE.Mesh(shellGeo, mat);
+            group.add(shell);
+        } else if (type === 'HEART') {
+            const heartShape = new THREE.Shape();
+            heartShape.moveTo(0, 0);
+            heartShape.bezierCurveTo(0, 0.3, -0.5, 0.6, -0.5, 0.9);
+            heartShape.bezierCurveTo(-0.5, 1.3, 0, 1.3, 0, 0.9);
+            heartShape.bezierCurveTo(0, 1.3, 0.5, 1.3, 0.5, 0.9);
+            heartShape.bezierCurveTo(0.5, 0.6, 0, 0.3, 0, 0);
+
+            const extrudeSettings = { depth: 0.2, bevelEnabled: true, bevelSegments: 2, steps: 1, bevelSize: 0.05, bevelThickness: 0.05 };
+            const heartGeo = new THREE.ExtrudeGeometry(heartShape, extrudeSettings);
+            const mat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.2, emissive: 0x880000 });
+            const heart = new THREE.Mesh(heartGeo, mat);
+            heart.scale.set(0.55, 0.55, 0.55);
+            heart.rotation.z = Math.PI;
+            group.add(heart);
+        } else if (type === 'STAR') {
+            const starGeo = new THREE.DodecahedronGeometry(0.5);
+            const mat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.1, emissive: 0x665500 });
+            const star = new THREE.Mesh(starGeo, mat);
+            group.add(star);
+        } else if (type === 'CONE') {
+            const coneGeo = new THREE.ConeGeometry(0.4, 1.0, 12);
+            const mat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4 });
+            const cone = new THREE.Mesh(coneGeo, mat);
+            cone.position.y = -0.5;
+            group.add(cone);
+        }
+
+        group.userData.type = type;
+        return group;
+    }
+
+    // --- Controls ---
+    let isControlsSetup = false;
+    let gotGyro = false, touchDir = 0, keyDir = 0;
+    function setupControls() {
+        if (isControlsSetup) return;
+        isControlsSetup = true;
+
+        if (window.DeviceOrientationEvent) {
+            window.addEventListener('deviceorientation', (e) => {
+                if (e.gamma !== null && e.gamma !== undefined) {
+                    gotGyro = true;
+                    if (touchDir || keyDir) return;
+                    const tilt = e.gamma; 
+                    gyroOffset = Math.max(-1, Math.min(1, tilt / 28));
+                }
+            }, true);
+        }
+        // ジャイロが使えない端末（パソコンなど）用：画面の左右を押す／←→キー
+        const apply = ()=>{ const d = touchDir || keyDir; if (d) gyroOffset = d * 0.6; else if (!gotGyro) gyroOffset = 0; };
+        const bind = (id, d)=>{ const el = document.getElementById(id); if (!el) return;
+            el.addEventListener('pointerdown', (e)=>{ e.preventDefault(); touchDir = d; apply(); });
+            ['pointerup','pointercancel','pointerleave'].forEach(t=>el.addEventListener(t, ()=>{ if (touchDir === d) { touchDir = 0; apply(); } }));
+        };
+        bind('touch-left', -1); bind('touch-right', 1);
+        window.addEventListener('keydown', (e)=>{ if (e.key === 'ArrowLeft') keyDir = -1; else if (e.key === 'ArrowRight') keyDir = 1; else return; apply(); });
+        window.addEventListener('keyup', (e)=>{ if ((e.key === 'ArrowLeft' && keyDir < 0) || (e.key === 'ArrowRight' && keyDir > 0)) { keyDir = 0; apply(); } });
+    }
+
+    // --- Item Countdown Timers ---
+    function activateItem(type) {
+        if (type === 'CONE') return;
+
+        if (collectedItems[type] !== undefined) {
+            collectedItems[type]++;
+        }
+
+        activeItem = type;
+        itemTimer = 5.0;
+
+        sound.playItemGet(type);
+
+        const hud = document.getElementById('item-hud');
+        const icon = document.getElementById('item-icon');
+        const name = document.getElementById('item-name');
+        const progress = document.getElementById('item-progress');
+
+        hud.classList.remove('hidden');
+
+        if (type === 'TURTLE') {
+            icon.textContent = '🐢';
+            name.textContent = 'SPEED 1/2 (SLOW)';
+            currentSpeedMultiplier = 0.5;
+            progress.className = 'bg-green-500 h-full rounded-full transition-all duration-75';
+        } else if (type === 'HEART') {
+            icon.textContent = '❤️‍🔥';
+            name.textContent = 'BOOST 1.5x SPEED';
+            currentSpeedMultiplier = 1.5;
+            progress.className = 'bg-red-500 h-full rounded-full transition-all duration-75';
+        } else if (type === 'STAR') {
+            icon.textContent = '🌟';
+            name.textContent = 'AUTO-PILOT (SAFE)';
+            currentSpeedMultiplier = 1.1;
+            isAutoPilot = true;
+            progress.className = 'bg-yellow-400 h-full rounded-full transition-all duration-75';
+        }
+    }
+
+    function updateItemTimer(delta) {
+        if (!activeItem) return;
+
+        itemTimer -= delta;
+        if (itemTimer <= 0) {
+            activeItem = null;
+            currentSpeedMultiplier = 1.0;
+            isAutoPilot = false;
+            document.getElementById('item-hud').classList.add('hidden');
+            return;
+        }
+
+        document.getElementById('item-timer').textContent = itemTimer.toFixed(1);
+        const percent = (itemTimer / 5.0) * 100;
+        document.getElementById('item-progress').style.width = `${percent}%`;
+    }
+
+    // --- Physics & Game Loop ---
+    let playerProgress = 0.001;
+    // 【ver1.5.0】水路に落ちても終わりにせず、1秒その場で止まって（ハンドルをあたふた）、そこから進めます
+    let stuckUntil = 0, stuckCount = 0;
+    const STUCK_MS = 1000;
+    const isStuck = () => stuckUntil > 0 && performance.now() < stuckUntil;
+    // 【ver1.5.0】落ちたあとは、ゲーム開始のときと同じく、まっすぐ3秒 または 100m 進むまでジャイロを止めます（すぐにまた落ちないように）
+    let recoverFrom = -1;
+
+    function updateGame(delta) {
+        if (currentState !== STATE.PLAYING && currentState !== STATE.FINISHING) return;
+
+        if (currentState === STATE.PLAYING) {
+            distance = Math.floor(playerProgress * 1000);
+
+            const distanceTier = Math.min(10, Math.floor(distance / 100));
+            const distanceSpeedMultiplier = 1.0 + (distanceTier * 0.2);
+
+            currentRunningSpeed = baseSpeed * distanceSpeedMultiplier * currentSpeedMultiplier * 0.00038;
+            if (isStuck()) currentRunningSpeed = 0;            // 止まっているあいだは進みません
+            playerProgress += currentRunningSpeed * delta * 60;
+
+            distance = Math.floor(playerProgress * 1000);
+            document.getElementById('score-text').textContent = distance;
+
+            const gyroIndicator = document.getElementById('gyro-indicator');
+            if ((distance < 100 || (recoverFrom >= 0 && distance - recoverFrom < 100)) && !isGyroActive) {
+                playerLateralPos += (0 - playerLateralPos) * 0.15;
+
+                if (Math.abs(gyroOffset) < 0.15) {
+                    gyroStraightTimer += delta;
+                } else {
+                    gyroStraightTimer = 0;
+                }
+
+                const remainTime = Math.max(0, 3.0 - gyroStraightTimer).toFixed(1);
+                if (gyroIndicator) {
+                    gyroIndicator.textContent = `📱 調整中：まっすぐ保持 (${remainTime}秒) または 100m走行後モード開始`;
+                }
+
+                if (gyroStraightTimer >= 3.0) {
+                    isGyroActive = true; recoverFrom = -1;
+                    if (gyroIndicator) {
+                        gyroIndicator.textContent = `📱 ジャイロ操作ON！ (左右に傾けて操縦)`;
+                    }
+                }
+            } else {
+                if (!isGyroActive) {
+                    isGyroActive = true; recoverFrom = -1;
+                    if (gyroIndicator) {
+                        gyroIndicator.textContent = `📱 ジャイロ操作ON！ (左右に傾けて操縦)`;
+                    }
+                }
+            }
+
+            if (distance >= TARGET_DISTANCE) {
+                distance = TARGET_DISTANCE;
+                document.getElementById('score-text').textContent = distance;
+                
+                currentState = STATE.FINISHING;
+                finishAnimTimer = 0;
+                finishGestureProgress = 0;
+                activeItem = null;
+                document.getElementById('item-hud').classList.add('hidden');
+                sound.playItemGet('STAR');
+            }
+        } else if (currentState === STATE.FINISHING) {
+            finishAnimTimer += delta;
+
+            if (finishAnimTimer < 1.8) {
+                // ゴール直後は自転車をゆっくり停止させる。
+                currentRunningSpeed = THREE.MathUtils.lerp(currentRunningSpeed, 0, delta * 3.0);
+                playerProgress += currentRunningSpeed * delta * 60;
+            } else {
+                currentRunningSpeed = 0;
+            }
+
+            // 降車はせずサドルに乗った姿勢を保つ。カメラが横へ回る終盤に、
+            // 顔をカメラ側へ向け、右手を持ち上げて👍サインを作る。
+            const gestureRaw = THREE.MathUtils.clamp(
+                (finishAnimTimer - 2.0) / (FINISH_ORBIT_DURATION - 2.0), 0, 1
+            );
+            finishGestureProgress = gestureRaw * gestureRaw * (3 - 2 * gestureRaw);
+            const headGroup = playerBike.userData.headGroup;
+            const rightArm = playerBike.userData.rightArm;
+            const thumbHand = playerBike.userData.thumbHand;
+
+            if (headGroup) {
+                headGroup.rotation.y = -1.32 * finishGestureProgress;
+            }
+            if (rightArm && thumbHand) {
+                const shoulderStart = new THREE.Vector3(0.2, 1.9125, -0.031);
+                const wristStart = new THREE.Vector3(0.2, 1.5875, 0.531);
+                const shoulderTarget = new THREE.Vector3(0.2, 1.93, 0.02);
+                const wristTarget = new THREE.Vector3(0.45, 2.39, 0.30);
+                const shoulder = shoulderStart.lerp(shoulderTarget, finishGestureProgress);
+                const wrist = wristStart.lerp(wristTarget, finishGestureProgress);
+                const armVector = wrist.clone().sub(shoulder);
+                const armLength = armVector.length();
+                rightArm.position.copy(shoulder).add(wrist).multiplyScalar(0.5);
+                rightArm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armVector.normalize());
+                rightArm.scale.set(1, armLength / 0.65, 1);
+                thumbHand.position.copy(wrist);
+                thumbHand.rotation.set(0, -Math.PI / 2 * finishGestureProgress, 0);
+                thumbHand.visible = finishGestureProgress > 0.36;
+            }
+        }
+
+        if (currentState === STATE.PLAYING) {
+            if (isAutoPilot) {
+                playerLateralPos += (0 - playerLateralPos) * 0.1;
+            } else if (isGyroActive) {
+                const steerSpeed = 0.22;
+                playerLateralPos += gyroOffset * steerSpeed;
+            }
+        }
+
+        const pt = trackCurve.getPointAt(Math.min(0.999, playerProgress));
+        const aheadProgress = Math.min(0.999, playerProgress + 0.002);
+        const ptAhead = trackCurve.getPointAt(aheadProgress);
+        const forwardVector = ptAhead.clone().sub(pt).normalize();
+
+        const worldUp = new THREE.Vector3(0, 1, 0);
+        const sideVector = new THREE.Vector3().crossVectors(worldUp, forwardVector).normalize();
+        if (sideVector.lengthSq() < 0.0001) sideVector.set(1, 0, 0);
+        
+        const upVector = new THREE.Vector3().crossVectors(forwardVector, sideVector).normalize();
+
+        const segIndex = Math.min(Math.floor(playerProgress * 200), 199);
+        const currentRoadWidth = roadWidths[segIndex] || 5;
+
+        const isOverGap = (segIndex > 114 && segIndex <= 122);
+        
+        if (segIndex >= 110 && segIndex <= 114) {
+            if (!hasJumpedOnCurrentRamp && isGrounded && currentState === STATE.PLAYING) {
+                isGrounded = false;
+                hasJumpedOnCurrentRamp = true;
+                verticalVelocity = 0.45;
+                sound.playJump();
+            }
+        } else if (segIndex > 124) {
+            hasJumpedOnCurrentRamp = false;
+        }
+
+        const isOffRoad = Math.abs(playerLateralPos) > (currentRoadWidth / 2);
+
+        if (isGrounded && currentState === STATE.PLAYING) {
+            if (isOffRoad || (isOverGap && !hasJumpedOnCurrentRamp)) {
+                isGrounded = false;
+                verticalVelocity = -0.15;
+            }
+        }
+
+        let jumpPitchAngle = 0;
+        if (!isGrounded) {
+            verticalVelocity -= gravity;
+            playerYOffset += verticalVelocity;
+
+            jumpPitchAngle = Math.max(-0.4, Math.min(0.3, verticalVelocity * 0.7));
+
+            if (verticalVelocity <= 0 && playerYOffset <= 0 && !isOverGap && !isOffRoad) {
+                playerYOffset = 0;
+                verticalVelocity = 0;
+                isGrounded = true;
+
+                sound.playThud();
+                if (navigator.vibrate) {
+                    navigator.vibrate([120, 40, 100]);
+                }
+            }
+        }
+
+        if (currentState === STATE.PLAYING && !isGrounded && playerYOffset < -1.2) {
+            // 【ver1.5.0】水路に落ちた：ゲームオーバーにせず、道のはしにもどして1秒止まります
+            const half = (currentRoadWidth || 5) / 2;
+            if (isOverGap) playerProgress = Math.min(0.995, 124 / 200);   // とぎれた所は、向こう側から
+            playerLateralPos = Math.sign(playerLateralPos || 1) * Math.max(0, half * 0.6);
+            playerYOffset = 0; verticalVelocity = 0; isGrounded = true;
+            stuckUntil = performance.now() + STUCK_MS; stuckCount++;
+            isGyroActive = false; gyroStraightTimer = 0; recoverFrom = Math.floor(playerProgress * 1000);
+            try { sound.playThud(); } catch (e) {}
+            if (navigator.vibrate) { try { navigator.vibrate([60, 40, 60, 40, 60]); } catch (e) {} }
+        }
+        if (playerYOffset < -3.5) {
+            showResultModal(false);
+            return;
+        }
+
+        const finalPos = pt.clone()
+            .addScaledVector(sideVector, playerLateralPos)
+            .addScaledVector(upVector, 0.1 + playerYOffset);
+
+        playerBike.position.copy(finalPos);
+        // 【ver1.5.0】止まっているあいだは、ハンドルを左右に何度も切って「あたふた」します
+        {
+            const hb = playerBike.userData.handleBar, fw = playerBike.userData.frontWheel, rg = playerBike.userData.riderGroup;
+            if (isStuck()) {
+                const w = Math.sin(performance.now() / 1000 * Math.PI * 2 * 5);   // 1秒に5往復
+                if (hb) hb.rotation.y = w * 0.6;
+                if (fw) fw.rotation.y = w * 0.6;
+                if (rg) rg.rotation.z = w * 0.12;
+            } else {
+                if (hb && hb.rotation.y) hb.rotation.y = 0;
+                if (fw && fw.rotation.y) fw.rotation.y = 0;
+                if (rg && rg.rotation.z && currentState === STATE.PLAYING) rg.rotation.z = 0;
+            }
+        }
+
+        const bikeMatrix = new THREE.Matrix4();
+        bikeMatrix.makeBasis(sideVector, upVector, forwardVector);
+        playerBike.quaternion.setFromRotationMatrix(bikeMatrix);
+
+        const bankAngle = (currentState === STATE.PLAYING && isGyroActive) ? -gyroOffset * 0.28 : 0;
+        const bankQuat = new THREE.Quaternion().setFromAxisAngle(forwardVector, bankAngle);
+        playerBike.quaternion.premultiply(bankQuat);
+
+        if (!isGrounded) {
+            const pitchQuat = new THREE.Quaternion().setFromAxisAngle(sideVector, jumpPitchAngle);
+            playerBike.quaternion.premultiply(pitchQuat);
+        }
+
+        if (currentState === STATE.PLAYING && isGrounded && currentRunningSpeed > 0.000001) {
+            pedalAngle += currentRunningSpeed * delta * 600 * 60;
+
+            if (playerBike.userData.crankGroup) {
+                playerBike.userData.crankGroup.rotation.x = pedalAngle;
+            }
+
+            if (playerBike.userData.frontWheel && playerBike.userData.rearWheel) {
+                playerBike.userData.frontWheel.rotation.x += currentRunningSpeed * delta * 450 * 60;
+                playerBike.userData.rearWheel.rotation.x += currentRunningSpeed * delta * 450 * 60;
+            }
+
+            if (playerBike.userData.leftThigh && playerBike.userData.rightThigh) {
+                playerBike.userData.leftThigh.rotation.x = Math.sin(pedalAngle) * 0.35;
+                playerBike.userData.rightThigh.rotation.x = Math.sin(pedalAngle + Math.PI) * 0.35;
+            }
+        }
+
+        const camDistance = 5.5;
+        const camHeight = 2.8;
+
+        if (currentState === STATE.FINISHING) {
+            // 頭上から見下ろさず、後方から横側へ時計回りに回り込む。
+            // 最後は自転車とプレーヤーが横向きに見えるサイドアングルで止める。
+            const rawProgress = Math.min(1.0, finishAnimTimer / FINISH_ORBIT_DURATION);
+            const progressRatio = rawProgress * rawProgress * (3 - 2 * rawProgress);
+            const orbitAngle = progressRatio * (Math.PI / 2);
+            const orbitRadius = 5.3;
+            const orbitHeight = THREE.MathUtils.lerp(2.6, 1.8, progressRatio);
+
+            // 後方(-forward)から左側(-side)へ回る時計回りの水平軌道。
+            const camOffsetSide = -Math.sin(orbitAngle) * orbitRadius;
+            const camOffsetForward = -Math.cos(orbitAngle) * orbitRadius;
+            const orbitCamPos = finalPos.clone()
+                .addScaledVector(forwardVector, camOffsetForward)
+                .addScaledVector(sideVector, camOffsetSide)
+                .add(new THREE.Vector3(0, orbitHeight, 0));
+
+            const bikeLookAt = finalPos.clone().add(new THREE.Vector3(0, 1.2, 0));
+            const sideCameraPos = finalPos.clone()
+                .addScaledVector(sideVector, -5.5)
+                .addScaledVector(forwardVector, 0.95)
+                .add(new THREE.Vector3(0, 1.85, 0));
+            const playerLookAt = finalPos.clone()
+                .addScaledVector(forwardVector, 0.02)
+                .add(new THREE.Vector3(0, 1.58, 0));
+
+            // 最後の区間だけ少し前方へ寄せ、顔をこちらへ向けた表情と👍が見える位置へ。
+            const captureBlendRaw = THREE.MathUtils.clamp((progressRatio - 0.72) / 0.28, 0, 1);
+            const captureBlend = captureBlendRaw * captureBlendRaw * (3 - 2 * captureBlendRaw);
+            const targetCamPos = orbitCamPos.clone().lerp(sideCameraPos, captureBlend);
+            const targetLookAt = bikeLookAt.clone().lerp(playerLookAt, captureBlend);
+
+            if (rawProgress >= 1) {
+                // 結果モーダル直前の最終フレームを横向きアングルに固定する。
+                camera.position.copy(targetCamPos);
+            } else {
+                camera.position.lerp(targetCamPos, 1 - Math.exp(-delta * 3.5));
+            }
+            camera.lookAt(targetLookAt);
+        } else {
+            const targetCamPos = finalPos.clone()
+                .sub(forwardVector.clone().multiplyScalar(camDistance))
+                .add(new THREE.Vector3(0, camHeight, 0));
+
+            const targetLookAt = finalPos.clone()
+                .add(forwardVector.clone().multiplyScalar(3.5))
+                .add(new THREE.Vector3(0, 0.8, 0));
+
+            camera.position.lerp(targetCamPos, 0.18);
+            camera.lookAt(targetLookAt);
+        }
+
+        if (currentState === STATE.PLAYING) {
+            itemObjects.forEach(item => {
+                if (!item.taken && item.mesh) {
+                    item.mesh.rotation.y += 0.03;
+
+                    if (Math.abs(item.progress - playerProgress) < 0.008) {
+                        const distToItem = playerBike.position.distanceTo(item.mesh.position);
+                        if (distToItem < 2.0) {
+                            item.taken = true;
+                            scene.remove(item.mesh);
+                            activateItem(item.type);
+                        }
+                    }
+                }
+            });
+
+            updateItemTimer(delta);
+        }
+
+        // 横向きの撮影位置・顔向き・👍ポーズが完成してから結果モーダルを開く。
+        if (currentState === STATE.FINISHING && finishGestureProgress >= 1.0 && finishAnimTimer >= FINISH_ORBIT_DURATION) {
+            showResultModal(true);
+        }
+    }
+
+    // --- 結果は親（双六）へ送ります。結果の表示は双六の共通モーダル（ver1.2.0） ---
+    const P = (m)=>{ try{ parent && parent !== window && parent.postMessage(Object.assign({ game:'bicycle' }, m), '*'); }catch(e){} };
+    let resultSent = false;
+    let rideStartedAt = 0;   // 【ver1.3.6】ゴールまでの秒数（ミニゲーム順位で使います）
+    function showResultModal(isCompleted, forced) {
+        if (resultSent) return;
+        resultSent = true;
+        currentState = STATE.GAMEOVER;
+        if (!isCompleted && !forced) sound.playGameOver();
+        const baseScore = isCompleted ? 20000 : distance * 10;
+        const items = { TURTLE: collectedItems.TURTLE, HEART: collectedItems.HEART, STAR: collectedItems.STAR };
+        const totalScore = baseScore + items.TURTLE * 100 + items.HEART * 300 + items.STAR * 500;
+        document.getElementById('hud-container').classList.add('hidden');
+        document.getElementById('touch-controls').classList.add('hidden');
+        const seconds = rideStartedAt ? Math.round((performance.now() - rideStartedAt) / 10) / 100 : 0;
+        P({ type:'EDOGAWA_MINIGAME_RESULT', bicycle:{ completed: !!isCompleted, quit: !!forced, distance, baseScore, items, totalScore, seconds } });
+        setTimeout(()=>P({ type:'EDOGAWA_MINIGAME_CLOSE' }), forced ? 50 : 1200);
+    }
+
+    function resetGame() {
+        playerProgress = 0.001;
+        playerLateralPos = 0;
+        playerYOffset = 0;
+        verticalVelocity = 0;
+        isGrounded = true;
+        hasJumpedOnCurrentRamp = false;
+        activeItem = null;
+        currentSpeedMultiplier = 1.0;
+        isAutoPilot = false;
+
+        isGyroActive = false;
+        gyroStraightTimer = 0;
+
+        finishAnimTimer = 0;
+        currentRunningSpeed = 0;
+        finishGestureProgress = 0;
+
+        if (playerBike.userData.riderGroup) {
+            const rider = playerBike.userData.riderGroup;
+            rider.position.set(0, 0, 0);
+            rider.rotation.set(0, 0, 0);
+        }
+        if (playerBike.userData.headGroup) {
+            playerBike.userData.headGroup.rotation.set(0, 0, 0);
+        }
+        if (playerBike.userData.rightArm) {
+            const arm = playerBike.userData.rightArm;
+            arm.position.set(0.2, 1.75, 0.25);
+            arm.rotation.set(-Math.PI / 3, 0, 0);
+            arm.scale.set(1, 1, 1);
+        }
+        if (playerBike.userData.thumbHand) {
+            playerBike.userData.thumbHand.visible = false;
+            playerBike.userData.thumbHand.rotation.set(0, 0, 0);
+        }
+
+        collectedItems = { TURTLE: 0, HEART: 0, STAR: 0 };
+
+        document.getElementById('item-hud').classList.add('hidden');
+        const gyroIndicator = document.getElementById('gyro-indicator');
+        if (gyroIndicator) {
+            gyroIndicator.textContent = `📱 調整中：まっすぐを保ってください (自動計測中...)`;
+        }
+
+        generateTrack();
+
+        currentState = STATE.PLAYING;
+        resultSent = false;
+        document.getElementById('hud-container').classList.remove('hidden');
+    }
+
+    // --- Render Loop ---
+    let lastTime = performance.now();
+
+    let rafId = 0, stopped = false;
+    function animate() {
+        if (stopped) return;
+        rafId = requestAnimationFrame(animate);
+
+        const now = performance.now();
+        const delta = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+
+        cloudGroup.rotation.y += 0.0004;
+        updateGame(delta);
+        renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // --- 双六の共通モーダルが閉じたら、親から「スタート」が届きます ---
+    let started = false;
+    function startFromParent() {
+        if (started) return;
+        started = true;
+        sound.init();
+        setupControls();
+        rideStartedAt = performance.now();
+        try {
+            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                DeviceOrientationEvent.requestPermission().catch(()=>{});
+            }
+        } catch (e) {}
+        resetGame();
+    }
+    window.addEventListener('message', (ev)=>{
+        const d = ev.data || {};
+        if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' && (!d.game || d.game === 'bicycle')) startFromParent();
+        else if (d.type === 'EDOGAWA_FORCE_END') { if (!started) { started = true; distance = 0; } showResultModal(false, true); }
+        else if (d.type === 'EDOGAWA_MINIGAME_TEARDOWN') { stopped = true; cancelAnimationFrame(rafId); try { renderer.dispose(); } catch (e) {} }
+    });
+    // 双六の外で単独で開いたとき（確認用）は、そのまま始めます
+    if (parent === window) setTimeout(startFromParent, 300);
+    setInterval(()=>{ if (!resultSent) P({ type:'EDOGAWA_MINIGAME_ALIVE' }); }, 20000);
+
+    // Initial Setup
+    generateTrack();
+    animate();
+    requestAnimationFrame(()=>P({ type:'EDOGAWA_MINIGAME_RENDERED' }));
+</script>
+<script id="edogawa-bicycle-2d">
+// ============================================================================
+// 【2D版】爆走！親水緑道SeSeラギー：Three.js を使わず、Canvas 2D で緑道を真上から描きます（低スペックのスマホ向け）
+//   ・走る速さ・ハンドル（傾き／画面の左右）・水路に落ちる・ジャンプ台・アイテム・1000m・点数は 3D版の処理をそのまま動かします
+//     （Three.js の代わりに three2d-shim。コースの曲線の計算は Three.js と同じ）
+//   ・自転車を画面の下のほうに置き、進む向きが いつも上になるように、コースを回して描きます（縦スクロール）
+// ============================================================================
+(function(){
+  const V = { phi:0, cx:0, cz:0, init:false, cache:null, curve:null };
+  const N = 1600;   // 3D版の道と同じ細かさ（200区間 × 8）
+  const hexCss = n => '#' + Number(n || 0).toString(16).padStart(6, '0');
+  function build(){
+    if (V.curve === trackCurve && V.cache) return V.cache;
+    V.curve = trackCurve; V.init = false;
+    const pts = [];
+    for (let i = 0; i < N; i++){
+      const u = i / (N - 1), p = trackCurve.getPointAt(u), t = trackCurve.getTangentAt(u).normalize();
+      const sx = t.z, sz = -t.x;   // cross(tangent, up) と同じ向き
+      const seg = Math.min(Math.floor(u * 200), 199), w = roadWidths[seg] || 5;
+      pts.push({ x:p.x, z:p.z, y:p.y, sx, sz, w, seg, gap: seg >= 114 && seg <= 122, ramp: seg >= 110 && seg <= 114 });
+    }
+    // 木と家（3D版と同じ場所の決め方。見た目の種類だけ2D用）
+    const trees = [], houses = [];
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < N; i += 8){ const q = pts[i]; if (q.gap) continue; [-1, 1].forEach(d => trees.push({ x:q.x + q.sx * d * (q.w / 2 + 1.6), z:q.z + q.sz * d * (q.w / 2 + 1.6), r:0.6 + rnd() * 0.45, c:['#267344','#39834a','#557f35','#2f6b48','#6b8e3b','#226644','#4f8a55'][Math.floor(rnd() * 7)] })); }
+    let hi = 0;
+    for (let i = 0; i < N; i += 20){ const q = pts[i]; if (q.gap) continue; [-1, 1].forEach(d => { houses.push({ x:q.x + q.sx * d * (q.w / 2 + 9.5), z:q.z + q.sz * d * (q.w / 2 + 9.5), a:Math.atan2(q.sz, q.sx), c:hexCss(houseColors[hi % houseColors.length]), w:5 + (hi % 3), h:6 + (hi % 4) }); hi++; }); }
+    V.cache = { pts, trees, houses };
+    return V.cache;
+  }
+  function strip(g, pts, a, b, from, to, color, skipGap){
+    // from/to：道のまん中からの距離（道幅の半分を足すかどうかは呼び出し側で）
+    let open = false;
+    const flush = (list) => {
+      if (list.length < 2) return;
+      g.beginPath();
+      list.forEach((q, i) => { const o = from(q); const x = q.x + q.sx * o, z = q.z + q.sz * o; if (i) g.lineTo(x, z); else g.moveTo(x, z); });
+      for (let i = list.length - 1; i >= 0; i--){ const q = list[i], o = to(q); g.lineTo(q.x + q.sx * o, q.z + q.sz * o); }
+      g.closePath(); g.fillStyle = color; g.fill();
+    };
+    let run = [];
+    for (let i = a; i <= b; i++){ const q = pts[i]; if (skipGap && q.gap){ flush(run); run = []; continue; } run.push(q); }
+    flush(run);
+  }
+  window.__EDO2D_RENDER = function(cv){
+    if (typeof trackCurve === 'undefined' || !trackCurve || !roadWidths || !roadWidths.length) return;
+    const W = cv.clientWidth || window.innerWidth, H = cv.clientHeight || window.innerHeight, dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    if (cv.width !== Math.round(W * dpr)) cv.width = Math.round(W * dpr);
+    if (cv.height !== Math.round(H * dpr)) cv.height = Math.round(H * dpr);
+    const g = cv.getContext('2d'), now = performance.now();
+    const C = build(), pts = C.pts;
+    const u = Math.min(0.999, Math.max(0, playerProgress)), idx = Math.round(u * (N - 1));
+    const pa = pts[idx], pb = pts[Math.min(N - 1, idx + 6)];
+    let fx = pb.x - pa.x, fz = pb.z - pa.z; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;
+    const bx = playerBike.position.x, bz = playerBike.position.z;
+    const phi = Math.atan2(fx, -fz), tx = bx + fx * 7, tz = bz + fz * 7;
+    if (!V.init){ V.phi = phi; V.cx = tx; V.cz = tz; V.init = true; }
+    let d = phi - V.phi; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+    V.phi += d * 0.1; V.cx += (tx - V.cx) * 0.25; V.cz += (tz - V.cz) * 0.25;
+    const s = Math.min(W / 17, H / 30);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#9cc58a'; g.fillRect(0, 0, W, H);
+    g.save();
+    g.translate(W / 2, H * 0.5); g.scale(s, s); g.rotate(-V.phi); g.translate(-V.cx, -V.cz);
+    // 見える範囲だけ描きます（うしろ 15m・前 45m ほど）
+    const a = Math.max(0, idx - 30), b = Math.min(N - 1, idx + 110);
+    // 家 → 水路 → 道 → ジャンプ台 → 木 → アイテム → 自転車
+    C.houses.forEach(h => { if (Math.abs(h.x - bx) > 60 || Math.abs(h.z - bz) > 60) return; g.save(); g.translate(h.x, h.z); g.rotate(h.a); g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(-h.w / 2 + 0.5, -h.h / 2 + 0.5, h.w, h.h); g.fillStyle = h.c; g.fillRect(-h.w / 2, -h.h / 2, h.w, h.h); g.fillStyle = 'rgba(120,30,20,.55)'; g.fillRect(-h.w / 2, -0.3, h.w, 0.6); g.restore(); });
+    // とぎれた所（ジャンプで越える）：下は深い水
+    strip(g, pts, a, b, q => -q.w / 2 - 2.2, q => q.w / 2 + 2.2, '#0369a1', false);
+    strip(g, pts, a, b, q => -q.w / 2 - 1.2, q => q.w / 2 + 1.2, '#9cc58a', true);
+    // せせらぎ（道の両側の水路）
+    [-1, 1].forEach(sd => strip(g, pts, a, b, q => sd * (q.w / 2 + 0.1), q => sd * (q.w / 2 + 1.1), '#0284c7', true));
+    // 緑の道（白い線つき）
+    strip(g, pts, a, b, q => -q.w / 2, q => q.w / 2, '#22c55e', true);
+    g.strokeStyle = 'rgba(21,128,61,.55)'; g.lineWidth = 0.08;
+    for (let i = a - (a % 6); i <= b; i += 6){ const q = pts[i]; if (!q || q.gap) continue; g.beginPath(); g.moveTo(q.x - q.sx * q.w / 2, q.z - q.sz * q.w / 2); g.lineTo(q.x + q.sx * q.w / 2, q.z + q.sz * q.w / 2); g.stroke(); }
+    [-1, 0, 1].forEach(k => { g.strokeStyle = '#ffffff'; g.lineWidth = k ? 0.14 : 0.1; g.setLineDash(k ? [] : [1.2, 1.2]); g.beginPath(); let st = false;
+      for (let i = a; i <= b; i++){ const q = pts[i]; if (q.gap){ st = false; continue; } const o = k * (q.w / 2 - 0.12), x = q.x + q.sx * o, z = q.z + q.sz * o; if (st) g.lineTo(x, z); else { g.moveTo(x, z); st = true; } } g.stroke(); });
+    g.setLineDash([]);
+    // ジャンプ台（ゆるい上り坂：黄色の道と、進む向きの矢印）
+    strip(g, pts, a, b, q => q.ramp && !q.gap ? -q.w / 2 : 0, q => q.ramp && !q.gap ? q.w / 2 : 0, '#fde68a', true);
+    g.fillStyle = '#f59e0b';
+    for (let i = a - (a % 10); i <= b; i += 10){ const q = pts[i]; if (!q || !q.ramp || q.gap) continue; const n2 = pts[Math.min(N - 1, i + 3)]; const fx2 = n2.x - q.x, fz2 = n2.z - q.z;
+      g.beginPath(); g.moveTo(q.x + fx2 * 0.9, q.z + fz2 * 0.9); g.lineTo(q.x + q.sx * q.w * 0.3, q.z + q.sz * q.w * 0.3); g.lineTo(q.x + q.sx * q.w * 0.3 + fx2 * 0.35, q.z + q.sz * q.w * 0.3 + fz2 * 0.35); g.lineTo(q.x + fx2 * 1.25, q.z + fz2 * 1.25);
+      g.lineTo(q.x - q.sx * q.w * 0.3 + fx2 * 0.35, q.z - q.sz * q.w * 0.3 + fz2 * 0.35); g.lineTo(q.x - q.sx * q.w * 0.3, q.z - q.sz * q.w * 0.3); g.closePath(); g.fill(); }
+    // ゴール（1000m）
+    const gi = N - 2; if (gi <= b){ const q = pts[gi]; for (let k = 0; k < 8; k++){ g.fillStyle = k % 2 ? '#111' : '#fff'; const o1 = -q.w / 2 + q.w * k / 8, o2 = -q.w / 2 + q.w * (k + 1) / 8; g.beginPath(); g.moveTo(q.x + q.sx * o1, q.z + q.sz * o1); g.lineTo(q.x + q.sx * o2, q.z + q.sz * o2); g.lineTo(q.x + q.sx * o2 - q.sz * 0.8, q.z + q.sz * o2 + q.sx * 0.8); g.lineTo(q.x + q.sx * o1 - q.sz * 0.8, q.z + q.sz * o1 + q.sx * 0.8); g.closePath(); g.fill(); } }
+    // 木
+    C.trees.forEach(t => { if (Math.abs(t.x - bx) > 50 || Math.abs(t.z - bz) > 50) return; g.fillStyle = 'rgba(0,0,0,.2)'; g.beginPath(); g.arc(t.x + 0.25, t.z + 0.25, t.r, 0, 7); g.fill(); g.fillStyle = t.c; g.beginPath(); g.arc(t.x, t.z, t.r, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.15)'; g.beginPath(); g.arc(t.x - t.r * 0.3, t.z - t.r * 0.3, t.r * 0.45, 0, 7); g.fill(); });
+    // アイテム（絵文字は画面の上向きのまま）
+    const ICON = { TURTLE:'🐢', HEART:'❤️', STAR:'🌟', CONE:'🚧' };
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    itemObjects.forEach(it => {
+      if (it.taken || !it.mesh) return; const p = it.mesh.position; if (Math.abs(p.x - bx) > 50 || Math.abs(p.z - bz) > 50) return;
+      g.save(); g.translate(p.x, p.z); g.rotate(V.phi); const bob = 1 + Math.sin(now / 250 + p.x) * 0.08; g.scale(bob, bob);
+      g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.arc(0, 0, 0.85, 0, 7); g.fill();
+      g.font = '1.2px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.fillText(ICON[it.type] || '❓', 0, 0.05);
+      g.restore();
+    });
+    // 自転車（ジャンプ中は大きく・影が離れます。止まっているときは、ハンドルをあたふた）
+    const air = Math.max(0, playerYOffset || 0), fall = Math.min(0, playerYOffset || 0);
+    const stuck = typeof isStuck === 'function' && isStuck();
+    const wob = stuck ? Math.sin(now / 1000 * Math.PI * 10) * 0.6 : (currentState === STATE.PLAYING && isGyroActive ? gyroOffset * 0.35 : 0);
+    g.save(); g.translate(bx, bz); g.rotate(Math.atan2(fz, fx) + Math.PI / 2);   // 前 → 上（-y）
+    g.fillStyle = 'rgba(0,0,0,' + (0.3 / (1 + air * 0.6)).toFixed(3) + ')'; g.beginPath(); g.ellipse(0.25 + air * 0.4, 0.3 + air * 0.4, 0.38, 1.0, 0, 0, 7); g.fill();
+    const k = (1 + air * 0.12) * (fall < 0 ? Math.max(0.4, 1 + fall * 0.3) : 1); g.scale(k, k);
+    g.strokeStyle = '#111'; g.lineWidth = 0.18; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(0, 0.25); g.lineTo(0, 0.95); g.stroke();                                         // 後輪
+    g.save(); g.translate(0, -0.55); g.rotate(wob); g.beginPath(); g.moveTo(0, -0.35); g.lineTo(0, 0.35); g.stroke();   // 前輪
+    g.strokeStyle = '#475569'; g.lineWidth = 0.1; g.beginPath(); g.moveTo(-0.45, 0.05); g.lineTo(0.45, 0.05); g.stroke(); g.restore();   // ハンドル
+    g.strokeStyle = '#dc2626'; g.lineWidth = 0.14; g.beginPath(); g.moveTo(0, -0.5); g.lineTo(0, 0.4); g.stroke();      // フレーム
+    g.fillStyle = '#2563eb'; g.beginPath(); g.ellipse(0, 0.15, 0.36, 0.42, 0, 0, 7); g.fill();                         // 体
+    const ped = Math.sin(typeof pedalAngle === 'number' ? pedalAngle : 0) * 0.18;
+    g.fillStyle = '#1e3a8a'; g.beginPath(); g.ellipse(-0.18, 0.25 + ped, 0.1, 0.22, 0, 0, 7); g.ellipse(0.18, 0.25 - ped, 0.1, 0.22, 0, 0, 7); g.fill();
+    g.fillStyle = '#f1c27d'; g.beginPath(); g.arc(0, -0.05, 0.22, 0, 7); g.fill();
+    g.fillStyle = '#facc15'; g.beginPath(); g.arc(0, -0.02, 0.24, Math.PI * 0.15, Math.PI * 0.85, true); g.fill();          // ヘルメット
+    g.restore();
+    if (fall < -0.2){ g.fillStyle = 'rgba(255,255,255,.7)'; for (let i = 0; i < 6; i++){ g.beginPath(); g.arc(bx + Math.sin(now / 90 + i) * 1.1, bz + Math.cos(now / 110 + i * 2) * 1.1, 0.18, 0, 7); g.fill(); } }
+    g.restore();
+  };
+})();
+</script>
+</body>
+</html>

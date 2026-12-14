@@ -1,0 +1,1416 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"fishing",d2:true};</script><script src="mg/mg-common.js?v=1.8.1"></script><script>window.__EDOGAWA_2D=true;</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+    <title>えどがわ釣りスポット（2D）</title>
+    <!-- Tailwind CSS -->
+    <link rel="stylesheet" href="mg/mg-common.css?v=1.8.1">
+    <!-- Three.js -->
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: #0d1117;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        /* Line Snap Message Banner */
+        #snap-banner {
+            white-space: nowrap;
+            max-width: 90vw;
+        }
+
+        /* Gauge custom styling */
+        .gauge-container {
+            background: linear-gradient(to top, rgba(59, 130, 246, 0.8), rgba(234, 179, 8, 0.8), rgba(239, 68, 68, 0.9));
+        }
+
+        /* Reel CSS Fixes */
+        .reel-outer {
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            background: radial-gradient(circle, #1e293b 0%, #0f172a 100%);
+            border: 4px solid #f59e0b;
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.6), inset 0 2px 5px rgba(255, 255, 255, 0.2);
+            position: relative;
+            touch-action: none;
+        }
+
+        .reel-handle {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #fbbf24, #d97706);
+            border: 2px solid #fff;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.5);
+            position: absolute;
+            top: calc(50% - 14px);
+            left: calc(50% - 14px);
+            cursor: grab;
+            z-index: 10;
+        }
+
+        .modal-bg {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(8px);
+        }
+
+        .modal-enter {
+            animation: modalIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.8); }
+            to { opacity: 1; transform: scale(1); }
+        }
+    </style>
+</head>
+<body class="text-white select-none">
+    <div id="game-container">
+        <!-- 3D WebGL Canvas Layer -->
+        <div id="canvas-container"></div>
+
+        <!-- UI Header Layer -->
+        <div class="absolute top-0 left-0 right-0 z-20 p-4 flex justify-between items-start pointer-events-none">
+            <!-- Left Info Placeholder (Balanced spacing) -->
+            <div class="w-20"></div>
+
+            <!-- Center Countdown Timer (No border/box, only big numbers) -->
+            <div class="flex flex-col items-center">
+                <span class="text-[10px] text-amber-400/80 tracking-widest font-bold">残り時間</span>
+                <span id="timer-val" class="text-4xl font-black text-amber-400 drop-shadow-[0_4px_8px_rgba(0,0,0,0.8)] tracking-wider">99</span>
+            </div>
+
+            <!-- Right Gauge & Distance Box (Visible when fishing) -->
+            <div id="gauge-wrapper" class="flex flex-col items-center gap-1 opacity-0 transition-all">
+                <!-- Cast Distance Indicator moved above gauge -->
+                <div id="distance-box" class="bg-slate-900/80 backdrop-blur border border-slate-700/60 rounded-lg px-2 py-0.5 shadow-md flex items-baseline gap-0.5">
+                    <span id="dist-val" class="text-base font-black text-amber-400">0</span>
+                    <span class="text-[10px] text-amber-200">cm</span>
+                </div>
+
+                <span class="text-[9px] font-bold text-slate-300">テンション</span>
+                <div class="relative w-6 h-36 rounded-full p-1 gauge-container shadow-inner border border-white/20">
+                    <div id="gauge-fish" class="absolute left-1/2 -translate-x-1/2 text-lg transition-all duration-75" style="top: 80%;">
+                        🎣
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Countdown Display Overlay (3, 2, 1, 始め! & Final 5s) -->
+        <div id="center-countdown" class="absolute inset-0 z-30 flex items-center justify-center pointer-events-none hidden">
+            <span id="center-count-text" class="text-7xl font-black text-amber-400 drop-shadow-[0_10px_10px_rgba(0,0,0,0.8)] animate-pulse">
+                3
+            </span>
+        </div>
+
+        <!-- Line Snap Message Banner -->
+        <div id="snap-banner" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-40 bg-red-600/90 text-white font-black px-8 py-3 rounded-2xl shadow-2xl border-2 border-red-300 text-center pointer-events-none transition-all duration-300 scale-0 opacity-0 whitespace-nowrap">
+            <div class="text-2xl">💥 糸が切れた！ 💥</div>
+            <div class="text-xs text-red-100 mt-1 font-bold">もう一度「投げる」ボタンを押すかスマホを振ってください</div>
+        </div>
+
+        <!-- Footer / Reel Controls Layer (Clean Bottom Alignment with Safe Bottom Spacing) -->
+        <div class="absolute bottom-6 left-0 right-0 z-20 flex flex-col items-center justify-end pointer-events-auto px-4">
+            
+            <!-- Sensor Enable Button (For iOS / Modern Mobile browsers) -->
+            <button id="sensor-btn" class="mb-4 px-5 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black rounded-full shadow-lg flex items-center gap-2 text-xs border border-amber-300/40 transform active:scale-95 transition-all">
+                <i class="fa-solid fa-mobile-screen"></i>
+                <span>ジャイロセンサーを許可して開始</span>
+            </button>
+
+            <!-- Reel & Controls Container -->
+            <div class="relative flex items-center justify-center w-72 h-28">
+                <!-- Tilt Left Button (<) at Reel Top Left -->
+                <button id="btn-tilt-left" class="absolute left-2 top-2 w-11 h-11 bg-slate-800/90 hover:bg-slate-700 text-amber-400 border border-slate-600 rounded-full font-black text-lg shadow-lg active:scale-95 transition-all flex items-center justify-center">
+                    ＜
+                </button>
+
+                <!-- Reel Control Area -->
+                <div class="flex flex-col items-center">
+                    <div class="reel-outer flex items-center justify-center" id="reel-container">
+                        <div class="text-[9px] text-slate-400 font-extrabold uppercase pointer-events-none select-none tracking-widest text-center">
+                            REEL<br><span class="text-[10px] text-amber-400">時計回り</span>
+                        </div>
+                        <!-- Handle positioned by JS -->
+                        <div id="reel-handle" class="reel-handle flex items-center justify-center">
+                            <div class="w-2.5 h-2.5 rounded-full bg-white/70 shadow-inner"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tilt Right Button (>) at Reel Top Right -->
+                <button id="btn-tilt-right" class="absolute right-2 top-2 w-11 h-11 bg-slate-800/90 hover:bg-slate-700 text-amber-400 border border-slate-600 rounded-full font-black text-lg shadow-lg active:scale-95 transition-all flex items-center justify-center">
+                    ＞
+                </button>
+
+                <!-- Circular Cast Button (投げる) aligned at Reel Bottom Right -->
+                <button id="btn-cast-fallback" class="absolute right-0 bottom-0 w-14 h-14 bg-gradient-to-br from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 font-black border-2 border-amber-200 rounded-full shadow-xl active:scale-95 transition-all flex items-center justify-center text-xs leading-tight">
+                    投げる
+                </button>
+            </div>
+        </div>
+
+        <!-- 【江戸川双六 組み込み】開始の説明は双六の共通の開始モーダルに出すので、このゲームの開始画面は削除しました -->
+
+        <!-- 2. Single Fish Catch Result Modal (Closes automatically in 3 seconds) -->
+        <div id="modal-catch" class="absolute inset-0 z-50 flex items-center justify-center p-4 modal-bg hidden">
+            <div class="bg-slate-900/95 border-2 border-emerald-500/80 rounded-3xl p-6 max-w-xs w-full text-center shadow-2xl modal-enter">
+                <span class="text-xs font-bold text-emerald-400 uppercase tracking-widest">釣果ゲット！</span>
+                <div id="catch-emoji" class="text-7xl my-3 animate-bounce">🐟</div>
+                <h3 id="catch-name" class="text-xl font-black text-white">魚の名前</h3>
+                <p id="catch-score" class="text-lg font-bold text-amber-400 mt-1">+1,000 点</p>
+                <div class="mt-3 text-[10px] text-slate-400">3秒後に次の釣りを開始...</div>
+            </div>
+        </div>
+
+        <!-- 【江戸川双六 組み込み】結果は双六の共通の結果モーダルに出すので、このゲームの結果画面は削除しました -->
+    </div>
+
+    <script>
+        // Game Fish Specification Database
+        const FISH_DATA = [
+            { id: 'fish', emoji: '🐟', name: 'マアジ', diff: 1, weight: 1, redRate: 1, rarity: 1, score: 1000 },
+            { id: 'tropical', emoji: '🐠', name: 'チョウチョウウオ', diff: 1, weight: 2, redRate: 2, rarity: 1, score: 2000 },
+            { id: 'blowfish', emoji: '🐡', name: 'クサフグ', diff: 2, weight: 2, redRate: 2, rarity: 2, score: 3000 },
+            { id: 'shrimp', emoji: '🦐', name: 'バナメイエビ', diff: 3, weight: 1, redRate: 2, rarity: 3, score: 5000 },
+            { id: 'crab', emoji: '🦀', name: 'ガザミ', diff: 3, weight: 1, redRate: 4, rarity: 8, score: 8000 },
+            { id: 'lobster', emoji: '🦞', name: 'アサヒガニ', diff: 4, weight: 4, redRate: 4, rarity: 8, score: 10000 },
+            { id: 'jellyfish', emoji: '🪼', name: 'ミズクラゲ', diff: 4, weight: 5, redRate: 5, rarity: 4, score: 10000 },
+            { id: 'squid', emoji: '🦑', name: 'アオリイカ', diff: 5, weight: 4, redRate: 4, rarity: 5, score: 40000 },
+            { id: 'shark', emoji: '🦈', name: 'ドチザメ', diff: 6, weight: 7, redRate: 7, rarity: 6, score: 60000 },
+            { id: 'coelacanth', emoji: '🫍', name: 'シーラカンス', diff: 8, weight: 8, redRate: 8, rarity: 8, score: 70000 },
+            { id: 'whale', emoji: '🐳', name: 'クジラ', diff: 9, weight: 10, redRate: 10, rarity: 9, score: 80000 },
+            { id: 'mermaid', emoji: '🧜‍♀️', name: '人魚姫', diff: 10, weight: 10, redRate: 10, rarity: 10, score: 100000 },
+            // Trash Items
+            { id: 'can', emoji: '🥫', name: '空き缶', diff: 1, weight: 1, redRate: 1, rarity: 1, score: -1000 },
+            { id: 'umbrella', emoji: '🌂', name: 'ビニール傘', diff: 2, weight: 2, redRate: 2, rarity: 2, score: -2000 },
+            { id: 'tire', emoji: '🛞', name: '古タイヤ', diff: 7, weight: 7, redRate: 7, rarity: 7, score: -7000 }
+        ];
+
+        // Game State Enums
+        const GameState = {
+            START_MODAL: 'START_MODAL',
+            COUNTDOWN: 'COUNTDOWN',
+            WAIT_CAST: 'WAIT_CAST',
+            LINE_CASTED: 'LINE_CASTED',
+            FISH_HOOKED: 'FISH_HOOKED',
+            CATCH_MODAL: 'CATCH_MODAL',
+            GAME_OVER: 'GAME_OVER'
+        };
+
+        // State variables
+        let currentState = GameState.START_MODAL;
+        let gameTime = 99;
+        let timerInterval = null;
+        let totalScore = 0;
+        let caughtRecord = {}; // Key: fish id, Value: count
+        let superRareSpawned = false; // Flag to guarantee 1 super rare fish within 99 seconds
+        let superRareTargetTime = 50; // Random target time (sec) for super rare encounter
+
+        // Fishing Mechanics Variables
+        let currentDistanceCm = 0; // Distance in cm
+        let gaugeVal = 0.8; // 0.0 (Blue/Safe) to 1.0 (Red/Danger)
+        let activeFish = null;
+        let hookTimeout = null;
+        let linePositionX = 0; // -10 to 10 horizontal swing
+        let reelAngle = 0;
+        let lastReelAngle = null;
+        let isReeling = false;
+        let tensionMomentum = 0;
+
+        // Three.js Core Objects
+        let scene, camera, renderer;
+        // しなる竿・投げるアニメーション
+        let rodJoints = [], rodTip = null, rodBend = 0, castAnim = null;
+        const ROD_REST = -0.8;               // 投げたあとの竿の角度
+        const RIPPLE_Y = -0.43;              // 水面（-0.45）のすぐ上
+        // 竿のしなり（b：竿の先の曲がる角度）。先にいくほど大きく曲げます
+        function setRodBend(b) {
+            rodBend = b;
+            const n = rodJoints.length; if (!n) return;
+            let sum = 0; const w = [];
+            for (let i = 0; i < n; i++) { const v = Math.pow((i + 1) / n, 2); w.push(v); sum += v; }
+            // 前後のしなりに、少しだけ横向きの成分をまぜて、うしろから見ても曲がって見えるようにします
+            for (let i = 0; i < n; i++) { const a = b * w[i] / sum; rodJoints[i].rotation.x = a; rodJoints[i].rotation.z = -a * 0.45; }
+        }
+        // 岩をよけて通るための、岩の場所と大きさ（水面での広がり）
+        const ROCK_ZONES = [
+            { x: 8,  z: -6,  rx: 1.5 * 2.2, rz: 1.5 * 2.0 },
+            { x: -7, z: -10, rx: 1.5 * 3.2, rz: 1.5 * 2.8 },
+            { x: 14, z: -14, rx: 1.5 * 4.5, rz: 1.5 * 4.0 }
+        ];
+        const ROCK_MARGIN = 0.75;            // 浮きと波紋のぶん、少し離します
+        const X_LIMIT = 9.5;
+        function avoidRocks(x, z) {
+            let nx = x;
+            for (let k = 0; k < 3; k++) {
+                let moved = false;
+                for (const r of ROCK_ZONES) {
+                    const ax = r.rx + ROCK_MARGIN, az = r.rz + ROCK_MARGIN;
+                    const dz = (z - r.z) / az;
+                    if (Math.abs(dz) >= 1) continue;
+                    const half = ax * Math.sqrt(1 - dz * dz);
+                    if (Math.abs(nx - r.x) >= half) continue;
+                    // 岩の中に入ってしまうときは、近いほうの岩のふちへ回り込みます
+                    let side = nx >= r.x ? 1 : -1;
+                    let edge = r.x + side * half;
+                    if (Math.abs(edge) > X_LIMIT) { side = -side; edge = r.x + side * half; }
+                    nx = edge; moved = true;
+                }
+                if (!moved) break;
+            }
+            return Math.max(-X_LIMIT, Math.min(X_LIMIT, nx));
+        }
+        let waterMesh, rippleMesh, floatMesh, lineMesh;
+        let playerRod, playerArmLeft, playerArmRight;
+        let particleSystem;
+        let lastTime = performance.now();
+
+        // UI Element References
+        const elTimer = document.getElementById('timer-val');
+        const elCenterCountdown = document.getElementById('center-countdown');
+        const elCenterCountText = document.getElementById('center-count-text');
+        const elDistBox = document.getElementById('distance-box');
+        const elDistVal = document.getElementById('dist-val');
+        const elGaugeWrapper = document.getElementById('gauge-wrapper');
+        const elGaugeFish = document.getElementById('gauge-fish');
+        const modalCatch = document.getElementById('modal-catch');
+
+        // --- THREE.JS SCENE SETUP ---
+        function init3D() {
+            try {
+                const container = document.getElementById('canvas-container');
+                const w = container.clientWidth;
+                const h = container.clientHeight;
+
+                scene = new THREE.Scene();
+
+                // Sky & Fog
+                scene.background = createSkyTexture();
+                scene.fog = new THREE.FogExp2(0xa0c4ff, 0.008);
+
+                camera = new THREE.PerspectiveCamera(50, w / h, 0.1, 1000);
+                camera.position.set(0, 4.2, 7.5);
+                camera.lookAt(0, 0.8, -10);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+                renderer.setSize(w, h);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // Lightweight pixel ratio to prevent freeze
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                renderer.toneMapping = THREE.ACESFilmicToneMapping;
+                renderer.toneMappingExposure = 1.1;
+                container.appendChild(renderer.domElement);
+
+                // Lighting
+                const ambientLight = new THREE.AmbientLight(0xdbeafe, 0.6);
+                scene.add(ambientLight);
+
+                const sunLight = new THREE.DirectionalLight(0xffedd5, 1.4);
+                sunLight.position.set(30, 45, -20);
+                sunLight.castShadow = true;
+                scene.add(sunLight);
+
+                const skyLight = new THREE.HemisphereLight(0x7dd3fc, 0x1e293b, 0.7);
+                scene.add(skyLight);
+
+                // Optimized Water Plane (32x32 segments to ensure zero freeze)
+                const waterGeo = new THREE.PlaneGeometry(120, 100, 32, 32);
+                const waterMat = new THREE.MeshPhysicalMaterial({
+                    color: 0x004d7a,
+                    transmission: 0.6,
+                    opacity: 0.92,
+                    transparent: true,
+                    roughness: 0.1,
+                    metalness: 0.1,
+                    clearcoat: 1.0,
+                    side: THREE.DoubleSide
+                });
+                waterMesh = new THREE.Mesh(waterGeo, waterMat);
+                waterMesh.rotation.x = -Math.PI / 2;
+                waterMesh.position.set(0, -0.45, -45);
+                waterMesh.receiveShadow = true;
+                scene.add(waterMesh);
+
+                // Ground / Shore / Embankment
+                const groundGroup = new THREE.Group();
+
+                const groundGeo = new THREE.BoxGeometry(80, 4, 12);
+                const groundMat = new THREE.MeshStandardMaterial({ color: 0x3d352e, roughness: 0.95 });
+                const ground = new THREE.Mesh(groundGeo, groundMat);
+                ground.position.set(0, -1.8, 5);
+                ground.receiveShadow = true;
+                groundGroup.add(ground);
+
+                const wallGeo = new THREE.BoxGeometry(80, 1.8, 1.2);
+                const wallMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 });
+                const seaWall = new THREE.Mesh(wallGeo, wallMat);
+                seaWall.position.set(0, 0.2, -0.6);
+                seaWall.castShadow = true;
+                seaWall.receiveShadow = true;
+                groundGroup.add(seaWall);
+
+                const capGeo = new THREE.BoxGeometry(82, 0.3, 1.6);
+                const capMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 });
+                const seaWallCap = new THREE.Mesh(capGeo, capMat);
+                seaWallCap.position.set(0, 1.05, -0.6);
+                seaWallCap.castShadow = true;
+                groundGroup.add(seaWallCap);
+
+                scene.add(groundGroup);
+
+                createRealisticRocks();
+
+                // Wooden Pier
+                const pierGroup = new THREE.Group();
+                const plankGeo = new THREE.BoxGeometry(3.6, 0.25, 11);
+                const pierMat = new THREE.MeshStandardMaterial({ color: 0x5c3d2e, roughness: 0.85 });
+                const pierPlank = new THREE.Mesh(plankGeo, pierMat);
+                pierPlank.castShadow = true;
+                pierPlank.receiveShadow = true;
+                pierGroup.add(pierPlank);
+
+                for (let z = -4.5; z <= 4.5; z += 3) {
+                    const poleGeo = new THREE.CylinderGeometry(0.18, 0.18, 5);
+                    const pole = new THREE.Mesh(poleGeo, pierMat);
+                    pole.position.set(-1.5, -2.2, z);
+                    pole.castShadow = true;
+                    pierGroup.add(pole);
+                }
+                pierGroup.position.set(-8, 1.15, -0.5);
+                scene.add(pierGroup);
+
+                // Safety Fence
+                const fenceGroup = new THREE.Group();
+                const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.25 });
+                
+                for (let x = -22; x <= 22; x += 3.5) {
+                    if (x > -10 && x < -6) continue;
+                    const postGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.4);
+                    const post = new THREE.Mesh(postGeo, ironMat);
+                    post.position.set(x, 1.8, -0.2);
+                    post.castShadow = true;
+                    fenceGroup.add(post);
+                }
+                const railGeo = new THREE.CylinderGeometry(0.04, 0.04, 45);
+                const topRail = new THREE.Mesh(railGeo, ironMat);
+                topRail.rotation.z = Math.PI / 2;
+                topRail.position.set(0, 2.4, -0.2);
+                fenceGroup.add(topRail);
+
+                scene.add(fenceGroup);
+
+                // Player & Fishing Rod Model
+                createPlayerAndRod();
+
+                // Ripple & Float Setup
+                const ringGeo = new THREE.RingGeometry(0.1, 0.8, 32);
+                // 【江戸川双六 組み込み】波紋は、竿・岩・柵・地面にかくれるようにします。
+                //   これまでは「奥行きを見ない」設定（depthTest:false）だったため、
+                //   何よりも手前に描かれていました。水面のすぐ上に置き、奥行きを見るようにします。
+                const ringMat = new THREE.MeshBasicMaterial({ 
+                    color: 0x93c5fd, 
+                    side: THREE.DoubleSide, 
+                    transparent: true, 
+                    opacity: 0.8,
+                    depthTest: true,
+                    depthWrite: false,
+                    polygonOffset: true,
+                    polygonOffsetFactor: -2,
+                    polygonOffsetUnits: -2
+                });
+                rippleMesh = new THREE.Mesh(ringGeo, ringMat);
+                rippleMesh.rotation.x = -Math.PI / 2;
+                rippleMesh.renderOrder = 2;
+                rippleMesh.position.set(0, RIPPLE_Y, -15);
+                rippleMesh.visible = false;
+                scene.add(rippleMesh);
+
+                const floatGeo = new THREE.SphereGeometry(0.18, 12, 12);
+                const floatMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.3 });
+                floatMesh = new THREE.Mesh(floatGeo, floatMat);
+                floatMesh.position.set(0, -0.25, -15);
+                floatMesh.visible = false;
+                scene.add(floatMesh);
+
+                const lineGeo = new THREE.BufferGeometry();
+                const lineMat = new THREE.LineBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.75 });
+                lineMesh = new THREE.Line(lineGeo, lineMat);
+                lineMesh.visible = false;
+                scene.add(lineMesh);
+
+                window.addEventListener('resize', onWindowResize);
+            } catch (e) {
+                console.error("Three.js Init Error:", e);
+            }
+        }
+
+        function createSkyTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            const gradient = ctx.createLinearGradient(0, 0, 0, 256);
+            gradient.addColorStop(0, '#1e3a8a');
+            gradient.addColorStop(0.5, '#3b82f6');
+            gradient.addColorStop(1, '#fed7aa');
+
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, 256, 256);
+
+            const texture = new THREE.CanvasTexture(canvas);
+            return texture;
+        }
+
+        function createRealisticRocks() {
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85, flatShading: true });
+            const rockData = [
+                { pos: [8, -0.2, -6], scale: [2.2, 1.6, 2.0] },
+                { pos: [-7, -0.3, -10], scale: [3.2, 2.0, 2.8] },
+                { pos: [14, -0.1, -14], scale: [4.5, 2.5, 4.0] }
+            ];
+
+            rockData.forEach(d => {
+                const geo = new THREE.DodecahedronGeometry(1.5, 1);
+                const rock = new THREE.Mesh(geo, rockMat);
+                rock.position.set(...d.pos);
+                rock.scale.set(...d.scale);
+                rock.castShadow = true;
+                scene.add(rock);
+            });
+        }
+
+        function createPlayerAndRod() {
+            const armMat = new THREE.MeshStandardMaterial({ color: 0xfca5a5, roughness: 0.6 });
+            const clothMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.5 });
+            const rodMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.9, roughness: 0.1 });
+
+            // Right Arm
+            playerArmRight = new THREE.Group();
+            const sleeveR = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 1.5), clothMat);
+            sleeveR.position.set(0, -0.75, 0);
+            playerArmRight.add(sleeveR);
+            const handR = new THREE.Mesh(new THREE.SphereGeometry(0.18), armMat);
+            handR.position.set(0, -1.5, 0);
+            playerArmRight.add(handR);
+
+            playerArmRight.position.set(0.9, 1.3, 4.8);
+            playerArmRight.rotation.set(-1.1, 0.2, -0.4);
+            scene.add(playerArmRight);
+
+            // Left Arm
+            playerArmLeft = new THREE.Group();
+            const sleeveL = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 1.5), clothMat);
+            sleeveL.position.set(0, -0.75, 0);
+            playerArmLeft.add(sleeveL);
+            const handL = new THREE.Mesh(new THREE.SphereGeometry(0.18), armMat);
+            handL.position.set(0, -1.5, 0);
+            playerArmLeft.add(handL);
+
+            playerArmLeft.position.set(-0.2, 1.2, 5.0);
+            playerArmLeft.rotation.set(-1.2, -0.3, 0.5);
+            scene.add(playerArmLeft);
+
+            // Fishing Rod - 画面上部外までしっかり伸ばすために長さを14に延長
+            // 【江戸川双六 組み込み】投げるときに「しなる」ように、竿を10本の節に分けてつなぎます。
+            //   根元から先へ、節ごとに少しずつ曲げることで、竿がしなって見えます。
+            playerRod = new THREE.Group();
+            rodJoints = [];
+            const ROD_SEG = 10, segLen = 14.0 / ROD_SEG;
+            let rodParent = playerRod;
+            for (let i = 0; i < ROD_SEG; i++) {
+                const joint = new THREE.Group();
+                joint.position.y = i === 0 ? 0 : segLen;
+                const rBot = 0.14 - 0.11 * (i / ROD_SEG), rTop = 0.14 - 0.11 * ((i + 1) / ROD_SEG);
+                const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, segLen * 1.02, 10), rodMat);
+                seg.position.y = segLen / 2;
+                seg.castShadow = true;
+                joint.add(seg);
+                rodParent.add(joint);
+                rodJoints.push(joint);
+                rodParent = joint;
+            }
+            rodTip = new THREE.Object3D();
+            rodTip.position.y = segLen;
+            rodParent.add(rodTip);
+
+            playerRod.position.set(0.4, 0.8, 4.4);
+            playerRod.rotation.set(ROD_REST, 0, 0);
+            scene.add(playerRod);
+
+            createSplashParticles();
+        }
+
+        function createSplashParticles() {
+            const count = 20;
+            const geo = new THREE.BufferGeometry();
+            const pos = new Float32Array(count * 3);
+            for (let i = 0; i < count * 3; i++) pos[i] = 0;
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+
+            const mat = new THREE.PointsMaterial({ color: 0xe0f2fe, size: 0.25, transparent: true, opacity: 0.8 });
+            particleSystem = new THREE.Points(geo, mat);
+            particleSystem.visible = false;
+            scene.add(particleSystem);
+        }
+
+        function triggerSplashEffect(x, z) {
+            if (!particleSystem) return;
+            particleSystem.position.set(x, -0.2, z);
+            particleSystem.visible = true;
+            const pos = particleSystem.geometry.attributes.position;
+            for (let i = 0; i < 20; i++) {
+                pos.setXYZ(i, (Math.random() - 0.5) * 1.5, Math.random() * 1.2, (Math.random() - 0.5) * 1.5);
+            }
+            pos.needsUpdate = true;
+            setTimeout(() => { particleSystem.visible = false; }, 400);
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            if (!container || !renderer || !camera) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        function animate(currentTime) {
+            requestAnimationFrame(animate);
+
+            const delta = (currentTime - lastTime) / 1000;
+            lastTime = currentTime;
+
+            // ... existing code for water wave algorithm ...
+
+            // Animate Hooked Fish & Tension Gauge Dynamic Behavior (ONLY WHEN FISH IS HOOKED)
+            if (currentState === GameState.FISH_HOOKED && activeFish) {
+                const pullStrength = activeFish.redRate * 0.22;
+                
+                // 赤方向（引っ張り）と青方向（弛み）の間を定期的に往復するサイン波振幅
+                const sineWave = Math.sin(currentTime * 0.003) * (pullStrength * 0.45);
+                
+                if (Math.random() < 0.08) {
+                    // テンションの揺らぎが必ず青方向（マイナス値）にも押し戻されるように補正
+                    tensionMomentum += (Math.random() - 0.52) * pullStrength;
+                }
+
+                // 青方向に戻る強い自然減衰力を加算
+                const backToBlueForce = (0.25 - gaugeVal) * 0.2;
+                const targetPull = (pullStrength * 0.05) + sineWave + tensionMomentum + backToBlueForce;
+                
+                gaugeVal += targetPull * delta;
+                tensionMomentum *= 0.88; // 減衰を高めて振れ幅の安定化
+                gaugeVal = Math.max(0.05, Math.min(0.98, gaugeVal));
+
+                const topPercent = (1 - gaugeVal) * 100;
+                elGaugeFish.style.top = topPercent + '%';
+                elGaugeFish.innerText = "🎣";
+
+                if (gaugeVal > 0.70) {
+                    if ('vibrate' in navigator) navigator.vibrate(100);
+                } else if (gaugeVal > 0.20) {
+                    if ('vibrate' in navigator && Math.random() < 0.3) navigator.vibrate(40);
+                }
+
+                if (Math.random() < 0.04) {
+                    triggerSplashEffect(floatMesh.position.x, floatMesh.position.z);
+                }
+            }
+
+            try { updateRodAndCast(currentTime); } catch (_) {}
+            try { updateFloatAvoidance(Math.min(0.05, Math.max(0, delta))); } catch (_) {}
+            updateFishingLine();
+
+            if (renderer && scene && camera) {
+                renderer.render(scene, camera);
+            }
+        }
+
+        function updateFishingLine() {
+            if (!lineMesh || !lineMesh.visible || !floatMesh) return;
+
+            const rodTipWorld = new THREE.Vector3();
+            if (rodTip) rodTip.getWorldPosition(rodTipWorld);
+            else { playerRod.children[0].getWorldPosition(rodTipWorld); rodTipWorld.y += 6.8; }
+
+            // 水面の波揺れに合わせて糸に自然な「たわみ（たるみ）」を持たせるカテナリー風中間点
+            const floatPos = floatMesh.position.clone();
+            const midPoint = new THREE.Vector3()
+                .addVectors(rodTipWorld, floatPos)
+                .multiplyScalar(0.5);
+
+            // 波の動きに連動して糸の中央がたわむ
+            const time = performance.now() * 0.0015;
+            const flying = !!(castAnim && !castAnim.landed);
+            midPoint.y -= flying ? 0.15 : 0.6 + Math.sin(time * 2.0) * 0.15;
+            if (!flying) midPoint.x += Math.sin(time * 1.2) * 0.2;
+
+            const curve = new THREE.QuadraticBezierCurve3(rodTipWorld, midPoint, floatPos);
+            const points = curve.getPoints(12);
+
+            lineMesh.geometry.setFromPoints(points);
+        }
+
+        // 【江戸川双六 組み込み】開始の説明は双六の共通モーダルが出すので、
+        //   双六の中ではその合図（EDOGAWA_COMMON_MINIGAME_START）を待ってから
+        //   「3・2・1・始め！」に入ります。単体で開いたときは1秒後に始めます。
+        function startInitialFlow() {
+            currentState = GameState.START_MODAL;
+            if (window.parent !== window) return;
+            setTimeout(() => startCountdown321(), 1000);
+        }
+
+        function startCountdown321() {
+            currentState = GameState.COUNTDOWN;
+            elCenterCountdown.classList.remove('hidden');
+            let count = 3;
+            elCenterCountText.innerText = count;
+
+            const timer = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    elCenterCountText.innerText = count;
+                } else if (count === 0) {
+                    elCenterCountText.innerText = "始め！";
+                } else {
+                    clearInterval(timer);
+                    elCenterCountdown.classList.add('hidden');
+                    startMainGameTimer();
+                }
+            }, 1000);
+        }
+
+        function startMainGameTimer() {
+            currentState = GameState.WAIT_CAST;
+            gameTime = 99;
+            superRareSpawned = false;
+            // Pick a random time between 15 and 85 seconds remaining to guarantee the ultra-rare fish
+            superRareTargetTime = Math.floor(Math.random() * 70) + 15;
+            elTimer.innerText = gameTime;
+
+            if (timerInterval) clearInterval(timerInterval);
+            if (window.__EDOGAWA_SOLO) elTimer.innerText = '∞';
+            timerInterval = setInterval(() => {
+                if (window.__EDOGAWA_SOLO) { gameTime = Math.max(1, gameTime - 1); elTimer.innerText = '∞'; return; }   // 【ver1.6.2】時間無制限（激レアの出る合図だけ進めます）
+                gameTime--;
+                elTimer.innerText = gameTime;
+
+                if (gameTime <= 5 && gameTime > 0) {
+                    elCenterCountdown.classList.remove('hidden');
+                    elCenterCountText.innerText = gameTime;
+                } else if (gameTime === 0) {
+                    elCenterCountdown.classList.remove('hidden');
+                    elCenterCountText.innerText = "終了";
+                    clearInterval(timerInterval);
+                    setTimeout(() => {
+                        elCenterCountdown.classList.add('hidden');
+                        endGameAndShowResults();
+                    }, 1000);
+                }
+            }, 1000);
+        }
+
+        function performCast() {
+            if (currentState !== GameState.WAIT_CAST) return;
+
+            currentState = GameState.LINE_CASTED;
+            
+            // Hide cast button when line is cast
+            const btnCast = document.getElementById('btn-cast-fallback');
+            if (btnCast) btnCast.classList.add('hidden');
+            
+            const castDistanceMeters = 8 + Math.random() * 22; // 8m to 30m
+            currentDistanceCm = Math.floor(castDistanceMeters * 100);
+            
+            elDistVal.innerText = currentDistanceCm;
+            
+            // Ensure gauge and distance box are HIDDEN right after cast
+            elGaugeWrapper.classList.add('opacity-0');
+            elGaugeWrapper.style.opacity = '0';
+
+            const targetZ = -0.5 - castDistanceMeters;
+            // 落ちる場所が岩の上なら、岩のよこへずらします
+            linePositionX = avoidRocks((Math.random() - 0.5) * 6, targetZ);
+
+            // まだ浮き・糸・波紋は出しません（竿を振って、糸を放してから出します）
+            floatMesh.visible = false;
+            rippleMesh.visible = false;
+            lineMesh.visible = false;
+
+            if (hookTimeout) clearTimeout(hookTimeout);
+            castAnim = { t0: performance.now(), target: { x: linePositionX, z: targetZ },
+                         from: null, released: false, landed: false };
+        }
+
+        // 投げるアニメーション（毎コマ）
+        //   ① 0.00〜0.32秒：竿を後ろへ倒して振りかぶる（竿先は前に残って、少ししなる）
+        //   ② 0.32〜0.55秒：前へ振り下ろす（竿先が遅れて、大きくしなる）
+        //   ③ 0.47秒      ：糸を放す → 浮きが弧をえがいて飛ぶ（約0.8秒）
+        //   ④ 着水        ：波紋・しぶき。竿は少しゆれてから止まります
+        const ease = (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        function updateRodAndCast(now) {
+            if (!playerRod) return;
+            if (!castAnim) {
+                // 魚が掛かっているあいだは、引っぱられて竿先が水のほうへしなります
+                const want = currentState === GameState.FISH_HOOKED ? -(0.10 + gaugeVal * 0.55) : 0;
+                setRodBend(rodBend + (want - rodBend) * 0.15);
+                return;
+            }
+            const t = (now - castAnim.t0) / 1000;
+            let rot, bend, side;
+            // 右肩の上へ振りかぶって（横にも少し倒して）、前へ振り下ろします
+            if (t < 0.32) {
+                const e = ease(t / 0.32);
+                rot = ROD_REST + (0.35 - ROD_REST) * e;
+                side = -0.60 * e;
+                bend = -0.25 * e;
+            } else if (t < 0.55) {
+                const e = ease((t - 0.32) / 0.23);
+                rot = 0.35 + (-1.08 - 0.35) * e;
+                side = -0.60 + (0.48) * e;
+                bend = -0.25 + (0.62 + 0.25) * e;
+            } else {
+                const k = t - 0.55;
+                const damp = Math.exp(-k * 5) * Math.cos(k * 13);
+                rot = ROD_REST + (-1.08 - ROD_REST) * damp;
+                side = -0.12 * damp;
+                bend = 0.62 * Math.exp(-k * 4.2) * Math.cos(k * 15);
+            }
+            playerRod.rotation.x = rot;
+            playerRod.rotation.z = side;
+            setRodBend(bend);
+
+            // ③ 糸を放します
+            if (!castAnim.released && t >= 0.47) {
+                castAnim.released = true;
+                const from = rodTipWorld2D();   // 2D版：竿先の位置
+                castAnim.from = from;
+                castAnim.releasedAt = now;
+                floatMesh.position.copy(from);
+                floatMesh.visible = true;
+                lineMesh.visible = true;
+            }
+            if (castAnim.released && !castAnim.landed) {
+                const FLIGHT = 0.8;
+                const p = Math.min(1, (now - castAnim.releasedAt) / 1000 / FLIGHT);
+                const f = castAnim.from, g = castAnim.target;
+                const peak = 2.5 + Math.abs(g.z) * 0.12;          // 遠くへ投げるほど高く飛びます
+                floatMesh.position.set(
+                    f.x + (g.x - f.x) * p,
+                    f.y + (-0.25 - f.y) * p + Math.sin(Math.PI * p) * peak,
+                    f.z + (g.z - f.z) * p);
+                if (p >= 1) {
+                    // ④ 着水
+                    castAnim.landed = true;
+                    floatMesh.position.set(g.x, -0.25, g.z);
+                    rippleMesh.position.set(g.x, RIPPLE_Y, g.z);
+                    rippleMesh.visible = true;
+                    triggerSplashEffect(g.x, g.z);
+                    // 魚が掛かるのは、着水してから 3〜10秒後
+                    const hookDelay = 3000 + Math.random() * 7000;
+                    if (hookTimeout) clearTimeout(hookTimeout);
+                    hookTimeout = setTimeout(() => {
+                        if (currentState === GameState.LINE_CASTED) triggerFishHooked();
+                    }, hookDelay);
+                }
+            }
+            if (castAnim.landed && t > 1.9) {
+                playerRod.rotation.x = ROD_REST;
+                playerRod.rotation.z = 0;
+                castAnim = null;
+            }
+        }
+
+        // 浮きは、ほしい左右位置（linePositionX）へ、岩をよけながら なめらかに動きます
+        function updateFloatAvoidance(dt) {
+            if (!floatMesh || !floatMesh.visible) return;
+            if (castAnim && !castAnim.landed) return;          // 飛んでいる途中は別
+            const tx = avoidRocks(linePositionX, floatMesh.position.z);
+            floatMesh.position.x += (tx - floatMesh.position.x) * Math.min(1, dt * 8);
+            if (rippleMesh) { rippleMesh.position.x = floatMesh.position.x; rippleMesh.position.z = floatMesh.position.z; }
+        }
+
+        function triggerFishHooked() {
+            currentState = GameState.FISH_HOOKED;
+
+            activeFish = selectRandomFish();
+            gaugeVal = 0.3 + (activeFish.redRate * 0.05);
+
+            // Show gauge ONLY when fish is hooked
+            elGaugeWrapper.classList.remove('opacity-0');
+            elGaugeWrapper.style.opacity = '1';
+            elGaugeWrapper.style.display = 'flex';
+            elGaugeFish.innerText = "🎣";
+
+            if ('vibrate' in navigator) {
+                navigator.vibrate([200, 100, 200, 100, 400]);
+            }
+
+            triggerSplashEffect(floatMesh.position.x, floatMesh.position.z);
+        }
+
+        function selectRandomFish() {
+            // Check if super rare fish should spawn (guaranteed once per game round when reaching target time)
+            if (!superRareSpawned && (gameTime <= superRareTargetTime || gameTime <= 15)) {
+                superRareSpawned = true;
+                const ultraRarePool = FISH_DATA.filter(f => f.rarity >= 8 && f.score > 0);
+                return ultraRarePool[Math.floor(Math.random() * ultraRarePool.length)];
+            }
+
+            const pool = [];
+            FISH_DATA.forEach(fish => {
+                const weightCount = Math.max(1, 11 - fish.rarity);
+                for (let i = 0; i < weightCount; i++) pool.push(fish);
+            });
+            return pool[Math.floor(Math.random() * pool.length)];
+        }
+
+        function reelLineIn(amountCm) {
+            if (castAnim && !castAnim.landed) return;          // 浮きが飛んでいる途中は巻けません
+            // 魚が引っかかっていない状態（投げてからヒットするまで）は巻き取っても糸が絶対に切れない
+            if (currentState === GameState.LINE_CASTED) {
+                const reelSpeedMultiplier = 1.0;
+                currentDistanceCm = Math.max(0, currentDistanceCm - (amountCm * reelSpeedMultiplier));
+                elDistVal.innerText = Math.floor(currentDistanceCm);
+                const distanceMeters = currentDistanceCm / 100;
+                floatMesh.position.z = -0.5 - distanceMeters;
+                rippleMesh.position.z = floatMesh.position.z;
+                return;
+            }
+
+            if (currentState !== GameState.FISH_HOOKED) return;
+
+            // 魚ヒット中かつゲージが危険域（0.65超）の時のみ糸切れ判定を行う
+            if (gaugeVal > 0.65) {
+                if (Math.random() < 0.20) {
+                    snapLine();
+                    return;
+                }
+            }
+
+            const reelSpeedMultiplier = 1.1 - (activeFish.weight * 0.08);
+            const effectiveAmount = amountCm * reelSpeedMultiplier;
+
+            currentDistanceCm = Math.max(0, currentDistanceCm - effectiveAmount);
+            elDistVal.innerText = Math.floor(currentDistanceCm);
+
+            const distanceMeters = currentDistanceCm / 100;
+            floatMesh.position.z = -0.5 - distanceMeters;
+            rippleMesh.position.z = floatMesh.position.z;
+
+            // 巻くことで青方向（下方向）にゲージを下げる
+            gaugeVal = Math.max(0.05, gaugeVal - 0.04);
+
+            if (currentDistanceCm <= 80) {
+                completeCatch();
+            }
+        }
+
+        function snapLine() {
+            if ('vibrate' in navigator) navigator.vibrate([50, 50, 50, 50, 300]);
+            
+            // Show Snap Banner Message
+            const snapBanner = document.getElementById('snap-banner');
+            if (snapBanner) {
+                snapBanner.classList.remove('scale-0', 'opacity-0');
+                snapBanner.classList.add('scale-100', 'opacity-100');
+                setTimeout(() => {
+                    snapBanner.classList.remove('scale-100', 'opacity-100');
+                    snapBanner.classList.add('scale-0', 'opacity-0');
+                }, 2200);
+            }
+
+            // 糸が切れたら即座にキャスト待機状態に戻し、画面上の仕掛け・浮き・糸を非表示にする
+            currentState = GameState.WAIT_CAST;
+            resetFishingState();
+        }
+
+        function completeCatch() {
+            currentState = GameState.CATCH_MODAL;
+
+            totalScore += activeFish.score;
+            caughtRecord[activeFish.id] = (caughtRecord[activeFish.id] || 0) + 1;
+
+            document.getElementById('catch-emoji').innerText = activeFish.emoji;
+            document.getElementById('catch-name').innerText = activeFish.name;
+            document.getElementById('catch-score').innerText = (activeFish.score >= 0 ? '+' : '') + activeFish.score.toLocaleString() + " 点";
+
+            modalCatch.classList.remove('hidden');
+
+            resetFishingState();
+
+            setTimeout(() => {
+                modalCatch.classList.add('hidden');
+                if (gameTime > 0) currentState = GameState.WAIT_CAST;
+            }, 3000);
+        }
+
+        function resetFishingState() {
+            castAnim = null;
+            if (playerRod) { playerRod.rotation.x = ROD_REST; playerRod.rotation.z = 0; }
+            if (floatMesh) floatMesh.visible = false;
+            if (rippleMesh) rippleMesh.visible = false;
+            if (lineMesh) lineMesh.visible = false;
+            
+            currentDistanceCm = 0;
+            if (elDistVal) elDistVal.innerText = '0';
+
+            if (elDistBox) {
+                elDistBox.classList.add('opacity-0');
+                elDistBox.style.opacity = '0';
+            }
+            
+            // Hide gauge completely when caught or line breaks
+            if (elGaugeWrapper) {
+                elGaugeWrapper.classList.add('opacity-0');
+                elGaugeWrapper.style.opacity = '0';
+            }
+            
+            activeFish = null;
+            if (hookTimeout) {
+                clearTimeout(hookTimeout);
+                hookTimeout = null;
+            }
+
+            // Re-show cast button when resetting state so player can cast again
+            const btnCast = document.getElementById('btn-cast-fallback');
+            if (btnCast) btnCast.classList.remove('hidden');
+        }
+
+        // 【江戸川双六 組み込み】最後の結果は、双六の共通の結果モーダルに出します。
+        //   釣れたものの一覧（絵文字・名前・匹数・点数）と合計点を双六へ送ります。
+        function endGameAndShowResults() {
+            currentState = GameState.GAME_OVER;
+            resetFishingState();
+
+            const catches = [];
+            FISH_DATA.forEach(fish => {
+                const count = caughtRecord[fish.id] || 0;
+                if (count > 0) {
+                    catches.push({ id: fish.id, emoji: fish.emoji, name: fish.name, count: count,
+                        score: fish.score, points: fish.score * count, trash: fish.score < 0 });
+                }
+            });
+            const result = { totalScore: totalScore, catches: catches };
+            if (typeof window.__EDOGAWA_FISHING_SEND === 'function') {
+                try { window.__EDOGAWA_FISHING_SEND(result); return; } catch (_) {}
+            }
+            console.log('[えどがわ釣りスポット] 結果', result);
+        }
+
+        function initSensors() {
+            document.getElementById('sensor-btn').classList.add('hidden');
+
+            if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+                DeviceMotionEvent.requestPermission().then(response => {
+                    if (response === 'granted') {
+                        window.addEventListener('devicemotion', handleMotion);
+                        window.addEventListener('deviceorientation', handleOrientation);
+                    }
+                }).catch(console.error);
+            } else {
+                window.addEventListener('devicemotion', handleMotion);
+                window.addEventListener('deviceorientation', handleOrientation);
+            }
+        }
+
+        let lastAccel = { x: 0, y: 0, z: 0 };
+        function handleMotion(e) {
+            if (!e.accelerationIncludingGravity) return;
+            const acc = e.accelerationIncludingGravity;
+            const deltaX = Math.abs(acc.x - lastAccel.x);
+            const deltaY = Math.abs(acc.y - lastAccel.y);
+            const deltaZ = Math.abs(acc.z - lastAccel.z);
+
+            if (deltaX + deltaY + deltaZ > 18 && currentState === GameState.WAIT_CAST) {
+                performCast();
+            }
+            lastAccel = { x: acc.x, y: acc.y, z: acc.z };
+        }
+
+        function handleOrientation(e) {
+            if (currentState === GameState.FISH_HOOKED || currentState === GameState.LINE_CASTED) {
+                const gamma = e.gamma || 0; // Left-Right tilt (-90 to 90)
+                linePositionX = Math.max(-8, Math.min(8, gamma / 6));
+            }
+        }
+
+        // Circular Reel Touch Interface Setup
+        const reelContainer = document.getElementById('reel-container');
+        const reelHandle = document.getElementById('reel-handle');
+
+        function setupReelControls() {
+            let isDragging = false;
+            let center = { x: 0, y: 0 };
+            const trackRadius = 42; // 大きな丸の中の軌道半径(px)
+
+            function getAngle(px, py) {
+                const dx = px - center.x;
+                const dy = py - center.y;
+                return Math.atan2(dy, dx) * (180 / Math.PI);
+            }
+
+            function updateHandlePosition(angleDeg) {
+                const rad = angleDeg * (Math.PI / 180);
+                const x = Math.cos(rad) * trackRadius;
+                const y = Math.sin(rad) * trackRadius;
+
+                // 中心軸を基準にして大きな丸にきっちり噛み合って回転させる
+                reelHandle.style.transform = `translate(${x}px, ${y}px)`;
+            }
+
+            // 初期位置を8時の方向（150度）に設置
+            updateHandlePosition(150);
+
+            function onPointerDown(e) {
+                isDragging = true;
+                const rect = reelContainer.getBoundingClientRect();
+                center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                lastReelAngle = getAngle(clientX, clientY);
+            }
+
+            function onPointerMove(e) {
+                if (!isDragging) return;
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                const currentAngle = getAngle(clientX, clientY);
+
+                let delta = currentAngle - lastReelAngle;
+                if (delta > 180) delta -= 360;
+                if (delta < -180) delta += 360;
+
+                // 時計回り（Positive Delta）の移動
+                if (delta > 1.5) {
+                    // ヒット前のLINE_CASTED状態の時はsnapLineを発生させず、安全に巻く
+                    if (currentState === GameState.FISH_HOOKED && gaugeVal > 0.65) {
+                        if (Math.random() < 0.1) snapLine();
+                    } else {
+                        reelLineIn(delta * 1.5);
+                    }
+                    updateHandlePosition(currentAngle);
+                    lastReelAngle = currentAngle;
+                } else if (delta < -1.5) {
+                    // 逆回りでもハンドル位置だけは追従
+                    updateHandlePosition(currentAngle);
+                    lastReelAngle = currentAngle;
+                }
+            }
+
+            function onPointerUp() { isDragging = false; }
+
+            reelContainer.addEventListener('mousedown', onPointerDown);
+            window.addEventListener('mousemove', onPointerMove);
+            window.addEventListener('mouseup', onPointerUp);
+
+            reelContainer.addEventListener('touchstart', onPointerDown, { passive: true });
+            window.addEventListener('touchmove', onPointerMove, { passive: true });
+            window.addEventListener('touchend', onPointerUp);
+        }
+
+        // --- BUTTON BINDINGS & FALLBACK CONTROLS ---
+        document.getElementById('sensor-btn').addEventListener('click', initSensors);
+        document.getElementById('btn-cast-fallback').addEventListener('click', performCast);
+
+        document.getElementById('btn-tilt-left').addEventListener('click', () => {
+            if (currentState === GameState.FISH_HOOKED || currentState === GameState.LINE_CASTED) {
+                linePositionX = Math.max(-8, linePositionX - 0.5);
+            }
+        });
+
+        document.getElementById('btn-tilt-right').addEventListener('click', () => {
+            if (currentState === GameState.FISH_HOOKED || currentState === GameState.LINE_CASTED) {
+                linePositionX = Math.min(8, linePositionX + 0.5);
+            }
+        });
+
+
+        // Initialize Application
+        // 【江戸川双六 組み込み】双六の中では、ページを書き込んだあとに読み込み完了の合図が
+        //   来ないことがあるので、合図を待たずに、すぐ準備します。
+        let edogawaBooted = false;
+        function edogawaBoot() {
+            if (edogawaBooted) return;
+            edogawaBooted = true;
+            init3D();
+            setupReelControls();
+            startInitialFlow();
+            requestAnimationFrame(animate);
+        }
+        if (document.readyState === 'complete') edogawaBoot();
+        else { window.addEventListener('load', edogawaBoot); setTimeout(edogawaBoot, 600); }
+
+        // ─────────────────────────────────────────────────────────────
+        //  江戸川双六に組み込んで遊ぶときの連携
+        // ─────────────────────────────────────────────────────────────
+        (function () {
+            if (window.parent === window) return;
+            let started = false, sent = false;
+            const post = (type, extra) => {
+                try { window.parent.postMessage(Object.assign({ type: type, game: 'fishing' }, extra || {}), '*'); } catch (_) {}
+            };
+            window.__EDOGAWA_FISHING_SEND = function (result) {
+                if (sent) return;
+                sent = true;
+                post('EDOGAWA_MINIGAME_RESULT', {
+                    delta: result.totalScore, prize: result.totalScore, score: result.totalScore,
+                    success: true, fishing: result
+                });
+                setTimeout(() => post('EDOGAWA_MINIGAME_CLOSE'), 250);
+            };
+            function begin() {
+                if (started) return;
+                started = true;
+                const go = () => { edogawaBoot(); startCountdown321(); };
+                if (edogawaBooted) startCountdown321(); else go();
+            }
+            window.addEventListener('message', (e) => {
+                const d = (e && e.data) || {};
+                if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || d.type === 'EDOGAWA_AUTO_START') { begin(); return; }
+                if (d.type === 'EDOGAWA_FORCE_END') {
+                    // 「✕」で閉じたときは、そこまでに釣れた分で終わりにします
+                    if (sent) return;
+                    try { if (timerInterval) clearInterval(timerInterval); } catch (_) {}
+                    gameTime = 0;
+                    endGameAndShowResults();
+                    return;
+                }
+                if (d.type === 'EDOGAWA_MINIGAME_TEARDOWN') {
+                    try { if (timerInterval) clearInterval(timerInterval); } catch (_) {}
+                }
+            });
+            post('EDOGAWA_MINIGAME_RENDERED');
+            post('EDOGAWA_MINIGAME_ALIVE');
+            setInterval(() => post('EDOGAWA_MINIGAME_ALIVE'), 5000);
+
+            // 点検用の入口（ふだんの遊びには影響しません）
+            window.__EDOGAWA_FISHING = () => ({
+                はじまった: started, 知らせた: sent, 状態: currentState, 残り時間: gameTime,
+                合計: totalScore, 釣果: JSON.parse(JSON.stringify(caughtRecord)),
+                竿の角度: playerRod ? +playerRod.rotation.x.toFixed(3) : null, しなり: +rodBend.toFixed(3),
+                投げている: !!castAnim, 着水: !!(castAnim && castAnim.landed),
+                浮き: floatMesh ? { 見える: floatMesh.visible, x: +floatMesh.position.x.toFixed(2), y: +floatMesh.position.y.toFixed(2), z: +floatMesh.position.z.toFixed(2) } : null,
+                ほしい左右: linePositionX
+            });
+            window.__EDOGAWA_FISHING_TEST = {
+                cast: () => { currentState = GameState.WAIT_CAST; performCast(); },
+                setTarget: (x, z) => { if (castAnim) { castAnim.target = { x: avoidRocks(x, z), z }; linePositionX = castAnim.target.x; } },
+                setX: (x) => { linePositionX = x; },
+                reel: (cm) => reelLineIn(cm),
+                rocks: ROCK_ZONES, avoid: avoidRocks,
+                pose: (rot, bend, side) => { castAnim = null; currentState = GameState.CATCH_MODAL; playerRod.rotation.x = rot; playerRod.rotation.z = side || 0; setRodBend(bend); },
+                ripple: () => rippleMesh ? { depthTest: rippleMesh.material.depthTest, y: rippleMesh.position.y, order: rippleMesh.renderOrder } : null
+            };
+            // 何匹か釣れたことにして、すぐ終わらせます
+            window.__EDOGAWA_FISHING_FINISH = (list) => {
+                (list || []).forEach(id => {
+                    const f = FISH_DATA.find(x => x.id === id); if (!f) return;
+                    totalScore += f.score; caughtRecord[id] = (caughtRecord[id] || 0) + 1;
+                });
+                try { if (timerInterval) clearInterval(timerInterval); } catch (_) {}
+                gameTime = 0;
+                endGameAndShowResults();
+            };
+        })();
+    
+        // ============================================================================
+        // 【2D版】えどがわ釣りスポット：Three.js を使わず、Canvas 2D で描きます（低スペックのスマホ向け）
+        //   ・遊び方（投げる・待つ・巻く・ゲージ・糸切れ・99秒・釣れるものと点数）は 3D版とまったく同じ
+        //   ・景色（空・水面・岩・桟橋・柵）、竿・糸・浮き・波紋・しぶきを、3D版と同じ視点から見た絵として描きます
+        // ============================================================================
+        const P3 = (x, y, z) => ({ x, y, z,
+            set(a, b, c){ this.x = a; this.y = b; this.z = c; return this; },
+            copy(o){ this.x = o.x; this.y = o.y; this.z = o.z; return this; },
+            clone(){ return P3(this.x, this.y, this.z); } });
+        const CAM2D = { pos:{ x:0, y:4.2, z:7.5 }, look:{ x:0, y:0.8, z:-10 }, fov:50 };
+        const V2D = { W:1, H:1, dpr:1, f:1, bx:null };
+        let cv2d = null, g2d = null, splash2d = [];
+        // 3D版の処理が使う名前を、2D用の かんたんな入れ物で用意します
+        function mkMesh(x, y, z){ return { position:P3(x, y, z), visible:false, material:{ depthTest:true }, renderOrder:2 }; }
+
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+            cv2d = document.createElement('canvas');
+            cv2d.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
+            container.appendChild(cv2d);
+            g2d = cv2d.getContext('2d');
+            scene = {}; camera = {}; renderer = { render: draw2D };
+            floatMesh = mkMesh(0, -0.25, -15);
+            rippleMesh = mkMesh(0, RIPPLE_Y, -15);
+            lineMesh = mkMesh(0, 0, 0);
+            playerRod = { rotation:{ x:ROD_REST, y:0, z:0 }, position:P3(0.4, 0.8, 4.4) };
+            rodTip = {};
+            onWindowResize();
+            window.addEventListener('resize', onWindowResize);
+        }
+        function setRodBend(b) { rodBend = b; }
+        function onWindowResize() {
+            if (!cv2d) return;
+            const W = cv2d.clientWidth || window.innerWidth, H = cv2d.clientHeight || window.innerHeight;
+            const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+            cv2d.width = Math.round(W * dpr); cv2d.height = Math.round(H * dpr);
+            V2D.W = W; V2D.H = H; V2D.dpr = dpr;
+            V2D.f = (H / 2) / Math.tan(CAM2D.fov * Math.PI / 360);
+            // カメラの向き（3D版と同じ）
+            const c = CAM2D.pos, l = CAM2D.look;
+            let fx = l.x - c.x, fy = l.y - c.y, fz = l.z - c.z; const fl = Math.hypot(fx, fy, fz); fx /= fl; fy /= fl; fz /= fl;
+            let rx = -fz, ry = 0, rz = fx; const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;   // right = f × up
+            const ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+            V2D.bx = { fx, fy, fz, rx, ry, rz, ux, uy, uz };
+        }
+        // 3Dの位置 → 画面の位置（奥行きつき）
+        function proj(x, y, z) {
+            const b = V2D.bx, c = CAM2D.pos;
+            const dx = x - c.x, dy = y - c.y, dz = z - c.z;
+            const d = dx * b.fx + dy * b.fy + dz * b.fz;
+            if (d <= 0.05) return null;
+            const sx = dx * b.rx + dy * b.ry + dz * b.rz, sy = dx * b.ux + dy * b.uy + dz * b.uz;
+            return { x: V2D.W / 2 + sx / d * V2D.f, y: V2D.H / 2 - sy / d * V2D.f, s: V2D.f / d };
+        }
+        // 竿の向きと長さから、竿先の3Dの位置（しなりで竿先が前へ倒れます）
+        function rodPoint(t) {
+            const L = 14.0 * t, base = playerRod.position;
+            const a = playerRod.rotation.x + rodBend * 0.9 * t * t, side = playerRod.rotation.z + rodBend * 0.4 * t * t;
+            return { x: base.x - Math.sin(side) * L * Math.cos(a), y: base.y + Math.cos(a) * Math.cos(side) * L, z: base.z + Math.sin(a) * L };
+        }
+        function rodTipWorld2D() { const p = rodPoint(1); return P3(p.x, p.y, p.z); }
+        function triggerSplashEffect(x, z) {
+            for (let i = 0; i < 20; i++) splash2d.push({ x: x + (Math.random() - 0.5) * 1.5, y: -0.2, z: z + (Math.random() - 0.5) * 1.5, vy: 1.5 + Math.random() * 2.5, t: 0 });
+        }
+        function updateFishingLine() {}
+
+        function poly(pts, fill) {
+            const g = g2d; const ps = pts.map(p => proj(p[0], p[1], p[2])).filter(Boolean); if (ps.length < 3) return;
+            g.beginPath(); g.moveTo(ps[0].x, ps[0].y); for (let i = 1; i < ps.length; i++) g.lineTo(ps[i].x, ps[i].y); g.closePath(); g.fillStyle = fill; g.fill();
+        }
+        let lastDraw2D = performance.now();
+        function draw2D() {
+            if (!g2d) return;
+            if (cv2d.clientWidth !== V2D.W || cv2d.clientHeight !== V2D.H) onWindowResize();
+            const g = g2d, W = V2D.W, H = V2D.H, now = performance.now(), dt = Math.min(0.05, (now - lastDraw2D) / 1000); lastDraw2D = now;
+            g.setTransform(V2D.dpr, 0, 0, V2D.dpr, 0, 0);
+            // 空
+            const hz = proj(0, -0.45, -95) || { y: H * 0.3 };
+            const sky = g.createLinearGradient(0, 0, 0, hz.y);
+            sky.addColorStop(0, '#1e3a8a'); sky.addColorStop(0.55, '#3b82f6'); sky.addColorStop(1, '#fed7aa');
+            g.fillStyle = sky; g.fillRect(0, 0, W, hz.y + 1);
+            // 遠くの街並み（江戸川の対岸）
+            g.fillStyle = 'rgba(71,85,105,.55)';
+            for (let i = 0; i < 26; i++) { const x = (i / 26) * W, w = W / 26 + 2, h = 6 + ((i * 37) % 23); g.fillRect(x, hz.y - h, w, h); }
+            // 水面（奥ほど明るく、さざ波）
+            const water = g.createLinearGradient(0, hz.y, 0, H);
+            water.addColorStop(0, '#5b8fb8'); water.addColorStop(0.25, '#1d5f8c'); water.addColorStop(1, '#003a5c');
+            g.fillStyle = water; g.fillRect(0, hz.y, W, H - hz.y);
+            g.strokeStyle = 'rgba(255,255,255,.10)'; g.lineWidth = 1;
+            for (let z = -90; z < -1; z += 3) {
+                const p = proj(0, -0.45, z); if (!p) continue;
+                const off = Math.sin(now / 900 + z) * 20 * p.s / 40;
+                g.beginPath();
+                for (let x = -40; x <= 40; x += 6) { const q = proj(x + off, -0.45, z + Math.sin(x + now / 700) * 0.3); if (q) { if (x === -40) g.moveTo(q.x, q.y); else g.lineTo(q.x, q.y); } }
+                g.stroke();
+            }
+            // 岩（3D版と同じ場所・大きさ）
+            [[14, -0.1, -14, 4.5, 2.5, 4.0], [-7, -0.3, -10, 3.2, 2.0, 2.8], [8, -0.2, -6, 2.2, 1.6, 2.0]].forEach(r => {
+                const c = proj(r[0], r[1] + r[4] * 0.5, r[2]), b = proj(r[0], -0.45, r[2]); if (!c || !b) return;
+                const rx = r[3] * 1.5 * c.s, ry = r[4] * 1.4 * c.s;
+                g.fillStyle = '#334155'; g.beginPath(); g.ellipse(b.x, b.y, rx * 1.05, rx * 0.22, 0, 0, 7); g.fill();
+                g.fillStyle = '#475569'; g.beginPath();
+                g.moveTo(b.x - rx, b.y); g.quadraticCurveTo(b.x - rx * 0.9, c.y - ry * 0.4, b.x - rx * 0.2, c.y - ry * 0.55);
+                g.quadraticCurveTo(b.x + rx * 0.5, c.y - ry * 0.7, b.x + rx, b.y); g.closePath(); g.fill();
+                g.fillStyle = 'rgba(255,255,255,.08)'; g.beginPath(); g.ellipse(b.x - rx * 0.25, c.y - ry * 0.25, rx * 0.35, ry * 0.18, -0.3, 0, 7); g.fill();
+            });
+            // 波紋・浮き
+            if (rippleMesh.visible && rippleMesh.position.z < -1.25) {
+                const p = proj(rippleMesh.position.x, RIPPLE_Y, rippleMesh.position.z);
+                if (p) for (let k = 0; k < 3; k++) {
+                    const ph = ((now / 1200) + k / 3) % 1;
+                    g.strokeStyle = 'rgba(147,197,253,' + (0.8 * (1 - ph)).toFixed(3) + ')'; g.lineWidth = 1.5;
+                    g.beginPath(); g.ellipse(p.x, p.y, (0.2 + ph * 0.9) * p.s, (0.2 + ph * 0.9) * p.s * 0.28, 0, 0, 7); g.stroke();
+                }
+            }
+            // 浮きが護岸の手前（巻き終わり）まで来たら、3D版と同じく見えません
+            const fp = floatMesh.visible && floatMesh.position.z < -1.25 ? proj(floatMesh.position.x, floatMesh.position.y + (castAnim && !castAnim.landed ? 0 : Math.sin(now / 300) * 0.04 - (currentState === GameState.FISH_HOOKED ? 0.08 : 0)), floatMesh.position.z) : null;
+            // しぶき
+            splash2d = splash2d.filter(s => (s.t += dt) < 0.45);
+            g.fillStyle = 'rgba(224,242,254,.85)';
+            splash2d.forEach(s => { const p = proj(s.x, s.y + s.vy * s.t - 4.9 * s.t * s.t, s.z); if (p) { g.beginPath(); g.arc(p.x, p.y, Math.max(1, 0.12 * p.s), 0, 7); g.fill(); } });
+            // 糸と浮き：護岸・地面より先に描きます（近くまで巻くと、3D版と同じく護岸のかげにかくれます）
+            const pts = []; for (let i = 0; i <= 12; i++) { const q = rodPoint(i / 12); pts.push(proj(q.x, q.y, q.z)); }
+            const tip = rodPoint(1), tp = proj(tip.x, tip.y, tip.z);
+            if (lineMesh.visible && fp && tp) {
+                const flying = !!(castAnim && !castAnim.landed);
+                const mid = { x: (tip.x + floatMesh.position.x) / 2, y: (tip.y + floatMesh.position.y) / 2 - (flying ? 0.15 : 0.6 + Math.sin(now / 1000 * 3) * 0.15), z: (tip.z + floatMesh.position.z) / 2 };
+                const mp = proj(mid.x, mid.y, mid.z);
+                g.strokeStyle = 'rgba(248,250,252,.75)'; g.lineWidth = 1;
+                g.beginPath(); g.moveTo(tp.x, tp.y); if (mp) g.quadraticCurveTo(mp.x, mp.y, fp.x, fp.y); else g.lineTo(fp.x, fp.y); g.stroke();
+            }
+            if (fp) {
+                const r = Math.max(2.5, 0.18 * fp.s);
+                g.fillStyle = '#ef4444'; g.beginPath(); g.arc(fp.x, fp.y, r, 0, 7); g.fill();
+                g.fillStyle = '#fff'; g.beginPath(); g.arc(fp.x, fp.y - r * 0.6, r * 0.45, 0, 7); g.fill();
+            }
+            // 手前の岸：護岸・柵・地面・桟橋
+            poly([[-40, -0.45, -1.2], [40, -0.45, -1.2], [40, 1.05, -1.2], [-40, 1.05, -1.2]], '#64748b');
+            poly([[-41, 1.2, -1.4], [41, 1.2, -1.4], [41, 1.2, 0.2], [-41, 1.2, 0.2]], '#475569');
+            poly([[-41, 0.2, 0.2], [41, 0.2, 0.2], [41, 1.2, 0.2], [-41, 1.2, 0.2]], '#3f4a5a');   // 護岸の上の段の手前の面
+            poly([[-40, 0.2, 0.2], [40, 0.2, 0.2], [40, 0.2, 7.2], [-40, 0.2, 7.2]], '#3d352e');
+            g.fillStyle = '#3d352e'; const gp = proj(0, 0.2, 7.2); if (gp) g.fillRect(0, gp.y, W, H - gp.y);
+            poly([[-9.8, 1.28, -6], [-6.2, 1.28, -6], [-6.2, 1.28, 6.5], [-9.8, 1.28, 6.5]], '#5c3d2e');
+            g.strokeStyle = '#1e293b'; g.lineWidth = 2;
+            const r1 = proj(-22, 2.4, -0.2), r2 = proj(22, 2.4, -0.2);
+            if (r1 && r2) { g.beginPath(); g.moveTo(r1.x, r1.y); g.lineTo(r2.x, r2.y); g.stroke(); }
+            for (let x = -22; x <= 22; x += 3.5) { if (x > -10 && x < -6) continue; const a = proj(x, 1.1, -0.2), b = proj(x, 2.5, -0.2); if (a && b) { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); } }
+            // 竿：根元は太く、先は細く（台形をつないで、なめらかに）
+            g.fillStyle = '#1e293b';
+            for (let i = 0; i < pts.length - 1; i++) {
+                const a = pts[i], b = pts[i + 1]; if (!a || !b) continue;
+                const wa = Math.min(16, Math.max(1.2, (0.14 - 0.11 * i / 12) * a.s)), wb = Math.min(16, Math.max(1, (0.14 - 0.11 * (i + 1) / 12) * b.s));
+                let nx = b.y - a.y, ny = a.x - b.x; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+                g.beginPath(); g.moveTo(a.x + nx * wa, a.y + ny * wa); g.lineTo(b.x + nx * wb, b.y + ny * wb); g.lineTo(b.x - nx * wb, b.y - ny * wb); g.lineTo(a.x - nx * wa, a.y - ny * wa); g.closePath(); g.fill();
+            }
+            if (tp) { g.fillStyle = '#e2e8f0'; g.beginPath(); g.arc(tp.x, tp.y, 1.6, 0, 7); g.fill(); }
+            // 手（竿の根元を持つ腕）
+            const hand = proj(0.45, 1.0, 4.6), hand2 = proj(-0.15, 1.15, 4.9);
+            g.fillStyle = '#0284c7';
+            if (hand) { g.beginPath(); g.ellipse(hand.x + 0.4 * hand.s, hand.y + 0.9 * hand.s, 0.25 * hand.s, 0.8 * hand.s, -0.4, 0, 7); g.fill(); g.fillStyle = '#fca5a5'; g.beginPath(); g.arc(hand.x, hand.y, 0.2 * hand.s, 0, 7); g.fill(); }
+            g.fillStyle = '#0284c7';
+            if (hand2) { g.beginPath(); g.ellipse(hand2.x - 0.3 * hand2.s, hand2.y + 0.9 * hand2.s, 0.25 * hand2.s, 0.8 * hand2.s, 0.5, 0, 7); g.fill(); g.fillStyle = '#fca5a5'; g.beginPath(); g.arc(hand2.x, hand2.y, 0.2 * hand2.s, 0, 7); g.fill(); }
+        }
+
+</script>
+<script id="edogawa-solo-unlimited">
+/* 【ver1.6.2】ミニゲーム集（minigames.html 単体）だけ制限時間なし。終わるときは上の「■ 終了」（または ✕）で、そこまでの結果になります */
+(function(){ if(!window.__EDOGAWA_SOLO) return; function f(){ var t=document.getElementById('timer-val'); if(!t) return; t.textContent='∞'; var l=t.previousElementSibling; if(l) l.textContent='時間無制限'; } if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',f); else f(); })();
+</script>
+</body>
+</html>

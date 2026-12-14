@@ -1,0 +1,2628 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"toilet",d2:true};</script><script src="mg/mg-common.js?v=1.8.1"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=true;window.__EDOGAWA_2D=true;</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>公園トイレ脱出大作戦</title>
+    <script>/* ============================================================================
+   【2D版ミニゲーム用】Three.js の代わりの「かるい入れ物」（three2d-shim）
+   ・ゲームの決まり（位置・速さ・当たり判定・コースの曲線）の計算に使う部分だけは、Three.js と同じ計算をします
+       Vector2/3・Quaternion・Euler・MathUtils・CatmullRomCurve3（コースの曲線。centripetal）・Clock・Color
+   ・3Dの見た目を作る部分（ジオメトリ・マテリアル・ライト・影・WebGL）は、何もしない入れ物です
+   ・renderer.render() が呼ばれたら、window.__EDO2D_RENDER() を呼びます（それぞれの2D版が Canvas 2D で描きます）
+   ・renderer.domElement は、2D用の <canvas> です
+   ============================================================================ */
+(function(){
+  'use strict';
+  if (window.THREE && !window.THREE.__edo2d) return;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  class Vector2 {
+    constructor(x = 0, y = 0){ this.x = x; this.y = y; }
+    set(x, y){ this.x = x; this.y = y; return this; }
+    copy(v){ this.x = v.x; this.y = v.y; return this; }
+    clone(){ return new Vector2(this.x, this.y); }
+    add(v){ this.x += v.x; this.y += v.y; return this; }
+    sub(v){ this.x -= v.x; this.y -= v.y; return this; }
+    multiplyScalar(s){ this.x *= s; this.y *= s; return this; }
+    length(){ return Math.hypot(this.x, this.y); }
+    normalize(){ const l = this.length() || 1; this.x /= l; this.y /= l; return this; }
+    lerp(v, t){ this.x += (v.x - this.x) * t; this.y += (v.y - this.y) * t; return this; }
+    distanceTo(v){ return Math.hypot(this.x - v.x, this.y - v.y); }
+  }
+  class Vector3 {
+    constructor(x = 0, y = 0, z = 0){ this.x = x; this.y = y; this.z = z; this.isVector3 = true; }
+    set(x, y, z){ this.x = x; this.y = y; this.z = z; return this; }
+    setScalar(s){ this.x = this.y = this.z = s; return this; }
+    setX(v){ this.x = v; return this; } setY(v){ this.y = v; return this; } setZ(v){ this.z = v; return this; }
+    copy(v){ this.x = v.x; this.y = v.y; this.z = v.z; return this; }
+    clone(){ return new Vector3(this.x, this.y, this.z); }
+    add(v){ this.x += v.x; this.y += v.y; this.z += v.z; return this; }
+    addScalar(s){ this.x += s; this.y += s; this.z += s; return this; }
+    addVectors(a, b){ this.x = a.x + b.x; this.y = a.y + b.y; this.z = a.z + b.z; return this; }
+    addScaledVector(v, s){ this.x += v.x * s; this.y += v.y * s; this.z += v.z * s; return this; }
+    sub(v){ this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; }
+    subVectors(a, b){ this.x = a.x - b.x; this.y = a.y - b.y; this.z = a.z - b.z; return this; }
+    multiply(v){ this.x *= v.x; this.y *= v.y; this.z *= v.z; return this; }
+    multiplyScalar(s){ this.x *= s; this.y *= s; this.z *= s; return this; }
+    divideScalar(s){ return this.multiplyScalar(1 / (s || 1)); }
+    negate(){ this.x = -this.x; this.y = -this.y; this.z = -this.z; return this; }
+    dot(v){ return this.x * v.x + this.y * v.y + this.z * v.z; }
+    lengthSq(){ return this.x * this.x + this.y * this.y + this.z * this.z; }
+    length(){ return Math.sqrt(this.lengthSq()); }
+    setLength(l){ return this.normalize().multiplyScalar(l); }
+    normalize(){ const l = this.length() || 1; return this.divideScalar(l); }
+    distanceTo(v){ return Math.sqrt(this.distanceToSquared(v)); }
+    distanceToSquared(v){ const dx = this.x - v.x, dy = this.y - v.y, dz = this.z - v.z; return dx * dx + dy * dy + dz * dz; }
+    cross(v){ return this.crossVectors(this, v); }
+    crossVectors(a, b){ const ax = a.x, ay = a.y, az = a.z, bx = b.x, by = b.y, bz = b.z; this.x = ay * bz - az * by; this.y = az * bx - ax * bz; this.z = ax * by - ay * bx; return this; }
+    lerp(v, t){ this.x += (v.x - this.x) * t; this.y += (v.y - this.y) * t; this.z += (v.z - this.z) * t; return this; }
+    lerpVectors(a, b, t){ this.x = a.x + (b.x - a.x) * t; this.y = a.y + (b.y - a.y) * t; this.z = a.z + (b.z - a.z) * t; return this; }
+    equals(v){ return v.x === this.x && v.y === this.y && v.z === this.z; }
+    min(v){ this.x = Math.min(this.x, v.x); this.y = Math.min(this.y, v.y); this.z = Math.min(this.z, v.z); return this; }
+    max(v){ this.x = Math.max(this.x, v.x); this.y = Math.max(this.y, v.y); this.z = Math.max(this.z, v.z); return this; }
+    clampScalar(a, b){ this.x = clamp(this.x, a, b); this.y = clamp(this.y, a, b); this.z = clamp(this.z, a, b); return this; }
+    applyAxisAngle(axis, angle){ return this.applyQuaternion(new Quaternion().setFromAxisAngle(axis, angle)); }
+    applyEuler(e){ return this.applyQuaternion(new Quaternion().setFromEuler(e)); }
+    applyQuaternion(q){
+      const x = this.x, y = this.y, z = this.z, qx = q.x, qy = q.y, qz = q.z, qw = q.w;
+      const ix = qw * x + qy * z - qz * y, iy = qw * y + qz * x - qx * z, iz = qw * z + qx * y - qy * x, iw = -qx * x - qy * y - qz * z;
+      this.x = ix * qw + iw * -qx + iy * -qz - iz * -qy; this.y = iy * qw + iw * -qy + iz * -qx - ix * -qz; this.z = iz * qw + iw * -qz + ix * -qy - iy * -qx;
+      return this;
+    }
+    applyMatrix4(){ return this; }
+    project(){ return this; } unproject(){ return this; }
+    angleTo(v){ const d = Math.sqrt(this.lengthSq() * v.lengthSq()) || 1; return Math.acos(clamp(this.dot(v) / d, -1, 1)); }
+    toArray(){ return [this.x, this.y, this.z]; }
+    fromArray(a, o = 0){ this.x = a[o]; this.y = a[o + 1]; this.z = a[o + 2]; return this; }
+    setFromMatrixPosition(){ return this; }
+  }
+  class Quaternion {
+    constructor(x = 0, y = 0, z = 0, w = 1){ this.x = x; this.y = y; this.z = z; this.w = w; }
+    set(x, y, z, w){ this.x = x; this.y = y; this.z = z; this.w = w; return this; }
+    copy(q){ return this.set(q.x, q.y, q.z, q.w); } clone(){ return new Quaternion(this.x, this.y, this.z, this.w); }
+    setFromAxisAngle(a, ang){ const h = ang / 2, s = Math.sin(h); return this.set(a.x * s, a.y * s, a.z * s, Math.cos(h)); }
+    setFromEuler(e){
+      const c1 = Math.cos(e.x / 2), c2 = Math.cos(e.y / 2), c3 = Math.cos(e.z / 2), s1 = Math.sin(e.x / 2), s2 = Math.sin(e.y / 2), s3 = Math.sin(e.z / 2);
+      return this.set(s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 + s1 * s2 * c3, c1 * c2 * c3 - s1 * s2 * s3);
+    }
+    multiply(q){ return this.multiplyQuaternions(this, q); }
+    premultiply(q){ return this.multiplyQuaternions(q, this); }
+    invert(){ this.x *= -1; this.y *= -1; this.z *= -1; return this; } conjugate(){ return this.invert(); }
+    multiplyQuaternions(a, b){
+      const ax = a.x, ay = a.y, az = a.z, aw = a.w, bx = b.x, by = b.y, bz = b.z, bw = b.w;
+      return this.set(ax * bw + aw * bx + ay * bz - az * by, ay * bw + aw * by + az * bx - ax * bz, az * bw + aw * bz + ax * by - ay * bx, aw * bw - ax * bx - ay * by - az * bz);
+    }
+    slerp(q, t){ this.x += (q.x - this.x) * t; this.y += (q.y - this.y) * t; this.z += (q.z - this.z) * t; this.w += (q.w - this.w) * t; const l = Math.hypot(this.x, this.y, this.z, this.w) || 1; this.x /= l; this.y /= l; this.z /= l; this.w /= l; return this; }
+    normalize(){ const l = Math.hypot(this.x, this.y, this.z, this.w) || 1; this.x /= l; this.y /= l; this.z /= l; this.w /= l; return this; }
+    setFromRotationMatrix(){ return this; } setFromUnitVectors(){ return this; }
+  }
+  class Euler {
+    constructor(x = 0, y = 0, z = 0, order = 'XYZ'){ this.x = x; this.y = y; this.z = z; this.order = order; }
+    set(x, y, z, o){ this.x = x; this.y = y; this.z = z; if (o) this.order = o; return this; }
+    copy(e){ return this.set(e.x, e.y, e.z, e.order); } clone(){ return new Euler(this.x, this.y, this.z, this.order); }
+    setFromQuaternion(){ return this; }
+  }
+  const MathUtils = {
+    lerp: (a, b, t) => a + (b - a) * t, clamp, degToRad: d => d * Math.PI / 180, radToDeg: r => r * 180 / Math.PI,
+    randFloat: (a, b) => a + Math.random() * (b - a), randFloatSpread: r => r * (0.5 - Math.random()), randInt: (a, b) => a + Math.floor(Math.random() * (b - a + 1)),
+    smoothstep: (x, a, b) => { if (x <= a) return 0; if (x >= b) return 1; x = (x - a) / (b - a); return x * x * (3 - 2 * x); },
+    damp: (x, y, l, dt) => x + (y - x) * (1 - Math.exp(-l * dt)), euclideanModulo: (n, m) => ((n % m) + m) % m,
+    mapLinear: (x, a1, a2, b1, b2) => b1 + (x - a1) * (b2 - b1) / (a2 - a1), generateUUID: () => Math.random().toString(36).slice(2)
+  };
+  // ---- 曲線（CatmullRomCurve3：Three.js r128 と同じ centripetal の計算）----
+  function CubicPoly(){ let c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+    function init(x0, x1, t0, t1){ c0 = x0; c1 = t0; c2 = -3 * x0 + 3 * x1 - 2 * t0 - t1; c3 = 2 * x0 - 2 * x1 + t0 + t1; }
+    return { initCatmullRom(x0, x1, x2, x3, tension){ init(x1, x2, tension * (x2 - x0), tension * (x3 - x1)); },
+      initNonuniformCatmullRom(x0, x1, x2, x3, dt0, dt1, dt2){ let t1 = (x1 - x0) / dt0 - (x2 - x0) / (dt0 + dt1) + (x2 - x1) / dt1, t2 = (x2 - x1) / dt1 - (x3 - x1) / (dt1 + dt2) + (x3 - x2) / dt2; t1 *= dt1; t2 *= dt1; init(x1, x2, t1, t2); },
+      calc(t){ const t2 = t * t, t3 = t2 * t; return c0 + c1 * t + c2 * t2 + c3 * t3; } };
+  }
+  class Curve {
+    constructor(){ this.arcLengthDivisions = 200; this.cacheArcLengths = null; this.needsUpdate = false; }
+    getPoints(div = 5){ const p = []; for (let d = 0; d <= div; d++) p.push(this.getPoint(d / div)); return p; }
+    getSpacedPoints(div = 5){ const p = []; for (let d = 0; d <= div; d++) p.push(this.getPointAt(d / div)); return p; }
+    getLength(){ const l = this.getLengths(); return l[l.length - 1]; }
+    getLengths(div){
+      if (div === undefined) div = this.arcLengthDivisions;
+      if (this.cacheArcLengths && this.cacheArcLengths.length === div + 1 && !this.needsUpdate) return this.cacheArcLengths;
+      this.needsUpdate = false; const cache = []; let last = this.getPoint(0), sum = 0; cache.push(0);
+      for (let p = 1; p <= div; p++){ const cur = this.getPoint(p / div); sum += cur.distanceTo(last); cache.push(sum); last = cur; }
+      this.cacheArcLengths = cache; return cache;
+    }
+    updateArcLengths(){ this.needsUpdate = true; this.getLengths(); }
+    getUtoTmapping(u, distance){
+      const arc = this.getLengths(); const il = arc.length; const target = distance ? distance : u * arc[il - 1];
+      let low = 0, high = il - 1, i;
+      while (low <= high){ i = Math.floor(low + (high - low) / 2); const c = arc[i] - target; if (c < 0) low = i + 1; else if (c > 0) high = i - 1; else { high = i; break; } }
+      i = high; if (arc[i] === target) return i / (il - 1);
+      const before = arc[i], after = arc[i + 1], seg = after - before; const frac = (target - before) / seg;
+      return (i + frac) / (il - 1);
+    }
+    getPointAt(u, opt){ return this.getPoint(this.getUtoTmapping(u), opt); }
+    getTangent(t, opt){ const d = 0.0001; let t1 = t - d, t2 = t + d; if (t1 < 0) t1 = 0; if (t2 > 1) t2 = 1; const p1 = this.getPoint(t1), p2 = this.getPoint(t2); const tg = opt || new Vector3(); return tg.copy(p2).sub(p1).normalize(); }
+    getTangentAt(u, opt){ return this.getTangent(this.getUtoTmapping(u), opt); }
+  }
+  const tmp = new Vector3(), px = CubicPoly(), py = CubicPoly(), pz = CubicPoly();
+  class CatmullRomCurve3 extends Curve {
+    constructor(points = [], closed = false, curveType = 'centripetal', tension = 0.5){ super(); this.points = points; this.closed = closed; this.curveType = curveType; this.tension = tension; }
+    getPoint(t, opt = new Vector3()){
+      const point = opt, points = this.points, l = points.length;
+      const p = (l - (this.closed ? 0 : 1)) * t; let intPoint = Math.floor(p), weight = p - intPoint;
+      if (this.closed){ intPoint += intPoint > 0 ? 0 : (Math.floor(Math.abs(intPoint) / l) + 1) * l; }
+      else if (weight === 0 && intPoint === l - 1){ intPoint = l - 2; weight = 1; }
+      let p0, p3;
+      if (this.closed || intPoint > 0) p0 = points[(intPoint - 1) % l]; else { tmp.subVectors(points[0], points[1]).add(points[0]); p0 = tmp; }
+      const p1 = points[intPoint % l], p2 = points[(intPoint + 1) % l];
+      if (this.closed || intPoint + 2 < l) p3 = points[(intPoint + 2) % l]; else { p3 = new Vector3().subVectors(points[l - 1], points[l - 2]).add(points[l - 1]); }
+      if (this.curveType === 'centripetal' || this.curveType === 'chordal'){
+        const pow = this.curveType === 'chordal' ? 0.5 : 0.25;
+        let dt0 = Math.pow(p0.distanceToSquared(p1), pow), dt1 = Math.pow(p1.distanceToSquared(p2), pow), dt2 = Math.pow(p2.distanceToSquared(p3), pow);
+        if (dt1 < 1e-4) dt1 = 1.0; if (dt0 < 1e-4) dt0 = dt1; if (dt2 < 1e-4) dt2 = dt1;
+        px.initNonuniformCatmullRom(p0.x, p1.x, p2.x, p3.x, dt0, dt1, dt2); py.initNonuniformCatmullRom(p0.y, p1.y, p2.y, p3.y, dt0, dt1, dt2); pz.initNonuniformCatmullRom(p0.z, p1.z, p2.z, p3.z, dt0, dt1, dt2);
+      } else { px.initCatmullRom(p0.x, p1.x, p2.x, p3.x, this.tension); py.initCatmullRom(p0.y, p1.y, p2.y, p3.y, this.tension); pz.initCatmullRom(p0.z, p1.z, p2.z, p3.z, this.tension); }
+      point.set(px.calc(weight), py.calc(weight), pz.calc(weight));
+      return point;
+    }
+  }
+  class LineCurve3 extends Curve { constructor(a = new Vector3(), b = new Vector3()){ super(); this.v1 = a; this.v2 = b; } getPoint(t, o = new Vector3()){ return o.copy(this.v2).sub(this.v1).multiplyScalar(t).add(this.v1); } }
+  class QuadraticBezierCurve3 extends Curve {
+    constructor(a = new Vector3(), b = new Vector3(), c = new Vector3()){ super(); this.v0 = a; this.v1 = b; this.v2 = c; }
+    getPoint(t, o = new Vector3()){ const k = 1 - t; return o.set(k * k * this.v0.x + 2 * k * t * this.v1.x + t * t * this.v2.x, k * k * this.v0.y + 2 * k * t * this.v1.y + t * t * this.v2.y, k * k * this.v0.z + 2 * k * t * this.v1.z + t * t * this.v2.z); }
+  }
+  class Clock {
+    constructor(auto = true){ this.autoStart = auto; this.startTime = 0; this.oldTime = 0; this.elapsedTime = 0; this.running = false; }
+    start(){ this.startTime = performance.now(); this.oldTime = this.startTime; this.elapsedTime = 0; this.running = true; }
+    stop(){ this.getElapsedTime(); this.running = false; }
+    getElapsedTime(){ this.getDelta(); return this.elapsedTime; }
+    getDelta(){ let d = 0; if (this.autoStart && !this.running){ this.start(); return 0; } if (this.running){ const n = performance.now(); d = (n - this.oldTime) / 1000; this.oldTime = n; this.elapsedTime += d; } return d; }
+  }
+  class Color {
+    constructor(r, g, b){ this.r = 1; this.g = 1; this.b = 1; if (g === undefined && r !== undefined) this.set(r); else if (r !== undefined) { this.r = r; this.g = g; this.b = b; } }
+    set(v){ if (v && v.isColor) return this.copy(v); if (typeof v === 'number'){ this.setHex(v); } else if (typeof v === 'string'){ const m = /^#?([0-9a-f]{6})$/i.exec(v.trim()); if (m) this.setHex(parseInt(m[1], 16)); } return this; }
+    setHex(h){ h = Math.floor(h); this.r = (h >> 16 & 255) / 255; this.g = (h >> 8 & 255) / 255; this.b = (h & 255) / 255; return this; }
+    setRGB(r, g, b){ this.r = r; this.g = g; this.b = b; return this; }
+    setHSL(h, s, l){ const f = (n) => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; this.r = f(0); this.g = f(8); this.b = f(4); return this; }
+    copy(c){ this.r = c.r; this.g = c.g; this.b = c.b; return this; } clone(){ return new Color().copy(this); }
+    lerp(c, t){ this.r += (c.r - this.r) * t; this.g += (c.g - this.g) * t; this.b += (c.b - this.b) * t; return this; }
+    getHex(){ return (Math.round(this.r * 255) << 16) ^ (Math.round(this.g * 255) << 8) ^ Math.round(this.b * 255); }
+    getHexString(){ return ('000000' + this.getHex().toString(16)).slice(-6); }
+    getStyle(){ return '#' + this.getHexString(); }
+    offsetHSL(){ return this; } multiplyScalar(s){ this.r *= s; this.g *= s; this.b *= s; return this; }
+  }
+  Color.prototype.isColor = true;
+  // ---- 3Dの見た目：何もしない入れ物（位置・向き・大きさ・子ども だけは持ちます）----
+  class Object3D {
+    constructor(){ this.position = new Vector3(); this.rotation = new Euler(); this.scale = new Vector3(1, 1, 1); this.quaternion = new Quaternion(); this.children = []; this.parent = null; this.visible = true; this.userData = {}; this.layers = { set(){}, enable(){}, enableAll(){}, disable(){}, test(){ return true; } }; this.castShadow = false; this.receiveShadow = false; this.renderOrder = 0; this.matrix = {}; this.matrixWorld = {}; this.up = new Vector3(0, 1, 0); this.name = ''; }
+    add(...o){ o.forEach(c => { if (!c) return; if (c.parent) c.parent.remove(c); c.parent = this; this.children.push(c); }); return this; }
+    remove(...o){ o.forEach(c => { const i = this.children.indexOf(c); if (i >= 0){ this.children.splice(i, 1); c.parent = null; } }); return this; }
+    clear(){ this.children.slice().forEach(c => this.remove(c)); return this; }
+    traverse(f){ f(this); this.children.forEach(c => c.traverse(f)); }
+    traverseVisible(f){ if (!this.visible) return; f(this); this.children.forEach(c => c.traverseVisible(f)); }
+    lookAt(x, y, z){ const t = x && x.isVector3 ? x : new Vector3(x, y, z); this.__look = t.clone(); this.rotation.y = Math.atan2(t.x - this.position.x, t.z - this.position.z); }
+    // 親をたどった、おおよその世界の位置（回転は Y 軸だけ考えます）
+    getWorldPosition(o = new Vector3()){
+      o.copy(this.position); let p = this.parent;
+      while (p){ const ry = p.rotation ? p.rotation.y : 0, c = Math.cos(ry), s = Math.sin(ry); const x = o.x * p.scale.x, z = o.z * p.scale.z; o.set(x * c + z * s + p.position.x, o.y * p.scale.y + p.position.y, -x * s + z * c + p.position.z); p = p.parent; }
+      return o;
+    }
+    getWorldDirection(o = new Vector3()){ const ry = this.rotation.y; return o.set(Math.sin(ry), 0, Math.cos(ry)); }
+    getWorldQuaternion(o = new Quaternion()){ return o.copy(this.quaternion); }
+    updateMatrix(){} updateMatrixWorld(){} updateWorldMatrix(){}
+    clone(){ const c = new this.constructor(); c.position.copy(this.position); c.rotation.copy(this.rotation); c.scale.copy(this.scale); c.geometry = this.geometry; c.material = this.material; c.visible = this.visible; c.userData = Object.assign({}, this.userData); this.children.forEach(k => c.add(k.clone())); return c; }
+    rotateX(a){ this.rotation.x += a; return this; } rotateY(a){ this.rotation.y += a; return this; } rotateZ(a){ this.rotation.z += a; return this; }
+    translateX(d){ this.position.x += d; return this; } translateY(d){ this.position.y += d; return this; } translateZ(d){ this.position.z += d; return this; }
+    localToWorld(v){ return v.add(this.position); } worldToLocal(v){ return v.sub(this.position); }
+    attach(o){ return this.add(o); }
+    raycast(){}
+    getObjectByName(n){ if (this.name === n) return this; for (const c of this.children){ const r = c.getObjectByName(n); if (r) return r; } return undefined; }
+    getObjectById(){ return undefined; }
+  }
+  // タップした物を探す：2D版がそれぞれ window.__EDO2D_PICK(mouse, list) で答えます（無いときは、何にも当たりません）
+  class Raycaster {
+    constructor(){ this.mouse = new Vector2(); this.camera = null; this.ray = { origin:new Vector3(), direction:new Vector3(0, 0, -1) }; this.params = {}; this.far = Infinity; this.near = 0; }
+    setFromCamera(m, cam){ this.mouse.set(m.x, m.y); this.camera = cam; }
+    set(){ }
+    intersectObjects(list){ return typeof window.__EDO2D_PICK === 'function' ? (window.__EDO2D_PICK(this.mouse, list || [], this.camera) || []) : []; }
+    intersectObject(o){ return this.intersectObjects([o]); }
+  }
+  class Mesh extends Object3D { constructor(g, m){ super(); this.geometry = g || stub(); this.material = m || stub(); this.isMesh = true; } }
+  class InstancedMesh extends Object3D { constructor(g, m, n){ super(); this.geometry = g || stub(); this.material = m || stub(); this.count = n || 0; this.instanceMatrix = { needsUpdate:false, setUsage(){ return this; } }; this.instanceColor = null; this.isInstancedMesh = true; } setMatrixAt(){} getMatrixAt(){} setColorAt(){} getColorAt(){} dispose(){} }
+  class Group extends Object3D { constructor(){ super(); this.isGroup = true; } }
+  class Scene extends Object3D { constructor(){ super(); this.background = null; this.fog = null; this.isScene = true; } }
+  class Camera extends Object3D { constructor(fov, aspect, near, far){ super(); this.fov = fov; this.aspect = aspect; this.near = near; this.far = far; this.zoom = 1; } updateProjectionMatrix(){} }
+  // なんでも受けとって何もしない入れ物（ジオメトリ・マテリアル・ライト・テクスチャ など）
+  function stub(){
+    const tgt = function(){};
+    return new Proxy(tgt, {
+      get(t, k){
+        if (k in t) return t[k];
+        if (k === Symbol.toPrimitive) return () => 0;
+        if (k === 'then') return undefined;
+        if (k === 'clone') return () => stub();
+        if (k === 'isColor') return false;
+        if (k === 'array') return t.array || (t.array = new Float32Array(0));
+        if (k === 'count') return 0;
+        if (k === 'position') return t[k] = new Vector3();
+        if (k === 'color' || k === 'emissive') return t[k] = new Color();
+        if (k === 'attributes') return t[k] = new Proxy({}, { get(o, n){ return o[n] || (o[n] = stub()); } });
+        return t[k] = stub();
+      },
+      set(t, k, v){ t[k] = v; return true; },
+      apply(){ return stub(); },
+      construct(){ return stub(); }
+    });
+  }
+  class WebGLRenderer {
+    constructor(opt){
+      this.domElement = (opt && opt.canvas) || document.createElement('canvas');
+      this.domElement.className = 'edo2d-canvas';
+      if (!(opt && opt.canvas)) this.domElement.style.cssText = 'display:block;width:100%;height:100%';
+      this.shadowMap = { enabled:false, type:0 }; this.info = { render:{}, memory:{} }; this.capabilities = { isWebGL2:false, maxTextureSize:4096 };
+      this.outputEncoding = 0; this.toneMapping = 0; this.toneMappingExposure = 1; this.autoClear = true; this.__w = 0; this.__h = 0; this.__pr = 1;
+    }
+    setSize(w, h, style){ this.__w = w; this.__h = h; if (style !== false){ this.domElement.style.width = w + 'px'; this.domElement.style.height = h + 'px'; } this.__fit(); }
+    setPixelRatio(p){ this.__pr = Math.min(2, p || 1); this.__fit(); }
+    __fit(){ const c = this.domElement; const w = Math.round((this.__w || c.clientWidth || 1) * this.__pr), h = Math.round((this.__h || c.clientHeight || 1) * this.__pr); if (c.width !== w) c.width = w; if (c.height !== h) c.height = h; }
+    getPixelRatio(){ return this.__pr; } getSize(v = new Vector2()){ return v.set(this.__w, this.__h); }
+    render(scene, camera){ if (typeof window.__EDO2D_RENDER === 'function') window.__EDO2D_RENDER(this.domElement, scene, camera, this); }
+    setClearColor(){} clear(){} clearDepth(){} dispose(){} setAnimationLoop(f){ const loop = () => { if (!f) return; f(performance.now()); requestAnimationFrame(loop); }; if (f) requestAnimationFrame(loop); }
+    compile(){} forceContextLoss(){} getContext(){ return { isContextLost(){ return false; }, getExtension(){ return null; }, getParameter(){ return 0; } }; }   // ミニゲーム集の「WebGLが作れたか」の確認には、作れたと答えます（2Dで描くので） setScissorTest(){} setViewport(){} setScissor(){}
+  }
+  const base = {
+    __edo2d:true, REVISION:'128-2d',
+    Vector2, Vector3, Vector4:Vector3, Quaternion, Euler, MathUtils, Math:MathUtils, Color, Clock,
+    Curve, CatmullRomCurve3, LineCurve3, QuadraticBezierCurve3,
+    Object3D, Mesh, Group, Scene, Line:Mesh, LineSegments:Mesh, Points:Mesh, Sprite:Mesh, InstancedMesh, LOD:Group, Bone:Object3D,
+    PerspectiveCamera:Camera, OrthographicCamera:Camera, Camera,
+    WebGLRenderer, Raycaster,
+    DoubleSide:2, FrontSide:0, BackSide:1, PCFSoftShadowMap:2, PCFShadowMap:1, sRGBEncoding:3001, LinearEncoding:3000, ACESFilmicToneMapping:4, AdditiveBlending:2, NormalBlending:1, RepeatWrapping:1000, ClampToEdgeWrapping:1001, NearestFilter:1003, LinearFilter:1006
+  };
+  window.THREE = new Proxy(base, { get(t, k){ if (k in t) return t[k]; const S = function(){ return stub(); }; t[k] = S; return S; } });
+})();
+</script>
+    
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            font-family: 'Hiragino Kaku Gothic ProN', 'メイリオ', monospace, sans-serif;
+        }
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0d0d10;
+            color: #fff;
+            touch-action: none;
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 12px;
+        }
+        header {
+            background: #000;
+            border: 4px solid #fff;
+            border-radius: 8px;
+            padding: 8px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: auto;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.8);
+        }
+        .timer-box, .score-box {
+            font-size: 15px;
+            font-weight: bold;
+            color: #ffeb3b;
+            text-shadow: 1px 1px 0px #000;
+        }
+        .timer-box span, .score-box span {
+            color: #fff;
+            font-size: 20px;
+            margin-left: 6px;
+        }
+
+        footer {
+            background: #000;
+            border: 4px solid #fff;
+            border-radius: 8px;
+            padding: 10px;
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            box-shadow: 0 -4px 12px rgba(0,0,0,0.8);
+        }
+        .dq-box {
+            background: #000;
+            border: 2px solid #fff;
+            border-radius: 4px;
+            padding: 10px 12px;
+            min-height: 60px;
+            font-size: 14px;
+            line-height: 1.5;
+            color: #fff;
+            letter-spacing: 0.05em;
+            word-break: break-all;
+        }
+        
+        .inventory-container {
+            display: flex;
+            overflow-x: auto;
+            gap: 8px;
+            padding: 4px 2px;
+            scrollbar-width: thin;
+        }
+        .inventory-container::-webkit-scrollbar {
+            height: 4px;
+        }
+        .inventory-container::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 2px;
+        }
+        .item-card {
+            flex: 0 0 auto;
+            width: 68px;
+            height: 68px;
+            background: #111;
+            border: 2px solid #666;
+            border-radius: 6px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+        }
+        .item-card.selected {
+            border-color: #ffeb3b;
+            background: #332b00;
+            transform: translateY(-2px);
+            box-shadow: 0 0 8px rgba(255, 235, 59, 0.8);
+        }
+        .item-card .icon {
+            font-size: 24px;
+        }
+        .item-card .name {
+            font-size: 10px;
+            margin-top: 4px;
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            width: 90%;
+            color: #eee;
+        }
+
+        .modal-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 100;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            pointer-events: auto;
+            padding: 16px;
+        }
+        .modal-content {
+            background: #000;
+            border: 4px solid #fff;
+            border-radius: 8px;
+            width: 100%;
+            max-width: 440px;
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+        }
+        .modal-title {
+            font-size: 22px;
+            font-weight: bold;
+            color: #ffeb3b;
+            margin-bottom: 12px;
+            border-bottom: 2px solid #444;
+            padding-bottom: 8px;
+        }
+        .modal-body {
+            /* 【v116】脱出の説明文が読みやすいように、左揃えのまま少し大きく */
+            font-size: 16px;
+            line-height: 1.85;
+            margin-bottom: 18px;
+            text-align: left;
+            color: #eee;
+        }
+        /* 脱出のいきさつは、枠で囲って読みやすくします */
+        .escape-story {
+            text-align: left;
+            font-size: 16px;
+            line-height: 1.9;
+            background: rgba(255,255,255,.06);
+            border: 1px solid rgba(255,255,255,.18);
+            border-radius: 12px;
+            padding: 12px 14px;
+            margin: 8px 0 14px;
+        }
+        .modal-btn {
+            background: #ff9800;
+            color: #fff;
+            border: 2px solid #fff;
+            padding: 10px 24px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 20px;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #b26a00;
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+        .modal-btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #b26a00;
+        }
+
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 8px;
+            height: 8px;
+            border: 2px solid rgba(255,255,255,0.5);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        .item-pop-fx {
+            position: absolute;
+            font-size: 36px;
+            pointer-events: none;
+            z-index: 50;
+            transform: translate(-50%, -50%) scale(0.5);
+            animation: popFade 0.8s forwards ease-out;
+            text-shadow: 0 0 8px rgba(255, 255, 255, 0.8);
+        }
+
+        @keyframes popFade {
+            0% {
+                opacity: 0;
+                transform: translate(-50%, -50%) scale(0.3);
+            }
+            30% {
+                opacity: 1;
+                transform: translate(-50%, -70%) scale(1.2);
+            }
+            100% {
+                opacity: 0;
+                transform: translate(-50%, -100%) scale(1.0);
+            }
+        }
+    </style>
+
+<style id="edogawa-mini-common-modal-css">
+/* 江戸川双六：既存ミニゲームの開始／結果モーダルを同じCSSへ統一。モーダル自体は新規作成しない。 */
+/* 【ver1.0.13】カウントダウンはモーダルではないので、背景はぼかしません */
+#start-modal,#result-modal,#modal-overlay,#modal-intro,#modal-clear,#modal-gameover,#game-start-overlay,#game-over-overlay,#kingyo-result-screen{
+  backdrop-filter:blur(10px) !important;
+}
+#start-modal>div,#result-modal>div,#modal-overlay #modal-body,#modal-intro>div,#modal-clear>div,#modal-gameover>div,#game-start-overlay>div,#game-over-overlay>div,#kingyo-result-screen,
+#modal-overlay .modal-content,#modal-overlay .modal-dialog{
+  border:2px solid rgba(245,158,11,.60) !important;
+  border-radius:26px !important;
+  background:linear-gradient(160deg,#172554 0%,#0f172a 58%,#111827 100%) !important;
+  box-shadow:0 24px 70px rgba(0,0,0,.55) !important;
+}
+#start-modal button,#result-modal button,#modal-overlay button,#modal-intro button,#modal-clear button,#modal-gameover button,#game-start-overlay button,#game-over-overlay button,#kingyo-result-screen button{
+  border-radius:15px !important;
+  font-weight:900 !important;
+}
+.edogawa-common-result-info{
+  margin:12px 0 8px;padding:11px 12px;border-radius:15px;
+  background:rgba(2,8,23,.72);border:1px solid rgba(245,158,11,.28);
+  color:#e2e8f0;font-size:13px;line-height:1.65;font-weight:800;text-align:left;
+}
+.edogawa-common-result-info .r{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:7px 0}
+.edogawa-common-result-info .r+.r{border-top:1px solid rgba(148,163,184,.22)}
+.edogawa-common-result-info .k{font-size:12px;font-weight:900;color:#94a3b8;white-space:nowrap}
+.edogawa-common-result-info .v{font-weight:1000;white-space:nowrap;text-align:right}
+.edogawa-common-result-info .reward{color:#fcd34d;font-size:20px;font-weight:1000}
+.edogawa-common-result-info .money{color:#fbbf24;font-size:18px;font-weight:1000}
+.edogawa-common-result-info .delta{color:#cbd5e1;font-size:16px;font-weight:1000}
+.edogawa-common-result-info .delta.minus{color:#fb7185}
+.edogawa-common-result-info .who{font-size:11px;font-weight:800;color:#94a3b8;padding:7px 0 0;
+  border-top:1px solid rgba(148,163,184,.22);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+<style id="edo-noshift">footer{min-height:180px}#dq-text{min-height:66px}#inventory{min-height:76px}</style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    <div id="crosshair"></div>
+
+    <div id="ui-layer">
+        <header>
+            <div class="timer-box">制限時間: <span id="timer-val">60</span> 秒</div>
+            <div class="score-box">点数: <span id="score-val">100</span> 点</div>
+            <button id="btn-quit-game" onclick="EdogawaToiletGame.quitToMap()" style="pointer-events:auto;font-size:11px;font-weight:900;color:#fca5a5;background:rgba(15,23,42,0.9);border:1px solid rgba(244,63,94,0.4);border-radius:9999px;padding:4px 10px;">✕ ゲームをやめる</button>
+        </header>
+
+        <footer>
+            <div class="dq-box" id="dq-text"></div>
+            <div class="inventory-container" id="inventory"></div>
+        </footer>
+    </div>
+
+    <!-- Start Modal -->
+    <div class="modal-overlay" id="start-modal">
+        <div class="modal-content">
+            <div class="modal-title">公園トイレ脱出大作戦</div>
+            <div class="modal-body">
+                公園の個室トイレに入ったら鍵が壊れて閉じ込められた！<br><br>
+                <b>【ルール】</b><br>
+                ・画面を横スライドして個室内を360°見回す。<br>
+                ・落ちているアイテムをタップして拾う。<br>
+                ・手持ちアイテムを選択後、設備をタップして使用。<br>
+                ・間違ったアイテムの使用は <b>-5点</b>。<br>
+                ・現実的な脱出方法（全10パターン）が毎回ランダム生成！<br>
+                ・制限時間60秒以内に脱出せよ！
+            </div>
+            <button class="modal-btn" id="start-close-btn">閉じる (3)</button>
+        </div>
+    </div>
+
+    <!-- Result Modal -->
+    <div class="modal-overlay" id="result-modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-title" id="result-title">結果発表</div>
+            <div class="modal-body" id="result-body"></div>
+            <button class="modal-btn" id="result-close-btn">閉じる (5)</button>
+        </div>
+    </div>
+
+    <script>
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playTextSound() {
+            if (!audioCtx) return;
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(320, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.03, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.04);
+            } catch (e) {}
+        }
+
+        function playGetItemSound() {
+            if (!audioCtx) return;
+            try {
+                const notes = [261.63, 329.63, 392.00, 523.25];
+                notes.forEach((freq, idx) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, audioCtx.currentTime + idx * 0.08);
+                    gain.gain.setValueAtTime(0.1, audioCtx.currentTime + idx * 0.08);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + idx * 0.08 + 0.1);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(audioCtx.currentTime + idx * 0.08);
+                    osc.stop(audioCtx.currentTime + idx * 0.08 + 0.1);
+                });
+            } catch (e) {}
+        }
+
+        function playHintSound() {
+            if (!audioCtx) return;
+            try {
+                const notes = [
+                    {f: 987.77, t: 0, d: 0.12},
+                    {f: 1318.51, t: 0.1, d: 0.25}
+                ];
+                notes.forEach(n => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(n.f, audioCtx.currentTime + n.t);
+                    gain.gain.setValueAtTime(0.12, audioCtx.currentTime + n.t);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + n.t + n.d);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(audioCtx.currentTime + n.t);
+                    osc.stop(audioCtx.currentTime + n.t + n.d);
+                });
+            } catch (e) {}
+        }
+
+        function playFanfareSound() {
+            if (!audioCtx) return;
+            try {
+                const notes = [
+                    {f: 523.25, t: 0, d: 0.15},
+                    {f: 523.25, t: 0.15, d: 0.15},
+                    {f: 523.25, t: 0.3, d: 0.15},
+                    {f: 659.25, t: 0.45, d: 0.4},
+                    {f: 783.99, t: 0.85, d: 0.2},
+                    {f: 1046.50, t: 1.05, d: 0.6}
+                ];
+                notes.forEach(n => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(n.f, audioCtx.currentTime + n.t);
+                    gain.gain.setValueAtTime(0.12, audioCtx.currentTime + n.t);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + n.t + n.d);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(audioCtx.currentTime + n.t);
+                    osc.stop(audioCtx.currentTime + n.t + n.d);
+                });
+            } catch (e) {}
+        }
+
+        function playSirenSound() {
+            if (!audioCtx) return;
+            try {
+                const sirenOsc = audioCtx.createOscillator();
+                const sirenGain = audioCtx.createGain();
+                sirenOsc.type = 'sine';
+
+                const now = audioCtx.currentTime;
+                sirenGain.gain.setValueAtTime(0.15, now);
+                
+                for (let i = 0; i < 3; i++) {
+                    const startTime = now + i * 1.2;
+                    sirenOsc.frequency.setValueAtTime(600, startTime);
+                    sirenOsc.frequency.linearRampToValueAtTime(900, startTime + 0.6);
+                    sirenOsc.frequency.linearRampToValueAtTime(600, startTime + 1.2);
+                }
+
+                sirenGain.gain.exponentialRampToValueAtTime(0.001, now + 3.6);
+
+                sirenOsc.connect(sirenGain);
+                sirenGain.connect(audioCtx.destination);
+                sirenOsc.start(now);
+                sirenOsc.stop(now + 3.6);
+            } catch (e) {}
+        }
+
+        function playErrorSound() {
+            if (!audioCtx) return;
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+                osc.frequency.setValueAtTime(110, audioCtx.currentTime + 0.1);
+                gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.25);
+            } catch (e) {}
+        }
+
+        function playWaterSound(durationSec = 1.2) {
+            if (!audioCtx) return;
+            try {
+                const bufferSize = audioCtx.sampleRate * durationSec;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(1600, audioCtx.currentTime);
+                filter.frequency.linearRampToValueAtTime(300, audioCtx.currentTime + durationSec);
+
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(0.45, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + durationSec);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                noise.start();
+            } catch (e) {}
+        }
+
+        function playDoorOpenSound() {
+            if (!audioCtx) return;
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(120, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime + 0.5);
+                gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.5);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.5);
+            } catch (e) {}
+        }
+
+        let score = 100;
+        let timeLeft = 60;
+        let timerInterval = null;
+        let selectedItem = null;
+        let gameActive = false;
+        let typeTimeout = null;
+        let hasCanBeenPicked = false;
+        let lastTapTimestamp = 0;
+
+        let isDragging = false;
+        let isMove = false;
+        let startX = 0;
+        let startY = 0;
+        let previousMousePosition = { x: 0, y: 0 };
+
+        let isAnimatingCamera = false;
+        let isClimbedOnTank = false;
+        let defaultCamPos = new THREE.Vector3(0, 0.8, 0.2);
+        let defaultCamRotX = 0;
+
+        const ANGLE_DOOR = Math.PI;
+        const ANGLE_TOILET = 0;
+
+        const initialPossessions = [
+            { id: 'shout', name: '大声で叫ぶ', icon: '👄' },
+            { id: 'foot', name: '蹴る / 乗る', icon: '🦶' },
+            { id: 'phone', name: '充電切れスマホ', icon: '📱' },
+            { id: 'wallet', name: '財布と525円', icon: '👛' },
+            { id: 'clothes', name: '着ている衣類', icon: '👕' },
+            { id: 'sandals', name: '履いてるサンダル', icon: '🩴' }
+        ];
+
+        const roomItemDefs = [
+            { id: 'paper', name: 'トイレットペーパー', icon: '🧻' },
+            { id: 'can', name: '空き缶', icon: '🥫' },
+            { id: 'umbrella', name: '古びた傘', icon: '🌂' },
+            { id: 'roach', name: 'ゴキブリ', icon: '🪳' }
+        ];
+
+        let inventory = [];
+        let currentScenario = {};
+
+        const realisticScenarios = [
+            {
+                id: 1,
+                item: 'paper',
+                equip: 'door',
+                message: "トイレットペーパーの芯を平らに潰し、ドアと枠の隙間に押し込んだ！ラッチボルトが斜めから押されて押し込まれ、鍵が開いた！脱出成功！"
+            },
+            {
+                id: 2,
+                item: 'wallet',
+                equip: 'door',
+                message: "財布から厚みのある10円玉を取り出しドアの隙間に差し込んだ！ラッチボルトを滑らせて押し込むことに成功した！脱出成功！"
+            },
+            {
+                id: 3,
+                item: 'umbrella',
+                equip: 'door',
+                message: "古びた傘の細いワイヤー骨を伸ばしてドアの隙間に差し込んだ！ラッチ金具に引っ掛けて手前に引くと鍵が解除された！脱出成功！"
+            },
+            {
+                id: 4,
+                item: 'can',
+                equip: 'door',
+                specialRequirement: 'shout',
+                message: "空き缶でドアノブを「カンカン！」と強く叩きながら👄大声で「助けてー！」と叫んだ！外を通りかかった公園の清掃員が気づき扉を開けてくれた！脱出成功！"
+            },
+            {
+                id: 5,
+                item: 'can',
+                equip: 'skylight',
+                specialRequirement: 'foot',
+                message: "タンクのトイレットペーパーをあらかじめ退け、🦶タンクの上に乗った！持っていた空き缶で天窓のガラスを破り、外へ脱出した！"
+            },
+            {
+                id: 6,
+                item: 'foot',
+                equip: 'door',
+                message: "硬いサンダルを履いた足でドアの壊れた鍵金具付近を全力で蹴り飛ばした！老朽化した木製枠が破砕してドアが開いた！脱出成功！"
+            },
+            {
+                id: 7,
+                item: 'clothes',
+                equip: 'door',
+                message: "着ていたTシャツを固く縛り、ドアノブと枠に巻きつけて「てこの原理」で一気に引っ張った！固着していたラッチが外れてドアが開いた！"
+            },
+            {
+                id: 8,
+                item: 'wallet',
+                equip: 'crack',
+                message: "財布の硬貨の角を壁のヒビ割れに突っ込み、テコの原理で抉った！脆くなったコンクリートが大きく崩れ、人が通れる穴が開いた！脱出成功！"
+            },
+            {
+                id: 9,
+                item: 'umbrella',
+                equip: 'skylight',
+                message: "古びた傘のフック状の持ち手を高い天窓の金具に引っ掛け、体重をかけて引っ張った！固かった窓が開き、よじ登って脱出した！"
+            },
+            {
+                id: 10,
+                item: 'phone',
+                equip: 'skylight',
+                message: "充電切れスマホの端子を硬貨で一瞬ショートさせ、緊急電力でLEDフラッシュを天窓に向かって明滅！SOSに気づいた通行人に救助された！"
+            }
+        ];
+
+        function generateRandomScenario() {
+            return realisticScenarios[Math.floor(Math.random() * realisticScenarios.length)];
+        }
+
+        function setDQText(fullText, callback) {
+            const container = document.getElementById('dq-text');
+            container.innerText = '';
+            if (typeTimeout) clearTimeout(typeTimeout);
+
+            let index = 0;
+            function typeChar() {
+                if (index < fullText.length) {
+                    container.innerText += fullText.charAt(index);
+                    playTextSound();
+                    index++;
+                    typeTimeout = setTimeout(typeChar, 35);
+                } else {
+                    if (callback) callback();
+                }
+            }
+            typeChar();
+        }
+
+        function showItemPopFx(x, y, emoji) {
+            const el = document.createElement('div');
+            el.className = 'item-pop-fx';
+            el.innerText = emoji;
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+            document.body.appendChild(el);
+
+            setTimeout(() => {
+                if (el.parentNode) el.parentNode.removeChild(el);
+            }, 800);
+        }
+
+        let scene, camera, renderer;
+        let roomGroup = null;
+        let cameraAngleY = 0;
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        const interactiveMeshes = [];
+        
+        let roachGroup = null;
+        let roachLegs = [];
+        let trashBinMesh = null;
+        let doorGroupMesh = null;
+        let skylightMesh = null;
+        let flushLeverMesh = null;
+        let bidetSprayParticles = null;
+
+        let roachPosY = 1.0;
+        let roachPosZ = 0.3;
+        let roachAngle = 0;
+        let roachTargetAngle = 0;
+        let roachSpeed = 0.0018;
+        let aiTimer = 0;
+
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a1a1f);
+            scene.fog = new THREE.FogExp2(0x1a1a1f, 0.08);
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const roomLight = new THREE.PointLight(0xfff5e6, 1.2, 8);
+            roomLight.position.set(0, 2.1, 0);
+            roomLight.castShadow = true;
+            scene.add(roomLight);
+
+            const windowLight = new THREE.DirectionalLight(0x90caf9, 0.5);
+            windowLight.position.set(0, 2.0, -1.2);
+            scene.add(windowLight);
+
+            camera = new THREE.PerspectiveCamera(85, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.copy(defaultCamPos);
+
+            // 【ver1.0.6】高精細な端末ではアンチエイリアスを切ります
+            renderer = new THREE.WebGLRenderer({ antialias: (window.devicePixelRatio || 1) < 1.5 });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));   // 【ver1.0.6】2→1.25
+            renderer.shadowMap.enabled = true;
+            container.appendChild(renderer.domElement);
+
+            const dom = renderer.domElement;
+            dom.style.touchAction = 'none';
+
+            dom.addEventListener('pointerdown', onPointerDown);
+            dom.addEventListener('pointermove', onPointerMove);
+            dom.addEventListener('pointerup', onPointerUp);
+            dom.addEventListener('pointercancel', () => { isDragging = false; });
+            window.addEventListener('pointerup', () => { isDragging = false; });
+
+            resetRoom();
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function getTopInteractiveObject(obj) {
+            let curr = obj;
+            while (curr.parent && curr.parent !== scene && curr.parent !== roomGroup) {
+                curr = curr.parent;
+            }
+            return curr;
+        }
+
+        function createRoachGroup() {
+            const grp = new THREE.Group();
+            const darkBrownMat = new THREE.MeshStandardMaterial({ color: 0x1f0b02, roughness: 0.2 });
+
+            const rAbdomen = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), darkBrownMat);
+            rAbdomen.scale.set(0.9, 0.35, 1.7);
+            rAbdomen.position.y = 0.01;
+            grp.add(rAbdomen);
+
+            const rHead = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), darkBrownMat);
+            rHead.position.set(0, 0.005, 0.085);
+            grp.add(rHead);
+
+            const antMat = new THREE.MeshBasicMaterial({ color: 0x0a0301 });
+            const antCurve1 = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0, 0.01, 0.09),
+                new THREE.Vector3(0.04, 0.01, 0.16),
+                new THREE.Vector3(0.09, 0.01, 0.22)
+            ]);
+            const antCurve2 = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0, 0.01, 0.09),
+                new THREE.Vector3(-0.04, 0.01, 0.16),
+                new THREE.Vector3(-0.09, 0.01, 0.22)
+            ]);
+            grp.add(new THREE.Mesh(new THREE.TubeGeometry(antCurve1, 8, 0.003, 4, false), antMat));
+            grp.add(new THREE.Mesh(new THREE.TubeGeometry(antCurve2, 8, 0.003, 4, false), antMat));
+
+            const legMat = new THREE.MeshBasicMaterial({ color: 0x100501 });
+            roachLegs = [];
+            [-0.03, 0.0, 0.03].forEach((zPos) => {
+                const legR = new THREE.Group();
+                const partR = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.05), legMat);
+                partR.rotation.z = -Math.PI / 4;
+                partR.position.set(0.025, -0.005, 0);
+                legR.add(partR);
+                legR.position.set(0.02, -0.01, zPos);
+                grp.add(legR);
+                roachLegs.push(legR);
+
+                const legL = new THREE.Group();
+                const partL = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.05), legMat);
+                partL.rotation.z = Math.PI / 4;
+                partL.position.set(-0.025, -0.005, 0);
+                legL.add(partL);
+                legL.position.set(-0.02, -0.01, zPos);
+                grp.add(legL);
+                roachLegs.push(legL);
+            });
+
+            grp.userData = { id: 'roach', type: 'item', name: 'ゴキブリ' };
+            grp.traverse((child) => {
+                child.userData = { id: 'roach', type: 'item', name: 'ゴキブリ' };
+            });
+            return grp;
+        }
+
+        function buildRoom() {
+            const rw = 2.4, rh = 2.4, rd = 2.6;
+
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.8 });
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0x445555, roughness: 0.5 });
+            const ceilMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.9 });
+
+            // --- 扉の外側に広がる暗いグレーの廊下＆うっすら並ぶ他の個室トイレの3Dモデル ---
+            const hallwayGroup = new THREE.Group();
+            const darkFloorMat = new THREE.MeshStandardMaterial({ color: 0x1f2128, roughness: 0.6 });
+            const darkWallMat = new THREE.MeshStandardMaterial({ color: 0x16171d, roughness: 0.8 });
+            const stallDoorMat = new THREE.MeshStandardMaterial({ color: 0x2a282f, roughness: 0.7 });
+            const stallFrameMat = new THREE.MeshStandardMaterial({ color: 0x121216, roughness: 0.9 });
+            const stallMetalMat = new THREE.MeshStandardMaterial({ color: 0x555555, metalness: 0.8, roughness: 0.3 });
+
+            // 廊下の床・天井・奥壁
+            const hFloor = new THREE.Mesh(new THREE.PlaneGeometry(10, 8), darkFloorMat);
+            hFloor.rotation.x = -Math.PI / 2;
+            hFloor.position.set(0, 0, 4.5);
+            hallwayGroup.add(hFloor);
+
+            const hCeil = new THREE.Mesh(new THREE.PlaneGeometry(10, 8), darkWallMat);
+            hCeil.rotation.x = Math.PI / 2;
+            hCeil.position.set(0, rh, 4.5);
+            hallwayGroup.add(hCeil);
+
+            const hBackWall = new THREE.Mesh(new THREE.PlaneGeometry(10, rh), darkWallMat);
+            hBackWall.position.set(0, rh/2, 3.8);
+            hBackWall.rotation.y = Math.PI;
+            hallwayGroup.add(hBackWall);
+
+            // 廊下用のほのかな明かり
+            const hallwayLight = new THREE.PointLight(0xfff0dd, 0.6, 6);
+            hallwayLight.position.set(0, 2.2, 2.8);
+            hallwayGroup.add(hallwayLight);
+
+            // うっすら並ぶ他の個室トイレ扉群 (Z = 3.75 に並列配置)
+            [-2.5, -1.2, 1.2, 2.5].forEach((xPos, idx) => {
+                const stall = new THREE.Group();
+                
+                const frame = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.9, 0.04), stallFrameMat);
+                frame.position.y = 0.95;
+                stall.add(frame);
+                
+                const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.84, 1.84, 0.03), stallDoorMat);
+                doorPanel.position.set(0, 0.95, -0.01);
+                stall.add(doorPanel);
+                
+                const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 12), stallMetalMat);
+                knob.position.set(-0.32, 0.95, -0.04);
+                stall.add(knob);
+
+                const indicatorMat = new THREE.MeshStandardMaterial({ 
+                    color: idx % 2 === 0 ? 0xd32f2f : 0x388e3c, 
+                    roughness: 0.3 
+                });
+                const indicator = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.02), indicatorMat);
+                indicator.position.set(-0.32, 1.05, -0.03);
+                stall.add(indicator);
+
+                stall.position.set(xPos, 0, 3.75);
+                hallwayGroup.add(stall);
+            });
+
+            roomGroup.add(hallwayGroup);
+
+            // --- 個室内の壁（前面壁はドア枠に合わせて繰り抜き分割） ---
+            const backWall = new THREE.Mesh(new THREE.PlaneGeometry(rw, rh), wallMat);
+            backWall.position.set(0, rh/2, -rd/2);
+            roomGroup.add(backWall);
+
+            // 前面壁（前面左・前面右・前面上部の3パーツで開口部を作成）
+            const frontWallLeft = new THREE.Mesh(new THREE.PlaneGeometry(0.725, 1.95), wallMat);
+            frontWallLeft.position.set(-0.8375, 0.975, rd/2);
+            frontWallLeft.rotation.y = Math.PI;
+            roomGroup.add(frontWallLeft);
+
+            const frontWallRight = new THREE.Mesh(new THREE.PlaneGeometry(0.725, 1.95), wallMat);
+            frontWallRight.position.set(0.8375, 0.975, rd/2);
+            frontWallRight.rotation.y = Math.PI;
+            roomGroup.add(frontWallRight);
+
+            const frontWallTop = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.45), wallMat);
+            frontWallTop.position.set(0, 2.175, rd/2);
+            frontWallTop.rotation.y = Math.PI;
+            roomGroup.add(frontWallTop);
+
+            const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(rd, rh), wallMat);
+            leftWall.position.set(-rw/2, rh/2, 0);
+            leftWall.rotation.y = Math.PI / 2;
+            roomGroup.add(leftWall);
+
+            const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(rd, rh), wallMat);
+            rightWall.position.set(rw/2, rh/2, 0);
+            rightWall.rotation.y = -Math.PI / 2;
+            roomGroup.add(rightWall);
+
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(rw, rd), floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            roomGroup.add(floor);
+
+            const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(rw, rd), ceilMat);
+            ceiling.position.y = rh;
+            ceiling.rotation.x = Math.PI / 2;
+            roomGroup.add(ceiling);
+
+            // Poster Canvas Texture
+            const canvasP = document.createElement('canvas');
+            canvasP.width = 256; canvasP.height = 320;
+            const ctxP = canvasP.getContext('2d');
+            ctxP.fillStyle = '#ffffff'; ctxP.fillRect(0, 0, 256, 320);
+            ctxP.lineWidth = 6; ctxP.strokeStyle = '#00aa44'; ctxP.strokeRect(8, 8, 240, 304);
+            ctxP.fillStyle = '#00aa44'; ctxP.font = 'bold 22px sans-serif'; ctxP.textAlign = 'center';
+            ctxP.fillText('トイレは', 128, 55);
+            ctxP.fillText('キレイに', 128, 95);
+            ctxP.fillText('使いましょう！', 128, 135);
+            ctxP.fillStyle = '#e53935'; ctxP.font = '40px sans-serif';
+            ctxP.fillText('🧹✨', 128, 200);
+            ctxP.fillStyle = '#333333'; ctxP.font = 'bold 18px sans-serif';
+            ctxP.fillText('江戸川区', 128, 275);
+            
+            const posterTex = new THREE.CanvasTexture(canvasP);
+            const posterMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.5, 0.65),
+                new THREE.MeshStandardMaterial({ map: posterTex, roughness: 0.4 })
+            );
+            posterMesh.position.set(-1.19, 1.25, -0.4);
+            posterMesh.rotation.y = Math.PI / 2;
+            posterMesh.userData = { id: 'poster', type: 'equipment', name: '江戸川区の張り紙' };
+            roomGroup.add(posterMesh);
+            interactiveMeshes.push(posterMesh);
+
+            roachGroup = createRoachGroup();
+            roomGroup.add(roachGroup);
+            interactiveMeshes.push(roachGroup);
+            updateRoachPose();
+
+            // --- 便座・便器本体（toilet） ---
+            const toiletGroup = new THREE.Group();
+            const toiletMat = new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.2 });
+            const seatMat = new THREE.MeshStandardMaterial({ color: 0xe0e0e0, roughness: 0.3 });
+
+            const bowlShape = new THREE.Shape();
+            bowlShape.moveTo(-0.22, -0.26);
+            bowlShape.lineTo(0.22, -0.26);
+            bowlShape.lineTo(0.22, 0.0);
+            bowlShape.absarc(0, 0.0, 0.22, 0, Math.PI, false);
+            bowlShape.lineTo(-0.22, -0.26);
+
+            const bowlGeo = new THREE.ExtrudeGeometry(bowlShape, {
+                depth: 0.24,
+                bevelEnabled: true,
+                bevelSegments: 3,
+                steps: 1,
+                bevelSize: 0.02,
+                bevelThickness: 0.02
+            });
+            bowlGeo.rotateX(Math.PI / 2);
+            const bowlMesh = new THREE.Mesh(bowlGeo, toiletMat);
+            bowlMesh.position.set(0, 0.44, 0.1);
+            bowlMesh.castShadow = true;
+            toiletGroup.add(bowlMesh);
+
+            const seatShape = new THREE.Shape();
+            seatShape.moveTo(-0.22, -0.24);
+            seatShape.lineTo(0.22, -0.24);
+            seatShape.lineTo(0.22, 0.0);
+            seatShape.absarc(0, 0.0, 0.22, 0, Math.PI, false);
+            seatShape.lineTo(-0.22, -0.24);
+
+            const seatHole = new THREE.Path();
+            seatHole.moveTo(-0.13, -0.16);
+            seatHole.lineTo(0.13, -0.16);
+            seatHole.lineTo(0.13, 0.0);
+            seatHole.absarc(0, 0.0, 0.13, 0, Math.PI, false);
+            seatHole.lineTo(-0.13, -0.16);
+            seatShape.holes.push(seatHole);
+
+            const seatGeo = new THREE.ExtrudeGeometry(seatShape, {
+                depth: 0.03,
+                bevelEnabled: true,
+                bevelSegments: 2,
+                steps: 1,
+                bevelSize: 0.01,
+                bevelThickness: 0.01
+            });
+            seatGeo.rotateX(Math.PI / 2);
+            const seatMesh = new THREE.Mesh(seatGeo, seatMat);
+            seatMesh.position.set(0, 0.48, 0.1);
+            toiletGroup.add(seatMesh);
+
+            const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.4, 16), toiletMat);
+            base.position.y = 0.2;
+            toiletGroup.add(base);
+
+            const panel = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.22), seatMat);
+            panel.position.set(0.28, 0.48, 0.05);
+            toiletGroup.add(panel);
+
+            toiletGroup.position.set(0, 0, -0.8);
+            toiletGroup.userData = { id: 'toilet', type: 'equipment', name: '洋式便座' };
+            toiletGroup.traverse(c => c.userData = { id: 'toilet', type: 'equipment', name: '洋式便座' });
+            roomGroup.add(toiletGroup);
+            interactiveMeshes.push(toiletGroup);
+
+            // --- タンク部分（tank） ---
+            const tankGroup = new THREE.Group();
+            const tankMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.52, 0.22), toiletMat);
+            tankMesh.castShadow = true;
+            tankGroup.add(tankMesh);
+
+            tankGroup.position.set(0, 0.68, -0.98);
+            tankGroup.userData = { id: 'tank', type: 'equipment', name: 'トイレタンク' };
+            tankGroup.traverse(c => c.userData = { id: 'tank', type: 'equipment', name: 'トイレタンク' });
+            roomGroup.add(tankGroup);
+            interactiveMeshes.push(tankGroup);
+
+            // Flush Lever Handle & Large Invisible Hitbox
+            const leverGroup = new THREE.Group();
+            const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, metalness: 0.95, roughness: 0.1 });
+            
+            const leverBase = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.02, 16), chromeMat);
+            leverBase.rotation.z = Math.PI / 2;
+            leverGroup.add(leverBase);
+
+            const leverRod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.12, 12), chromeMat);
+            leverRod.rotation.z = Math.PI / 2;
+            leverRod.position.x = 0.06;
+            leverGroup.add(leverRod);
+
+            const hitGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
+            const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+            const leverHitbox = new THREE.Mesh(hitGeo, hitMat);
+            leverHitbox.position.set(0.05, 0, 0);
+            leverGroup.add(leverHitbox);
+
+            leverGroup.position.set(0.26, 0.82, -0.92);
+            leverGroup.userData = { id: 'flush', type: 'equipment', name: 'トイレの流しレバー' };
+            leverGroup.traverse(c => c.userData = { id: 'flush', type: 'equipment', name: 'トイレの流しレバー' });
+            roomGroup.add(leverGroup);
+            interactiveMeshes.push(leverGroup);
+            flushLeverMesh = leverGroup;
+
+            // Bidet Spray Particles
+            const particleCount = 60;
+            const pGeo = new THREE.BufferGeometry();
+            const pPos = new Float32Array(particleCount * 3);
+            for (let i = 0; i < particleCount * 3; i++) pPos[i] = 0;
+            pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+            
+            const bidetPMat = new THREE.PointsMaterial({
+                color: 0x66ccff,
+                size: 0.03,
+                transparent: true,
+                opacity: 0.8
+            });
+            bidetSprayParticles = new THREE.Points(pGeo, bidetPMat);
+            bidetSprayParticles.position.set(0, 0.48, -0.65);
+            bidetSprayParticles.visible = false;
+            roomGroup.add(bidetSprayParticles);
+
+            // Toilet Paper
+            const paperGroup = new THREE.Group();
+            const paperMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+            const pRoll1 = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.1, 16), paperMat);
+            pRoll1.position.set(-0.1, 1.0, -0.98);
+            const pRoll2 = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.1, 16), paperMat);
+            pRoll2.position.set(-0.1, 1.1, -0.98);
+            paperGroup.add(pRoll1);
+            paperGroup.add(pRoll2);
+            paperGroup.userData = { id: 'paper', type: 'item', name: 'トイレットペーパー' };
+            paperGroup.traverse(c => c.userData = { id: 'paper', type: 'item', name: 'トイレットペーパー' });
+            roomGroup.add(paperGroup);
+            interactiveMeshes.push(paperGroup);
+
+            const trashGroup = new THREE.Group();
+            const binMat = new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.6 });
+            const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.45, 16, 1, true), binMat);
+            bin.position.y = 0.225;
+            trashGroup.add(bin);
+
+            const canMat = new THREE.MeshStandardMaterial({ color: 0xe53935, metalness: 0.7 });
+            const canInside = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.14, 12), canMat);
+            canInside.position.set(0.04, 0.2, 0);
+            canInside.rotation.z = 0.4;
+            canInside.name = "canInsideObj";
+            trashGroup.add(canInside);
+
+            trashGroup.position.set(-0.85, 0.0, -0.85);
+            trashGroup.userData = { id: 'trashbin', type: 'equipment', name: '屑入れ' };
+            trashGroup.traverse(c => c.userData = { id: 'trashbin', type: 'equipment', name: '屑入れ' });
+            roomGroup.add(trashGroup);
+            interactiveMeshes.push(trashGroup);
+            trashBinMesh = trashGroup;
+
+            // Door Knob
+            doorGroupMesh = new THREE.Group();
+            doorGroupMesh.position.set(0.42, 0, 1.25);
+
+            const doorFrame = new THREE.Mesh(
+                new THREE.BoxGeometry(0.95, 1.95, 0.05),
+                new THREE.MeshStandardMaterial({ color: 0x4e342e, roughness: 0.8 })
+            );
+            doorFrame.position.set(-0.42, 0.975, 0);
+            doorGroupMesh.add(doorFrame);
+
+            const knobGroup = new THREE.Group();
+            const metalMat = new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.9, roughness: 0.15 });
+
+            const knobPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.015, 16), metalMat);
+            knobPlate.rotation.x = Math.PI / 2;
+            knobGroup.add(knobPlate);
+
+            const knobNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.04, 16), metalMat);
+            knobNeck.rotation.x = Math.PI / 2;
+            knobNeck.position.z = -0.02;
+            knobGroup.add(knobNeck);
+
+            const knobBall = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 16), metalMat);
+            knobBall.position.z = -0.05;
+            knobGroup.add(knobBall);
+
+            knobGroup.position.set(-0.80, 1.0, -0.03);
+            knobGroup.name = "doorLockObj";
+            doorGroupMesh.add(knobGroup);
+
+            doorGroupMesh.userData = { id: 'door', type: 'equipment', name: '鍵付き扉' };
+            doorGroupMesh.traverse(c => c.userData = { id: 'door', type: 'equipment', name: '鍵付き扉' });
+            roomGroup.add(doorGroupMesh);
+            interactiveMeshes.push(doorGroupMesh);
+
+            // Skylight
+            const skylightGroup = new THREE.Group();
+            const frame = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 0.06), new THREE.MeshStandardMaterial({ color: 0x212121 }));
+            const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.26), new THREE.MeshStandardMaterial({ color: 0x81d4fa, transparent: true, opacity: 0.7 }));
+            glass.position.z = 0.031;
+            skylightGroup.add(frame);
+            skylightGroup.add(glass);
+
+            skylightGroup.position.set(0, 2.05, -1.27);
+            skylightGroup.userData = { id: 'skylight', type: 'equipment', name: '天窓' };
+            roomGroup.add(skylightGroup);
+            interactiveMeshes.push(skylightGroup);
+            skylightMesh = skylightGroup;
+
+            // Crack (⚡️形状の壁傷・広域判定)
+            const crackGroup = new THREE.Group();
+            const crackDarkMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+
+            const crackPath = [
+                new THREE.Vector3(0, 0.35, 0),
+                new THREE.Vector3(0.03, 0.20, 0),
+                new THREE.Vector3(-0.02, 0.05, 0),
+                new THREE.Vector3(0.04, -0.12, 0),
+                new THREE.Vector3(-0.01, -0.32, 0)
+            ];
+
+            for (let i = 0; i < crackPath.length - 1; i++) {
+                const p1 = crackPath[i];
+                const p2 = crackPath[i + 1];
+                const dist = p1.distanceTo(p2);
+                const segGeo = new THREE.BoxGeometry(0.015, dist, 0.015);
+                const segMesh = new THREE.Mesh(segGeo, crackDarkMat);
+
+                const mid = p1.clone().add(p2).multiplyScalar(0.5);
+                segMesh.position.copy(mid);
+
+                const angle = Math.atan2(p2.x - p1.x, p2.y - p1.y);
+                segMesh.rotation.z = -angle;
+                crackGroup.add(segMesh);
+            }
+
+            const subPath1 = [new THREE.Vector3(0.03, 0.20, 0), new THREE.Vector3(0.08, 0.12, 0)];
+            const distSub1 = subPath1[0].distanceTo(subPath1[1]);
+            const subMesh1 = new THREE.Mesh(new THREE.BoxGeometry(0.01, distSub1, 0.01), crackDarkMat);
+            subMesh1.position.copy(subPath1[0].clone().add(subPath1[1]).multiplyScalar(0.5));
+            subMesh1.rotation.z = -Math.atan2(subPath1[1].x - subPath1[0].x, subPath1[1].y - subPath1[0].y);
+            crackGroup.add(subMesh1);
+
+            const subPath2 = [new THREE.Vector3(-0.02, 0.05, 0), new THREE.Vector3(-0.07, -0.02, 0)];
+            const distSub2 = subPath2[0].distanceTo(subPath2[1]);
+            const subMesh2 = new THREE.Mesh(new THREE.BoxGeometry(0.01, distSub2, 0.01), crackDarkMat);
+            subMesh2.position.copy(subPath2[0].clone().add(subPath2[1]).multiplyScalar(0.5));
+            subMesh2.rotation.z = -Math.atan2(subPath2[1].x - subPath2[0].x, subPath2[1].y - subPath2[0].y);
+            crackGroup.add(subMesh2);
+
+            const crackHitGeo = new THREE.BoxGeometry(0.5, 0.8, 0.2);
+            const crackHitMat = new THREE.MeshBasicMaterial({ visible: false });
+            const crackHitbox = new THREE.Mesh(crackHitGeo, crackHitMat);
+            crackGroup.add(crackHitbox);
+
+            crackGroup.position.set(1.18, 1.1, 0.2);
+            crackGroup.rotation.y = -Math.PI / 2;
+            crackGroup.userData = { id: 'crack', type: 'equipment', name: '壁のヒビ割れ' };
+            crackGroup.traverse(c => c.userData = { id: 'crack', type: 'equipment', name: '壁のヒビ割れ' });
+            roomGroup.add(crackGroup);
+            interactiveMeshes.push(crackGroup);
+
+            // Umbrella
+            const umbGroup = new THREE.Group();
+            const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.75), new THREE.MeshStandardMaterial({ color: 0x9e9e9e }));
+            const canopy = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.45, 8), new THREE.MeshStandardMaterial({ color: 0x1b5e20 }));
+            canopy.position.y = 0.12;
+            umbGroup.add(shaft);
+            umbGroup.add(canopy);
+            umbGroup.position.set(0.85, 0.35, -0.75);
+            umbGroup.rotation.z = -0.3;
+            umbGroup.userData = { id: 'umbrella', type: 'item', name: '古びた傘' };
+            umbGroup.traverse(c => c.userData = { id: 'umbrella', type: 'item', name: '古びた傘' });
+            roomGroup.add(umbGroup);
+            interactiveMeshes.push(umbGroup);
+        }
+
+        function updateRoachPose() {
+            if (!roachGroup) return;
+
+            roachGroup.position.set(-1.18, roachPosY, roachPosZ);
+
+            const up = new THREE.Vector3(1, 0, 0);
+            const dir = new THREE.Vector3(0, Math.sin(roachAngle), Math.cos(roachAngle)).normalize();
+            const right = new THREE.Vector3().crossVectors(up, dir).normalize();
+
+            const rotMatrix = new THREE.Matrix4();
+            rotMatrix.makeBasis(right, up, dir);
+
+            roachGroup.quaternion.setFromRotationMatrix(rotMatrix);
+        }
+
+        function triggerBidetSpray() {
+            if (!bidetSprayParticles) return;
+            bidetSprayParticles.visible = true;
+
+            let startTime = Date.now();
+            let duration = 1000;
+
+            function animateSpray() {
+                let now = Date.now();
+                let p = (now - startTime) / duration;
+
+                if (p < 1.0) {
+                    const pos = bidetSprayParticles.geometry.attributes.position.array;
+                    for (let i = 0; i < 60; i++) {
+                        pos[i * 3 + 0] = (Math.random() - 0.5) * 0.12;
+                        pos[i * 3 + 1] = Math.random() * 0.4 * (1 - p);
+                        pos[i * 3 + 2] = Math.random() * 0.5 * (1 - p);
+                    }
+                    bidetSprayParticles.geometry.attributes.position.needsUpdate = true;
+                    requestAnimationFrame(animateSpray);
+                } else {
+                    bidetSprayParticles.visible = false;
+                }
+            }
+            animateSpray();
+        }
+
+        function triggerFlushLeverAnimation() {
+            if (!flushLeverMesh) return;
+            playWaterSound(1.2);
+
+            let startTime = Date.now();
+            let duration = 1200;
+
+            function animateLever() {
+                let p = (Date.now() - startTime) / duration;
+                if (p < 1.0) {
+                    let angle = Math.sin(p * Math.PI) * (-Math.PI / 4);
+                    flushLeverMesh.rotation.z = angle;
+                    requestAnimationFrame(animateLever);
+                } else {
+                    flushLeverMesh.rotation.z = 0;
+                }
+            }
+            animateLever();
+        }
+
+        function onPointerDown(e) {
+            if (!gameActive || isAnimatingCamera) return;
+            initAudio();
+            isDragging = true;
+            isMove = false;
+            previousMousePosition = { x: e.clientX, y: e.clientY };
+            startX = e.clientX;
+            startY = e.clientY;
+
+            if (e.target && e.target.setPointerCapture) {
+                try { e.target.setPointerCapture(e.pointerId); } catch(err){}
+            }
+        }
+
+        function onPointerMove(e) {
+            if (!isDragging || !gameActive || isAnimatingCamera) return;
+
+            const deltaX = e.clientX - previousMousePosition.x;
+            const deltaY = e.clientY - previousMousePosition.y;
+
+            if (Math.abs(e.clientX - startX) > 5 || Math.abs(e.clientY - startY) > 5) {
+                isMove = true;
+            }
+
+            if (isClimbedOnTank) {
+                if (Math.abs(deltaY) > 15) {
+                    isDragging = false;
+                    resetCameraFromClimb();
+                    setDQText("タンクの上から降りて元の位置に戻った。");
+                    return;
+                }
+                return;
+            }
+
+            cameraAngleY += deltaX * 0.005;
+            camera.rotation.set(defaultCamRotX, cameraAngleY, 0, 'YXZ');
+
+            previousMousePosition = { x: e.clientX, y: e.clientY };
+        }
+
+        function onPointerUp(e) {
+            if (!gameActive || isAnimatingCamera) return;
+
+            if (e.target && e.target.releasePointerCapture && e.target.hasPointerCapture && e.target.hasPointerCapture(e.pointerId)) {
+                try { e.target.releasePointerCapture(e.pointerId); } catch(err){}
+            }
+            isDragging = false;
+
+            const now = Date.now();
+            if (now - lastTapTimestamp < 200) return;
+            lastTapTimestamp = now;
+
+            const activeSelectedItem = selectedItem;
+
+            if (isClimbedOnTank && !isMove) {
+                const clientX = e.clientX || startX;
+                const clientY = e.clientY || startY;
+                mouse.x = (clientX / window.innerWidth) * 2 - 1;
+                mouse.y = -(clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObjects(interactiveMeshes, true);
+
+                if (intersects.length > 0) {
+                    const topObj = getTopInteractiveObject(intersects[0].object);
+                    if (topObj && topObj.userData && topObj.userData.id === 'skylight') {
+                        if (activeSelectedItem) {
+                            showItemPopFx(clientX, clientY, activeSelectedItem.icon);
+                        }
+                        handleObjectTap(topObj);
+                        clearSelectedItem();
+                        return;
+                    }
+                }
+                resetCameraFromClimb();
+                setDQText("タンクの上から降りて元の位置に戻った。");
+                clearSelectedItem();
+                return;
+            }
+
+            if (!isMove) {
+                const clientX = e.clientX || startX;
+                const clientY = e.clientY || startY;
+
+                if (activeSelectedItem) {
+                    showItemPopFx(clientX, clientY, activeSelectedItem.icon);
+                }
+
+                if (activeSelectedItem && activeSelectedItem.id === 'roach') {
+                    const idx = inventory.findIndex(i => i.id === 'roach');
+                    if (idx > -1) inventory.splice(idx, 1);
+                    clearSelectedItem();
+
+                    if (roachGroup && !roachGroup.parent) {
+                        roomGroup.add(roachGroup);
+                        interactiveMeshes.push(roachGroup);
+                    }
+                    roachPosY = 1.0; roachPosZ = 0.3;
+                    updateRoachPose();
+
+                    setDQText("🪳 ゴキブリを壁に逃がした！");
+                    return;
+                }
+                
+                mouse.x = (clientX / window.innerWidth) * 2 - 1;
+                mouse.y = -(clientY / window.innerHeight) * 2 + 1;
+
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObjects(interactiveMeshes, true);
+
+                if (intersects.length > 0) {
+                    const topObj = getTopInteractiveObject(intersects[0].object);
+                    if (topObj && topObj.userData && topObj.userData.id) {
+                        handleObjectTap(topObj);
+                    }
+                }
+
+                if (activeSelectedItem) {
+                    clearSelectedItem();
+                }
+            }
+        }
+
+        function clearSelectedItem() {
+            selectedItem = null;
+            updateInventoryUI();
+        }
+
+        function safeRemoveObject(topObj) {
+            if (topObj.parent) {
+                topObj.parent.remove(topObj);
+            }
+            const toRemove = [];
+            topObj.traverse((child) => {
+                toRemove.push(child);
+            });
+            toRemove.push(topObj);
+
+            for (let i = interactiveMeshes.length - 1; i >= 0; i--) {
+                if (toRemove.includes(interactiveMeshes[i])) {
+                    interactiveMeshes.splice(i, 1);
+                }
+            }
+        }
+
+        function handleObjectTap(topObj) {
+            const data = topObj.userData;
+
+            if (data.type === 'item') {
+                if (selectedItem) {
+                    setDQText(`【${selectedItem.name}】を持っている状態では他のアイテムは拾えない。選択を解除しよう。`);
+                    return;
+                }
+
+                const itemData = roomItemDefs.find(i => i.id === data.id);
+                if (itemData) {
+                    if (!inventory.some(i => i.id === itemData.id)) {
+                        inventory.unshift(itemData);
+                        updateInventoryUI();
+                        playGetItemSound();
+                        
+                        safeRemoveObject(topObj);
+                        setDQText(`${itemData.name}を手に入れた！`);
+                    }
+                }
+            } else if (data.type === 'equipment') {
+                if (data.id === 'trashbin') {
+                    if (!hasCanBeenPicked) {
+                        if (selectedItem) {
+                            setDQText(`【${selectedItem.name}】を持っている状態では屑入れの中身を拾えない。選択を解除しよう。`);
+                            return;
+                        }
+
+                        hasCanBeenPicked = true;
+                        const canItem = roomItemDefs.find(i => i.id === 'can');
+                        if (canItem && !inventory.some(i => i.id === 'can')) {
+                            inventory.unshift(canItem);
+                            updateInventoryUI();
+                            playGetItemSound();
+
+                            const innerCan = trashBinMesh.getObjectByName("canInsideObj");
+                            if (innerCan) trashBinMesh.remove(innerCan);
+
+                            setDQText("屑入れの中の空き缶を手に入れた！");
+                        }
+                    } else {
+                        if (!selectedItem) {
+                            setDQText("屑入れの中はもう空っぽだ。");
+                        } else {
+                            checkAction(selectedItem.id, data.id);
+                        }
+                    }
+                    return;
+                }
+
+                if (data.id === 'flush') {
+                    triggerFlushLeverAnimation();
+                    if (!selectedItem) {
+                        setDQText('トイレの流しレバーを倒した！ザザーッと水が流れる。');
+                    } else {
+                        checkAction(selectedItem.id, data.id);
+                    }
+                    return;
+                }
+
+                if (data.id === 'tank') {
+                    if (selectedItem && selectedItem.id === 'foot') {
+                        const hasPaperInRoom = interactiveMeshes.some(obj => obj.userData && obj.userData.id === 'paper');
+                        if (hasPaperInRoom) {
+                            playErrorSound();
+                            score = Math.max(0, score - 5);
+                            updateScoreUI();
+                            setDQText("タンクの上にトイレットペーパーが邪魔で足場にできない！（-5点）");
+                            return;
+                        } else {
+                            animateClimbTankView(() => {
+                                playGetItemSound();
+                                setDQText("タンクの上に乗って天窓を見上げてみた（上下スライドで降ります）。");
+                            });
+                            return;
+                        }
+                    } else if (selectedItem) {
+                        checkAction(selectedItem.id, 'tank');
+                        return;
+                    } else {
+                        setDQText("洋式トイレのタンクだ。高くて頑丈そうだ。");
+                        return;
+                    }
+                }
+
+                if (data.id === 'toilet') {
+                    if (selectedItem) {
+                        if (selectedItem.id === 'roach') {
+                            playErrorSound();
+                            setDQText("生き物を大切にしましょう（-5点）");
+                            score = Math.max(0, score - 5);
+                            updateScoreUI();
+                            return;
+                        } else if (selectedItem.id === 'shout' || selectedItem.id === 'foot') {
+                            playErrorSound();
+                            setDQText("汚いので嫌です（-5点）");
+                            score = Math.max(0, score - 5);
+                            updateScoreUI();
+                            return;
+                        } else {
+                            playErrorSound();
+                            setDQText("トイレにゴミを捨てたらダメです！（-5点）");
+                            score = Math.max(0, score - 5);
+                            updateScoreUI();
+                            return;
+                        }
+                    } else {
+                        triggerBidetSpray();
+                        setDQText("あっ！冷たい！ウォシュレットの水が急に噴き出してきた！");
+                        return;
+                    }
+                }
+
+                if (!selectedItem) {
+                    if (data.id === 'poster') {
+                        setDQText('「トイレはキレイに使いましょう！江戸川区」と書かれた張り紙だ。');
+                    } else {
+                        setDQText(`${data.name}だ。手持ちのアイテムを使って何かできそうだ。`);
+                    }
+                } else {
+                    checkAction(selectedItem.id, data.id);
+                }
+            }
+        }
+
+        function checkAction(itemId, equipId) {
+            if (itemId === currentScenario.item && equipId === currentScenario.equip) {
+                triggerEscapeSequence(true, currentScenario.message);
+            } else {
+                if (equipId === currentScenario.equip) {
+                    playHintSound();
+                    score = Math.max(0, score - 5);
+                    updateScoreUI();
+                    setDQText("ん？ここは怪しいな！もっと違うことをしてみよう（-5点）");
+                } else {
+                    playErrorSound();
+                    score = Math.max(0, score - 5);
+                    updateScoreUI();
+                    const wrongMsgs = [
+                        "これは意味がない…。（-5点）",
+                        "これをどうしろと？（-5点）",
+                        "これは違う！（-5点）",
+                        "全くダメだ…。（-5点）",
+                        "無駄な抵抗のようだ。（-5点）",
+                        "ビクともしない。（-5点）",
+                        "何も起きそうにない。（-5点）",
+                        "使い方を間違えている。（-5点）",
+                        "お手上げだ…。（-5点）",
+                        "筋違いな気がする。（-5点）"
+                    ];
+                    setDQText(wrongMsgs[Math.floor(Math.random() * wrongMsgs.length)]);
+                }
+            }
+        }
+
+        function animateClimbTankView(onComplete) {
+            isAnimatingCamera = true;
+            isClimbedOnTank = true;
+            let startTime = Date.now();
+            let duration = 800;
+
+            let startPos = camera.position.clone();
+            let targetPos = new THREE.Vector3(0, 1.45, -0.6);
+
+            let startRotX = defaultCamRotX;
+            let targetRotX = 0.55;
+
+            let startCamAngle = cameraAngleY;
+            let normAngle = ((cameraAngleY % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+            let diff = ANGLE_TOILET - normAngle;
+            if (diff > Math.PI) diff -= Math.PI * 2;
+            if (diff < -Math.PI) diff += Math.PI * 2;
+            let targetCamAngle = cameraAngleY + diff;
+
+            function step() {
+                let now = Date.now();
+                let progress = Math.min(1.0, (now - startTime) / duration);
+                let ease = 1 - Math.pow(1 - progress, 3);
+
+                camera.position.lerpVectors(startPos, targetPos, ease);
+                defaultCamRotX = startRotX + (targetRotX - startRotX) * ease;
+                cameraAngleY = startCamAngle + (targetCamAngle - startCamAngle) * ease;
+                camera.rotation.set(defaultCamRotX, cameraAngleY, 0, 'YXZ');
+
+                if (progress < 1.0) {
+                    requestAnimationFrame(step);
+                } else {
+                    isAnimatingCamera = false;
+                    if (onComplete) onComplete();
+                }
+            }
+            step();
+        }
+
+        function resetCameraFromClimb() {
+            isAnimatingCamera = true;
+            isClimbedOnTank = false;
+            let startTime = Date.now();
+            let duration = 800;
+
+            let startPos = camera.position.clone();
+            let startRotX = defaultCamRotX;
+
+            function step() {
+                let now = Date.now();
+                let progress = Math.min(1.0, (now - startTime) / duration);
+                let ease = 1 - Math.pow(1 - progress, 3);
+
+                camera.position.lerpVectors(startPos, defaultCamPos, ease);
+                defaultCamRotX = startRotX + (0 - startRotX) * ease;
+                camera.rotation.set(defaultCamRotX, cameraAngleY, 0, 'YXZ');
+
+                if (progress < 1.0) {
+                    requestAnimationFrame(step);
+                } else {
+                    isAnimatingCamera = false;
+                }
+            }
+            step();
+        }
+
+        function updateInventoryUI() {
+            const container = document.getElementById('inventory');
+            container.innerHTML = '';
+
+            inventory.forEach(item => {
+                const card = document.createElement('div');
+                card.className = 'item-card' + (selectedItem && selectedItem.id === item.id ? ' selected' : '');
+                card.innerHTML = `
+                    <div class="icon">${item.icon}</div>
+                    <div class="name">${item.name}</div>
+                `;
+
+                card.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (isAnimatingCamera) return;
+                    initAudio();
+                    if (selectedItem && selectedItem.id === item.id) {
+                        selectedItem = null;
+                        setDQText(`${item.name}の選択を解除した。`);
+                    } else {
+                        selectedItem = item;
+                        setDQText(`${item.name}を選択した。設備をタップしよう。`);
+                    }
+                    updateInventoryUI();
+                });
+
+                container.appendChild(card);
+            });
+        }
+
+        function updateScoreUI() {
+            document.getElementById('score-val').innerText = score;
+        }
+
+        function updateTimerUI() {
+            document.getElementById('timer-val').innerText = timeLeft;
+        }
+
+        function triggerEscapeSequence(isSuccess, detailMessage) {
+            gameActive = false;
+            clearInterval(timerInterval);
+            isAnimatingCamera = true;
+            isClimbedOnTank = false;
+
+            let targetCamAngleY = ANGLE_DOOR;
+            
+            let normAngle = ((cameraAngleY % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+            let diff = targetCamAngleY - normAngle;
+            if (diff > Math.PI) diff -= Math.PI * 2;
+            if (diff < -Math.PI) diff += Math.PI * 2;
+            
+            let finalAngleTarget = cameraAngleY + diff;
+
+            let startTime = Date.now();
+            let startAngle = cameraAngleY;
+            let startCamPos = camera.position.clone();
+            let duration = 1000;
+
+            function animateCameraToDoorFront() {
+                let now = Date.now();
+                let progress = Math.min(1.0, (now - startTime) / duration);
+                let ease = 1 - Math.pow(1 - progress, 3);
+                
+                cameraAngleY = startAngle + (finalAngleTarget - startAngle) * ease;
+                camera.position.lerpVectors(startCamPos, defaultCamPos, ease);
+                defaultCamRotX = defaultCamRotX * (1 - ease);
+                camera.rotation.set(defaultCamRotX, cameraAngleY, 0, 'YXZ');
+
+                if (progress < 1.0) {
+                    requestAnimationFrame(animateCameraToDoorFront);
+                } else {
+                    playDoorOpenSound();
+                    
+                    const lockObj = doorGroupMesh.getObjectByName("doorLockObj");
+                    if (lockObj) lockObj.position.x = -1.2;
+
+                    let doorOpenStart = Date.now();
+                    let doorOpenDuration = 900;
+
+                    function animateDoorSwing() {
+                        let p = Math.min(1.0, (Date.now() - doorOpenStart) / doorOpenDuration);
+                        let e = 1 - Math.pow(1 - p, 3);
+
+                        if (doorGroupMesh) {
+                            doorGroupMesh.rotation.y = Math.PI * 0.45 * e;
+                        }
+
+                        if (p < 1.0) {
+                            requestAnimationFrame(animateDoorSwing);
+                        } else {
+                            setTimeout(() => {
+                                isAnimatingCamera = false;
+                                endGame(isSuccess, detailMessage);
+                            }, 300);
+                        }
+                    }
+                    
+                    animateDoorSwing();
+                }
+            }
+
+            animateCameraToDoorFront();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (roachGroup && gameActive && !isAnimatingCamera && roachGroup.parent) {
+                aiTimer++;
+                if (aiTimer > 75) {
+                    aiTimer = 0;
+                    roachTargetAngle += (Math.random() - 0.5) * Math.PI * 0.9;
+                }
+
+                roachAngle += (roachTargetAngle - roachAngle) * 0.06;
+
+                roachPosZ += Math.cos(roachAngle) * roachSpeed;
+                roachPosY += Math.sin(roachAngle) * roachSpeed;
+
+                roachPosZ = THREE.MathUtils.clamp(roachPosZ, -0.1, 0.8);
+                roachPosY = THREE.MathUtils.clamp(roachPosY, 0.6, 1.85);
+
+                updateRoachPose();
+
+                const legWiggle = Math.sin(Date.now() * 0.02) * 0.2;
+                roachLegs.forEach((leg, i) => {
+                    leg.rotation.z = (i % 2 === 0 ? legWiggle : -legWiggle);
+                });
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function resetRoom() {
+            if (roomGroup) {
+                scene.remove(roomGroup);
+            }
+            interactiveMeshes.length = 0;
+            roomGroup = new THREE.Group();
+            scene.add(roomGroup);
+            buildRoom();
+        }
+
+        function startGame() {
+            resetRoom();
+            currentScenario = generateRandomScenario();
+
+            score = 100;
+            timeLeft = 60;
+            selectedItem = null;
+            hasCanBeenPicked = false;
+            gameActive = true;
+            isAnimatingCamera = false;
+            isClimbedOnTank = false;
+            defaultCamRotX = 0;
+
+            if (doorGroupMesh) doorGroupMesh.rotation.y = 0;
+            camera.position.copy(defaultCamPos);
+
+            inventory = JSON.parse(JSON.stringify(initialPossessions));
+
+            updateScoreUI();
+            updateTimerUI();
+            updateInventoryUI();
+            setDQText("鍵が壊れてしまい閉じ込められてしまったようだ。");
+
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                if (!gameActive) return;
+                timeLeft--;
+                updateTimerUI();
+
+                if (timeLeft <= 0) {
+                    triggerEscapeSequence(false, "制限時間が過ぎてしまった！");
+                }
+            }, 1000);
+        }
+
+        function endGame(isSuccess, detailMessage) {
+            const resultModal = document.getElementById('result-modal');
+            const resultTitle = document.getElementById('result-title');
+            const resultBody = document.getElementById('result-body');
+            const closeBtn = document.getElementById('result-close-btn');
+
+            let finalScore = score;
+
+            if (isSuccess) {
+                playFanfareSound();
+                finalScore += 100;
+                resultTitle.innerText = "脱出成功！ 🎉";
+                resultTitle.style.color = "#4caf50";
+                resultBody.innerHTML = `
+                    <div style="font-size: 18px; margin-bottom: 8px; color: #4caf50;"><b>【見事に脱出できた！】</b></div>
+                    <div class="escape-story">${detailMessage}</div>
+                    脱出成功ボーナス: <b style="color: #4caf50;">+100点</b><br>
+                    最終獲得スコア: <b style="font-size: 24px; color: #ffeb3b;">${finalScore} 点</b>
+                `;
+            } else {
+                playSirenSound();
+                finalScore -= 100;
+                resultTitle.innerText = "脱出失敗… 👮";
+                resultTitle.style.color = "#f44336";
+                resultBody.innerHTML = `
+                    <div style="font-size: 48px; text-align: center; margin-bottom: 6px;">👮</div>
+                    <div style="color: #ff5252; font-size: 18px; font-weight: bold; margin-bottom: 10px;">「何をしてたんですか！」</div>
+                    <div class="escape-story">時間切れで警察官に発見され、怪しまれて捕まってしまった！</div>
+                    タイムオーバーペナルティ: <b style="color: #ff5252;">-100点</b><br>
+                    最終獲得スコア: <b style="font-size: 24px; color: #ffeb3b;">${finalScore} 点</b>
+                `;
+            }
+
+            resultModal.style.display = 'flex';
+
+            // 【v89での修正】これまでは結果モーダルを閉じたあとに賞金を親へ返して
+            // いたため、「○○点 × ￥100」の加算がモーダルに出ないまま終わっていました。
+            // また、モーダルを自分で消してから150ミリ秒後に閉じていたので、
+            // あみだくじの前にゲーム画面が一瞬見えていました。
+            // 結果を出した時点で賞金を返し、閉じるのは親にまかせます。
+            // 【v116】脱出のいきさつは、双六の「結果発表」にも出します。
+            const story = String(isSuccess ? (detailMessage || '')
+                : '時間切れで警察官に発見され、怪しまれて捕まってしまった！')
+                .replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').trim();
+            const head = isSuccess ? '【見事に脱出できた！】' : '【脱出失敗…】';
+            const bonus = isSuccess ? '脱出成功ボーナス ＋100点' : 'タイムオーバーペナルティ －100点';
+            try {
+                window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_RESULT', game: 'toilet',
+                    delta: finalScore * 100, prize: finalScore * 100, score: finalScore,
+                    success: !!isSuccess, seconds: isSuccess ? Math.max(0, 60 - timeLeft) : 0,
+                    story: story, storyHead: head,
+                    detail: `${head}\n${story}\n\n${bonus}\n最終スコア ${finalScore}点 × ￥100` }, '*');
+            } catch (e) {}
+
+            const closeToMap = () => {
+                try { window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_CLOSE', game: 'toilet' }, '*'); } catch (e) {}
+            };
+
+            let autoCloseSec = 5;
+            closeBtn.innerText = `閉じる (${autoCloseSec})`;
+
+            const autoCloseInterval = setInterval(() => {
+                autoCloseSec--;
+                if (autoCloseSec > 0) {
+                    closeBtn.innerText = `閉じる (${autoCloseSec})`;
+                } else {
+                    clearInterval(autoCloseInterval);
+                    closeToMap();
+                }
+            }, 1000);
+
+            closeBtn.onclick = () => {
+                clearInterval(autoCloseInterval);
+                closeToMap();
+            };
+        }
+
+        window.EdogawaToiletGame = {
+            quitToMap() {
+                try { window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_CLOSE', game: 'toilet' }, '*'); } catch (e) {}
+            }
+        };
+        window.addEventListener('message', (ev) => {
+            if (ev.data && ev.data.type === 'EDOGAWA_MINIGAME_QUIT') {
+                window.EdogawaToiletGame.quitToMap();
+            }
+        });
+
+        window.onload = () => {
+            init3D();
+            animate();
+
+            const startModal = document.getElementById('start-modal');
+            const startBtn = document.getElementById('start-close-btn');
+            let startCount = 3;
+
+            const startTimer = setInterval(() => {
+                startCount--;
+                if (startCount > 0) {
+                    startBtn.innerText = `閉じる (${startCount})`;
+                } else {
+                    clearInterval(startTimer);
+                    startModal.style.display = 'none';
+                    startGame();
+                }
+            }, 1000);
+
+            startBtn.onclick = () => {
+                initAudio();
+                clearInterval(startTimer);
+                startModal.style.display = 'none';
+                startGame();
+            };
+        };
+    </script>
+
+
+
+<script id="edogawa-toilet-2d">
+// ============================================================================
+// 【2D版】公園トイレ脱出大作戦：Three.js を使わず、Canvas 2D で個室の中を描きます（低スペックのスマホ向け）
+//   ・遊び方（横スライドで見回す・落ちている物をタップで拾う・持ち物を選んで設備をタップ・10通りの脱出・60秒・点数）は 3D版の処理をそのまま動かします
+//     （Three.js の代わりに three2d-shim。物の位置・カメラの向きは 3D版と同じ）
+//   ・壁・床・天井・扉・便器・タンク・紙・屑入れ・天窓・ヒビ・傘・張り紙・ゴキブリを、カメラから見た平らな絵として描きます
+//   ・タップした物は、画面の上での「物の中心からの近さ」で決めます（window.__EDO2D_PICK）
+// ============================================================================
+(function(){
+  const FOV = 85;
+  let W = 1, H = 1, F = 1, CAM = null;
+  function setCam(){
+    const p = camera.position, a = camera.rotation.y || 0, pt = camera.rotation.x || 0;
+    const r = { x:Math.cos(a), y:0, z:-Math.sin(a) }, f0 = { x:-Math.sin(a), y:0, z:-Math.cos(a) };
+    const f = { x:f0.x * Math.cos(pt), y:Math.sin(pt), z:f0.z * Math.cos(pt) };
+    const u = { x:-f0.x * Math.sin(pt), y:Math.cos(pt), z:-f0.z * Math.sin(pt) };
+    CAM = { p:{ x:p.x, y:p.y, z:p.z }, r, f, u };
+    F = (H / 2) / Math.tan(FOV * Math.PI / 360);
+  }
+  function toCam(x, y, z){ const c = CAM, dx = x - c.p.x, dy = y - c.p.y, dz = z - c.p.z; return { x:dx * c.r.x + dy * c.r.y + dz * c.r.z, y:dx * c.u.x + dy * c.u.y + dz * c.u.z, z:dx * c.f.x + dy * c.f.y + dz * c.f.z }; }
+  const NEAR = 0.04;
+  function scr(c){ return { x:W / 2 + c.x / c.z * F, y:H / 2 - c.y / c.z * F }; }
+  // 3Dの多角形（世界の座標）→ カメラの前だけに切って → 画面に描く
+  function poly(g, pts, fill, stroke, lw){
+    let cs = pts.map(p => toCam(p[0], p[1], p[2]));
+    const out = [];
+    for (let i = 0; i < cs.length; i++){
+      const a = cs[i], b = cs[(i + 1) % cs.length];
+      if (a.z >= NEAR) out.push(a);
+      if ((a.z >= NEAR) !== (b.z >= NEAR)){ const t = (NEAR - a.z) / (b.z - a.z); out.push({ x:a.x + (b.x - a.x) * t, y:a.y + (b.y - a.y) * t, z:NEAR }); }
+    }
+    if (out.length < 3) return false;
+    g.beginPath(); out.forEach((c, i) => { const s = scr(c); if (i) g.lineTo(s.x, s.y); else g.moveTo(s.x, s.y); }); g.closePath();
+    if (fill){ g.fillStyle = fill; g.fill(); }
+    if (stroke){ g.strokeStyle = stroke; g.lineWidth = lw || 1; g.stroke(); }
+    return true;
+  }
+  function line(g, a, b, color, w){
+    let A = toCam(a[0], a[1], a[2]), B = toCam(b[0], b[1], b[2]);
+    if (A.z < NEAR && B.z < NEAR) return;
+    if (A.z < NEAR){ const t = (NEAR - A.z) / (B.z - A.z); A = { x:A.x + (B.x - A.x) * t, y:A.y + (B.y - A.y) * t, z:NEAR }; }
+    if (B.z < NEAR){ const t = (NEAR - B.z) / (A.z - B.z); B = { x:B.x + (A.x - B.x) * t, y:B.y + (A.y - B.y) * t, z:NEAR }; }
+    const s = scr(A), e = scr(B); g.strokeStyle = color; g.lineWidth = w || 1; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(e.x, e.y); g.stroke();
+  }
+  function depth(x, y, z){ return toCam(x, y, z).z; }
+  // 円（水平・y の高さ）を多角形で
+  function ringY(cx, y, cz, rx, rz, n){ const a = []; for (let i = 0; i < (n || 18); i++){ const t = i / (n || 18) * Math.PI * 2; a.push([cx + Math.cos(t) * rx, y, cz + Math.sin(t) * rz]); } return a; }
+  // 円柱（縦）を、カメラに向いた面だけで
+  function cylinder(g, cx, cz, y0, y1, r0, r1, side, top){
+    poly(g, ringY(cx, y0, cz, r0, r0, 14).concat(ringY(cx, y1, cz, r1, r1, 14).reverse()).slice(0, 0), null);
+    // 横の面：カメラから見た左右の端を結んだ帯
+    const c = toCam(cx, (y0 + y1) / 2, cz); const ang = Math.atan2(cz - CAM.p.z, cx - CAM.p.x) + Math.PI / 2;
+    const ex = Math.cos(ang), ez = Math.sin(ang);
+    poly(g, [[cx - ex * r0, y0, cz - ez * r0], [cx + ex * r0, y0, cz + ez * r0], [cx + ex * r1, y1, cz + ez * r1], [cx - ex * r1, y1, cz - ez * r1]], side);
+    if (top) poly(g, ringY(cx, y1, cz, r1, r1, 16), top, 'rgba(0,0,0,.25)', 1);
+    return c;
+  }
+  const inScene = o => { let p = o; while (p){ if (p === scene) return true; p = p.parent; } return false; };
+  const wp = o => o.getWorldPosition(new THREE.Vector3());
+  // 扉：ちょうつがい（groupの位置）のまわりに回します
+  function doorPt(lx, ly, lz){ const gpos = doorGroupMesh.position, th = doorGroupMesh.rotation.y || 0; return [gpos.x + lx * Math.cos(th) + lz * Math.sin(th), ly, gpos.z - lx * Math.sin(th) + lz * Math.cos(th)]; }
+  const CRACK = [[0, 0.35], [0.05, 0.18], [-0.04, 0.02], [0.06, -0.12], [0, -0.3], [0.04, -0.4]];
+
+  window.__EDO2D_RENDER = function(cv){
+    W = cv.clientWidth || window.innerWidth; H = cv.clientHeight || window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    if (cv.width !== Math.round(W * dpr)) cv.width = Math.round(W * dpr);
+    if (cv.height !== Math.round(H * dpr)) cv.height = Math.round(H * dpr);
+    if (!camera || !scene) return;
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    setCam();
+    g.fillStyle = '#1a1a1f'; g.fillRect(0, 0, W, H);
+    const RW = 1.2, RH = 2.4, RD = 1.3, now = Date.now();
+    // 扉の外（廊下・ほかの個室の扉）：扉が開いたときに見えます
+    poly(g, [[-5, 0, 1.3], [5, 0, 1.3], [5, 0, 8.5], [-5, 0, 8.5]], '#1f2128');
+    poly(g, [[-5, 0, 3.8], [5, 0, 3.8], [5, RH, 3.8], [-5, RH, 3.8]], '#16171d');
+    [-2.5, -1.2, 1.2, 2.5].forEach(x => { poly(g, [[x - 0.45, 0, 3.75], [x + 0.45, 0, 3.75], [x + 0.45, 1.9, 3.75], [x - 0.45, 1.9, 3.75]], '#2a282f', '#121216', 2); });
+    // 部屋：床・天井・4つの壁（壁は少しずつ色を変えて、向きがわかるように）
+    poly(g, [[-RW, 0, -RD], [RW, 0, -RD], [RW, 0, RD], [-RW, 0, RD]], '#445555');
+    for (let i = -2; i <= 2; i++) line(g, [i * 0.48, 0.001, -RD], [i * 0.48, 0.001, RD], 'rgba(0,0,0,.18)', 1);
+    for (let i = -2; i <= 2; i++) line(g, [-RW, 0.001, i * 0.52], [RW, 0.001, i * 0.52], 'rgba(0,0,0,.18)', 1);
+    poly(g, [[-RW, RH, -RD], [RW, RH, -RD], [RW, RH, RD], [-RW, RH, RD]], '#222222');
+    poly(g, [[-RW, 0, -RD], [RW, 0, -RD], [RW, RH, -RD], [-RW, RH, -RD]], '#7d7d7d', 'rgba(0,0,0,.35)', 1.5);   // 奥（便器の壁）
+    poly(g, [[-RW, 0, RD], [-RW, 0, -RD], [-RW, RH, -RD], [-RW, RH, RD]], '#737373', 'rgba(0,0,0,.35)', 1.5);   // 左
+    poly(g, [[RW, 0, -RD], [RW, 0, RD], [RW, RH, RD], [RW, RH, -RD]], '#6b6b6b', 'rgba(0,0,0,.35)', 1.5);       // 右
+    // 手前の壁（扉のまわり）
+    poly(g, [[-RW, 0, RD], [-0.475, 0, RD], [-0.475, 1.95, RD], [-RW, 1.95, RD]], '#777777');
+    poly(g, [[0.475, 0, RD], [RW, 0, RD], [RW, 1.95, RD], [0.475, 1.95, RD]], '#777777');
+    poly(g, [[-RW, 1.95, RD], [RW, 1.95, RD], [RW, RH, RD], [-RW, RH, RD]], '#777777');
+    // 天井の明かり
+    poly(g, ringY(0, RH - 0.01, 0, 0.22, 0.22, 16), '#fff5e6');
+    // 物（遠いものから）
+    const items = [];
+    const add = (d, f) => items.push({ d, f });
+    // 天窓
+    const sk = typeof skylightMesh !== 'undefined' && skylightMesh ? skylightMesh : null;
+    add(depth(0, 2.05, -1.27), () => { poly(g, [[-0.275, 1.875, -1.27], [0.275, 1.875, -1.27], [0.275, 2.225, -1.27], [-0.275, 2.225, -1.27]], '#212121'); poly(g, [[-0.23, 1.92, -1.26], [0.23, 1.92, -1.26], [0.23, 2.18, -1.26], [-0.23, 2.18, -1.26]], '#81d4fa'); line(g, [-0.15, 2.15, -1.255], [0.05, 1.95, -1.255], 'rgba(255,255,255,.6)', 2); });
+    // 張り紙（左の壁）
+    add(depth(-1.19, 1.25, -0.4), () => {
+      poly(g, [[-1.19, 0.925, -0.15], [-1.19, 0.925, -0.65], [-1.19, 1.575, -0.65], [-1.19, 1.575, -0.15]], '#fef3c7', '#a16207', 1.5);
+      const c = toCam(-1.19, 1.25, -0.4); if (c.z > NEAR){ const s = scr(c), k = F / c.z * 0.06; g.save(); g.fillStyle = '#7c2d12'; g.font = '900 ' + Math.max(7, k) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('トイレは', s.x, s.y - k * 1.4); g.fillText('キレイに', s.x, s.y); g.fillText('江戸川区', s.x, s.y + k * 1.6); g.restore(); }
+    });
+    // ヒビ（右の壁）
+    add(depth(1.18, 1.1, 0.2), () => { for (let i = 0; i < CRACK.length - 1; i++) line(g, [1.185, 1.1 + CRACK[i][1], 0.2 + CRACK[i][0]], [1.185, 1.1 + CRACK[i + 1][1], 0.2 + CRACK[i + 1][0]], '#1f1f1f', 3); line(g, [1.185, 1.25, 0.24], [1.185, 1.32, 0.38], '#2a2a2a', 2); line(g, [1.185, 0.95, 0.15], [1.185, 0.88, 0.02], '#2a2a2a', 2); });
+    // ゴキブリ（左の壁を歩きます）
+    if (roachGroup && inScene(roachGroup)){ const rp = roachGroup.position; add(depth(rp.x, rp.y, rp.z), () => {
+      const dy = Math.sin(roachAngle) * 0.06, dz = Math.cos(roachAngle) * 0.06, wig = Math.sin(now * 0.02) * 0.02;
+      for (let k = -1; k <= 1; k++) [-1, 1].forEach(sd => line(g, [-1.17, rp.y + k * dy * 0.6, rp.z + k * dz * 0.6], [-1.17, rp.y + k * dy * 0.6 - dz * 0.8 * sd + wig, rp.z + k * dz * 0.6 + dy * 0.8 * sd], '#1f0b02', 1.5));
+      poly(g, [[-1.16, rp.y + dy, rp.z + dz], [-1.16, rp.y - dz * 0.45, rp.z + dy * 0.45], [-1.16, rp.y - dy, rp.z - dz], [-1.16, rp.y + dz * 0.45, rp.z - dy * 0.45]], '#3b1405');
+      line(g, [-1.16, rp.y + dy, rp.z + dz], [-1.16, rp.y + dy * 2.2 + dz * 0.3, rp.z + dz * 2.2 - dy * 0.3], '#1f0b02', 1);
+    }); }
+    // タンク・レバー・紙
+    add(depth(0, 0.68, -0.98), () => {
+      poly(g, [[-0.25, 0.42, -0.87], [0.25, 0.42, -0.87], [0.25, 0.94, -0.87], [-0.25, 0.94, -0.87]], '#f1f5f9', '#94a3b8', 1);
+      poly(g, [[-0.25, 0.94, -0.87], [0.25, 0.94, -0.87], [0.25, 0.94, -1.09], [-0.25, 0.94, -1.09]], '#e2e8f0', '#94a3b8', 1);
+      const lv = typeof flushLeverMesh !== 'undefined' && flushLeverMesh ? (flushLeverMesh.rotation.z || 0) : 0;
+      line(g, [0.24, 0.82, -0.87], [0.24 + Math.cos(lv) * 0.12, 0.82 + Math.sin(lv) * 0.12, -0.86], '#cbd5e1', 4);
+    });
+    const paper = interactiveMeshes.find(o => o.userData && o.userData.id === 'paper');
+    if (paper && inScene(paper)) add(depth(-0.1, 1.05, -0.98) - 0.01, () => { [1.0, 1.1].forEach(y => cylinder(g, -0.1, -0.98, y - 0.05, y + 0.05, 0.065, 0.065, '#fafafa', '#e5e5e5')); });
+    // 便器（台・便座・ふた）
+    add(depth(0, 0.4, -0.7), () => {
+      cylinder(g, 0, -0.8, 0, 0.4, 0.18, 0.22, '#e2e8f0', null);
+      poly(g, ringY(0, 0.46, -0.72, 0.22, 0.3, 20), '#f8fafc', '#94a3b8', 1.2);
+      poly(g, ringY(0, 0.47, -0.7, 0.14, 0.2, 18), '#93c5fd');
+      poly(g, [[0.22, 0.48, 0.0], [0.34, 0.48, 0.0], [0.34, 0.48, -0.2], [0.22, 0.48, -0.2]], '#cbd5e1');
+    });
+    // ウォシュレットの水
+    if (bidetSprayParticles && bidetSprayParticles.visible) add(depth(0, 0.6, -0.6), () => { g.fillStyle = 'rgba(147,197,253,.9)'; for (let i = 0; i < 40; i++){ const c = toCam((Math.random() - 0.5) * 0.12, 0.48 + Math.random() * 0.4, -0.65 + Math.random() * 0.5); if (c.z > NEAR){ const s = scr(c); g.beginPath(); g.arc(s.x, s.y, Math.max(1.5, F / c.z * 0.012), 0, 7); g.fill(); } } });
+    // 屑入れ（中の空き缶）
+    add(depth(-0.85, 0.22, -0.85), () => {
+      cylinder(g, -0.85, -0.85, 0, 0.45, 0.18, 0.22, '#334155', null);
+      poly(g, ringY(-0.85, 0.45, -0.85, 0.22, 0.22, 16), '#0f172a', '#64748b', 1.5);
+      if (trashBinMesh && trashBinMesh.getObjectByName('canInsideObj')){ poly(g, ringY(-0.81, 0.42, -0.85, 0.06, 0.06, 10), '#dc2626', '#fca5a5', 1); }
+    });
+    // 傘
+    const umb = interactiveMeshes.find(o => o.userData && o.userData.id === 'umbrella');
+    if (umb && inScene(umb)){ const u = umb.position; add(depth(u.x, u.y, u.z), () => { line(g, [u.x, 0.0, u.z], [u.x - 0.08, 0.75, u.z + 0.02], '#9e9e9e', 2.5); poly(g, [[u.x - 0.1, 0.72, u.z], [u.x + 0.06, 0.72, u.z], [u.x - 0.04, 0.22, u.z + 0.02], [u.x - 0.14, 0.24, u.z]], '#1b5e20'); line(g, [u.x - 0.08, 0.75, u.z + 0.02], [u.x - 0.15, 0.82, u.z + 0.02], '#6b4423', 3); }); }
+    // 扉（開くと回ります）
+    if (doorGroupMesh){ const dd = depth(doorGroupMesh.position.x - 0.42, 1, doorGroupMesh.position.z); add(dd - 0.02, () => {
+      poly(g, [doorPt(-0.895, 0, 0), doorPt(0.055, 0, 0), doorPt(0.055, 1.95, 0), doorPt(-0.895, 1.95, 0)], '#8d6e63', '#4e342e', 2);
+      poly(g, [doorPt(-0.8, 0.25, -0.03), doorPt(-0.05, 0.25, -0.03), doorPt(-0.05, 0.85, -0.03), doorPt(-0.8, 0.85, -0.03)], null, 'rgba(62,39,35,.6)', 1.5);
+      poly(g, [doorPt(-0.8, 1.1, -0.03), doorPt(-0.05, 1.1, -0.03), doorPt(-0.05, 1.8, -0.03), doorPt(-0.8, 1.8, -0.03)], null, 'rgba(62,39,35,.6)', 1.5);
+      const lk = doorGroupMesh.getObjectByName('doorLockObj'); const kx = lk ? lk.position.x : -0.8;
+      if (kx > -1.0){ const k = toCam(...doorPt(kx, 1.0, -0.05)); if (k.z > NEAR){ const s = scr(k); g.fillStyle = '#9ca3af'; g.beginPath(); g.arc(s.x, s.y, Math.max(3, F / k.z * 0.06), 0, 7); g.fill(); g.fillStyle = '#dc2626'; g.beginPath(); g.arc(s.x, s.y, Math.max(1.5, F / k.z * 0.025), 0, 7); g.fill(); } }
+    }); }
+    items.sort((a, b) => b.d - a.d).forEach(it => { try{ it.f(); }catch(e){} });
+  };
+  // タップ：物の中心と、だいたいの大きさ（半径）で当たりを決めます
+  const HIT = { toilet:[0, 0.4, -0.7, 0.36], tank:[0, 0.68, -0.98, 0.3], flush:[0.3, 0.82, -0.9, 0.14], paper:[-0.1, 1.05, -0.98, 0.16], trashbin:[-0.85, 0.22, -0.85, 0.28], door:[-0.0, 1.0, 1.27, 0.55], skylight:[0, 2.05, -1.27, 0.3], crack:[1.18, 1.1, 0.2, 0.35], poster:[-1.19, 1.25, -0.4, 0.36], umbrella:[0.8, 0.4, -0.75, 0.28], roach:[0, 0, 0, 0.13] };
+  window.__EDO2D_PICK = function(m, list){
+    if (!CAM) return [];
+    const sx = (m.x + 1) / 2 * W, sy = (1 - m.y) / 2 * H;
+    let best = null, bestK = 1e9;
+    list.forEach(o => {
+      if (!o || !inScene(o) || !o.userData || !o.userData.id) return;
+      const h = HIT[o.userData.id]; if (!h) return;
+      let cx = h[0], cy = h[1], cz = h[2];
+      if (o.userData.id === 'roach' || o.userData.id === 'umbrella'){ const p = o.position; cx = p.x; cy = o.userData.id === 'roach' ? p.y : 0.4; cz = p.z; }
+      const c = toCam(cx, cy, cz); if (c.z < NEAR) return;
+      const s = scr(c), r = Math.max(22, h[3] * F / c.z), d = Math.hypot(s.x - sx, s.y - sy);
+      if (d > r * 1.1) return;
+      const k = d / r + c.z * 0.05;
+      if (k < bestK){ bestK = k; best = o; }
+    });
+    return best ? [{ object:best, distance:1, point:new THREE.Vector3() }] : [];
+  };
+})();
+</script>
+<script id="edogawa-common-start-bridge">
+window.__EDOGAWA_COMMON_START_SENT=false;
+(function(){
+  // 親から「スタート」の合図が来たら、開始ボタンを押してゲームを始める。
+  // 実際に押せるまで最大12秒くりかえし探します（以前は1回で諦めていました）。
+  var IDS=["start-close-btn"];                 // このゲームの開始ボタン
+  var MODALS=["start-modal"];           // このゲームの開始モーダル
+  var RE=/(ゲーム開始|ゲームスタート|スタート|始める|開始|出発|プレイ|勤務開始|業務を開始|離陸|ミッション|とじる|閉じる|すくい始める|はじめる|OK)/;
+  var timer=null, tries=0, asked=false;
+  function shown(el){
+    if(!el) return false;
+    try{
+      var cs=getComputedStyle(el);
+      if(cs.display==='none'||cs.visibility==='hidden'||cs.opacity==='0') return false;
+      if(el.classList.contains('hidden')||el.classList.contains('opacity-0')) return false;
+      return true;
+    }catch(e){ return false; }
+  }
+  function clickable(el){ return !!el && !el.disabled && shown(el); }
+  function pick(){
+    var i,el;
+    for(i=0;i<IDS.length;i++){ el=document.getElementById(IDS[i]); if(clickable(el)) return el; }
+    var all=[].slice.call(document.querySelectorAll('button,[role="button"]')).filter(clickable);
+    for(i=0;i<all.length;i++){
+      if(RE.test(String(all[i].innerText||all[i].textContent||'').replace(/\s+/g,''))) return all[i];
+    }
+    // 最後の手段：開始モーダルの中にある最後のボタン（たいてい主ボタン）
+    for(i=0;i<MODALS.length;i++){
+      var m=document.getElementById(MODALS[i]);
+      if(!shown(m)) continue;
+      var bs=[].slice.call(m.querySelectorAll('button,[role="button"]')).filter(clickable);
+      if(bs.length) return bs[bs.length-1];
+    }
+    return null;
+  }
+  function attempt(){
+    tries++;
+    var t=null;
+    try{ t=pick(); }catch(err){ t=null; }
+    if(t){
+      try{ t.click(); }catch(err){ console.error('[Edogawa start bridge]',err); }
+      window.__EDOGAWA_COMMON_START_SENT=true;
+      if(timer){clearInterval(timer);timer=null;}
+      return true;
+    }
+    if(tries>60){                 // 12秒あきらめ。親に知らせて画面が止まるのを防ぐ。
+      if(timer){clearInterval(timer);timer=null;}
+      try{ window.parent.postMessage({type:'EDOGAWA_MINIGAME_START_FAILED',game:"toilet"},'*'); }catch(err){}
+    }
+    return false;
+  }
+  window.addEventListener('message',function(e){
+    var d=e.data||{};
+    if(d.type!=='EDOGAWA_COMMON_MINIGAME_START' && !(d.type==='EDOGAWA_AUTO_START'&&d.auto)) return;
+    if(window.__EDOGAWA_COMMON_START_SENT||asked) return;
+    asked=true; tries=0;
+    if(attempt()) return;
+    timer=setInterval(attempt,200);
+  });
+})();
+</script>
+
+<script id="edogawa-common-result-bridge">
+(function(){
+  'use strict';
+  const GAME="toilet";
+  const resultIds=["result-modal"];
+  function visible(el){if(!el)return false;const cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&!el.classList.contains('hidden')&&!el.classList.contains('opacity-0');}
+  function findResult(){let first=null;for(const id of resultIds){const el=document.getElementById(id);if(!el)continue;if(!first)first=el;if(visible(el)||el.classList.contains('show')||el.classList.contains('active'))return el;}return first;}
+  function fmt(n){n=Math.round(Number(n)||0);return n<0?`-￥${Math.abs(n).toLocaleString('ja-JP')}`:`￥${n.toLocaleString('ja-JP')}`;}
+  function ensureInfo(d){const modal=findResult();if(!modal)return;let box=modal.querySelector('.edogawa-common-result-info');if(!box){box=document.createElement('div');box.className='edogawa-common-result-info';const bs=modal.querySelectorAll('button');const last=bs.length?bs[bs.length-1]:null;if(last&&last.parentNode)last.parentNode.insertBefore(box,last);else modal.appendChild(box);}const reward=Number(d.reward??d.prize??0),money=Number(d.money??0),delta=Number(d.delta??reward);const rewardText=reward>0?`＋${fmt(reward)}`:fmt(reward);const deltaText=delta>0?`＋${fmt(delta)}`:fmt(delta);box.innerHTML=`<div class="r"><span class="k">賞金・報酬</span><span class="v reward">${rewardText}</span></div>`+`<div class="r"><span class="k">今回の収支</span><span class="v delta${delta<0?' minus':''}">${deltaText}</span></div>`+`<div class="r"><span class="k">所持金</span><span class="v money">${fmt(money)}</span></div>`+`<div class="who">${d.playerName||'プレイヤー'}</div>`;}
+  function revealExistingResult(d){
+    if(GAME==='hide'){
+      const rm=document.getElementById('resultModal');
+      if(rm){rm.style.display='block';rm.classList.add('show');const tx=document.getElementById('resultText');if(tx)tx.innerHTML=`${d.success===false?'時間切れ':'結果'}：<b>${String(d.detail||'').replace(/[<>]/g,'')}</b>`;ensureInfo(d);return;}
+      const lm=document.getElementById('loading');if(lm){lm.style.display='flex';ensureInfo(d);}
+      return;
+    }
+    const modal=findResult();if(!modal)return;
+    modal.classList.remove('hidden');modal.classList.add('show');modal.classList.add('active');
+    if(GAME==='delivery'){document.getElementById('result-emoji')?.replaceChildren(document.createTextNode(d.success===false?'⚠️':'🎉'));document.getElementById('result-title')?.replaceWith(Object.assign(document.getElementById('result-title').cloneNode(true),{textContent:d.success===false?'配達終了':'配達クリア！'}));document.getElementById('retry-btn')?.classList.add('hidden');document.getElementById('res-next-info')?.classList.add('hidden');document.getElementById('hud-overlay')?.classList.add('hidden');}
+    if(GAME==='kanken'){document.getElementById('start-modal')?.classList.add('hidden');const sc=document.getElementById('final-score-display');if(sc)sc.innerHTML=`${Number(d.score)||0} <span class="text-base text-slate-600">点</span>`;}
+    ensureInfo(d);
+  }
+  function postResult(d){try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_RESULT',game:GAME,score:Number(d.score)||0,delta:Number(d.delta??d.reward)||0,prize:Number(d.reward??d.prize)||0,success:d.success!==false,detail:d.detail||'CPU自動結果'},'*')}catch(e){}}
+  function showCpuResult(d){revealExistingResult(d);postResult(d);}
+  function hideAndNotify(){
+    if(GAME==='hide'){document.getElementById('loading')?.style.setProperty('display','none');const rm=document.getElementById('resultModal');if(rm){rm.classList.remove('show');rm.style.display='none';}}
+    else if(GAME==='bus'){document.getElementById('modal-clear')?.classList.add('hidden');document.getElementById('modal-gameover')?.classList.add('hidden');}
+    else if(GAME==='kingyo'){document.getElementById('kingyo-result-screen')?.classList.add('hidden');document.getElementById('game-over-overlay')?.classList.add('hidden');}
+    else {const modal=findResult();if(modal){modal.classList.add('hidden');modal.classList.remove('show');modal.classList.remove('active');modal.style.display='none';}}
+    try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_CLOSE',game:GAME},'*')}catch(e){}
+  }
+  window.addEventListener('message',function(e){const d=e.data||{};if(d.type==='EDOGAWA_COMMON_RESULT_INFO'&&d.game===GAME){ensureInfo(d);return;}if(d.type==='EDOGAWA_COMMON_CPU_RESULT'&&d.game===GAME){showCpuResult(d);return;}if(d.type==='EDOGAWA_COMMON_RESULT_CLOSE'&&d.game===GAME)hideAndNotify();});
+})();
+</script>
+
+<script id="edogawa-modal-ghost">
+(function(){
+  'use strict';
+  // v140: 双六に組み込んで遊ぶときは、このゲーム自身の「開始」「結果」モーダルを
+  //   画面の外へ逃がします。親（双六）が共通のモーダル（✕＋プログレスバー）を
+  //   出すので、子のモーダルが一瞬ちらつくのを防ぎます。
+  //   ※押せる状態は保つので、親からの自動スタートはこれまでどおり動きます。
+  if (window.parent === window) return;
+  var START = ["start-modal"];
+  var RESULT = ["result-modal"];
+  var SHARED = START.some(function(x){ return RESULT.indexOf(x) >= 0; });
+  var st = document.createElement('style');
+  st.textContent = '.edo-mg-ghost{position:fixed !important;left:-20000px !important;top:0 !important;'
+    + 'width:100vw !important;height:100vh !important;pointer-events:none !important;}';
+  (document.head || document.documentElement).appendChild(st);
+  var phase = 'start';
+  function set(list, on){
+    for (var i = 0; i < list.length; i++){
+      var el = document.getElementById(list[i]);
+      if (!el) continue;
+      if (on) el.classList.add('edo-mg-ghost'); else el.classList.remove('edo-mg-ghost');
+    }
+  }
+  function apply(){
+    if (phase === 'start' || phase === 'result'){ set(START, true); set(RESULT, true); return; }
+    set(START, true);                       // 開始モーダルはもう出しません
+    set(RESULT, !SHARED);                   // 兼用の画面は、結果が出るまでそのまま
+  }
+  apply();
+  setInterval(apply, 120);
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || (d.type === 'EDOGAWA_AUTO_START' && d.auto)){
+      setTimeout(function(){ if (phase === 'start'){ phase = 'play'; apply(); } }, 700);
+      return;
+    }
+    if (d.type === 'EDOGAWA_COMMON_RESULT_INFO' || d.type === 'EDOGAWA_COMMON_CPU_RESULT'){
+      phase = 'result'; apply(); return;
+    }
+  });
+  window.__EDOGAWA_MODAL_GHOST = function(){ return {phase: phase, start: START, result: RESULT}; };
+})();
+</script>
+
+<script id="edogawa-3d-guard">
+(function(){
+  'use strict';
+  // ver1.0.10：3D（Three.js）のミニゲームが万一止まっても、
+  //   だまって終わらないようにします。（ver1.0.6 の見張りを作り直しました）
+  var GAME = 'toilet';
+  var RESULT_IDS = ["result-modal"];   // 「結果が出た」とみなす画面
+  var SHARED = false;           // 開始と結果が同じ画面のゲームでは見張りません
+  var tearing = false;
+  var startedAt = 0;                 // 双六から「はじめ」の合図が来た時刻
+
+  function sendEnd(reason){
+    if (tearing) return;
+    if (window.parent === window) return;
+    if (window.__EDOGAWA_RESULT_SENT) return;
+    window.__EDOGAWA_RESULT_SENT = true;
+    try{
+      window.parent.postMessage({ type:'EDOGAWA_MINIGAME_RESULT', game:GAME,
+        score:0, delta:0, prize:0, success:false, detail:reason }, '*');
+    }catch(e){}
+  }
+
+  // ① 3D画面（WebGL）が落ちたとき
+  function arm(){
+    var c = document.querySelector('canvas');
+    if (!c){ setTimeout(arm, 500); return; }
+    if (c.__edoGuard) return;
+    c.__edoGuard = true;
+    c.addEventListener('webglcontextlost', function(ev){
+      try{ ev.preventDefault(); }catch(e){}
+      sendEnd('3D画面が止まってしまいました。');
+    }, false);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arm);
+  else arm();
+
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || d.type === 'EDOGAWA_AUTO_START'){
+      if (!startedAt) startedAt = Date.now();
+    }
+    if (d.type === 'EDOGAWA_MINIGAME_TEARDOWN') dispose();
+  });
+
+  // ② 結果画面が出たのに、何も知らせないまま終わりそうなとき
+  //    ※「かくれている（display:none など）」画面を出ていると数えないよう、
+  //      見た目でたしかめます。ここを取りちがえると、始まってすぐ
+  //      結果モーダルが出てしまいます。
+  function shown(el){
+    try{
+      if (el.classList && el.classList.contains('hidden')) return false;
+      var w = el.ownerDocument && el.ownerDocument.defaultView ? el.ownerDocument.defaultView : window;
+      var cs = w.getComputedStyle(el);
+      if (!cs) return false;
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      if (parseFloat(cs.opacity) === 0) return false;
+      var r = el.getBoundingClientRect();
+      return (r.width > 10 && r.height > 10);
+    }catch(e){ return false; }
+  }
+  if (!SHARED && RESULT_IDS.length){
+    setInterval(function(){
+      if (window.__EDOGAWA_RESULT_SENT || window.parent === window) return;
+      if (!startedAt || Date.now() - startedAt < 3000) return;   // 始まる前は見ません
+      for (var i = 0; i < RESULT_IDS.length; i++){
+        var el = document.getElementById(RESULT_IDS[i]);
+        if (!el) continue;
+        if (!shown(el)) { el.__edoSince = 0; continue; }
+        if (!el.__edoSince) el.__edoSince = Date.now();
+        // 結果画面が2.5秒出ているのに知らせがないときは、こちらから知らせます
+        if (Date.now() - el.__edoSince > 2500) sendEnd('ゲームが終了しました。');
+      }
+    }, 500);
+  }
+
+  // ③ かたづけ：3Dの部品をきちんと捨てて、メモリを返します
+  function dispose(){
+    if (tearing) return;
+    tearing = true;
+    try{
+      var s = null, r = null;
+      try{ s = (typeof scene !== 'undefined') ? scene : null; }catch(e){}
+      try{ r = (typeof renderer !== 'undefined') ? renderer : null; }catch(e){}
+      if (s && s.traverse) s.traverse(function(o){
+        try{
+          if (o.geometry && o.geometry.dispose) o.geometry.dispose();
+          var m = o.material;
+          if (m){
+            (Array.isArray(m) ? m : [m]).forEach(function(mm){
+              try{
+                for (var k in mm){
+                  var v = mm[k];
+                  if (v && v.isTexture && v.dispose) v.dispose();
+                }
+                if (mm.dispose) mm.dispose();
+              }catch(e){}
+            });
+          }
+        }catch(e){}
+      });
+      if (r){
+        try{ if (r.dispose) r.dispose(); }catch(e){}
+        try{ if (r.forceContextLoss) r.forceContextLoss(); }catch(e){}
+      }
+    }catch(e){}
+  }
+  window.addEventListener('pagehide', dispose);
+
+  window.__EDOGAWA_3D_GUARD = function(){
+    return { ゲーム: GAME, 見張る画面: SHARED ? [] : RESULT_IDS,
+      はじまった: !!startedAt, 知らせた: !!window.__EDOGAWA_RESULT_SENT, かたづけ中: tearing,
+      いま出ている: (SHARED ? [] : RESULT_IDS).filter(function(id){
+        var el = document.getElementById(id); return el && shown(el); }) };
+  };
+})();
+</script>
+
+</body>
+</html>

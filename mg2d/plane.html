@@ -1,0 +1,2107 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><base href="../"><script>window.__EDO_MG={game:"plane",d2:true};</script><script src="mg/mg-common.js?v=1.8.1"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=true;window.__EDOGAWA_2D=true;</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>江戸川飛行隊 - 3Dフライトシミュレーター</title>
+    <!-- Tailwind CSS -->
+    <link rel="stylesheet" href="mg/mg-common.css?v=1.8.1">
+    <!-- Three.js Library -->
+    <script>/* ============================================================================
+   【2D版ミニゲーム用】Three.js の代わりの「かるい入れ物」（three2d-shim）
+   ・ゲームの決まり（位置・速さ・当たり判定・コースの曲線）の計算に使う部分だけは、Three.js と同じ計算をします
+       Vector2/3・Quaternion・Euler・MathUtils・CatmullRomCurve3（コースの曲線。centripetal）・Clock・Color
+   ・3Dの見た目を作る部分（ジオメトリ・マテリアル・ライト・影・WebGL）は、何もしない入れ物です
+   ・renderer.render() が呼ばれたら、window.__EDO2D_RENDER() を呼びます（それぞれの2D版が Canvas 2D で描きます）
+   ・renderer.domElement は、2D用の <canvas> です
+   ============================================================================ */
+(function(){
+  'use strict';
+  if (window.THREE && !window.THREE.__edo2d) return;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  class Vector2 {
+    constructor(x = 0, y = 0){ this.x = x; this.y = y; }
+    set(x, y){ this.x = x; this.y = y; return this; }
+    copy(v){ this.x = v.x; this.y = v.y; return this; }
+    clone(){ return new Vector2(this.x, this.y); }
+    add(v){ this.x += v.x; this.y += v.y; return this; }
+    sub(v){ this.x -= v.x; this.y -= v.y; return this; }
+    multiplyScalar(s){ this.x *= s; this.y *= s; return this; }
+    length(){ return Math.hypot(this.x, this.y); }
+    normalize(){ const l = this.length() || 1; this.x /= l; this.y /= l; return this; }
+    lerp(v, t){ this.x += (v.x - this.x) * t; this.y += (v.y - this.y) * t; return this; }
+    distanceTo(v){ return Math.hypot(this.x - v.x, this.y - v.y); }
+  }
+  class Vector3 {
+    constructor(x = 0, y = 0, z = 0){ this.x = x; this.y = y; this.z = z; this.isVector3 = true; }
+    set(x, y, z){ this.x = x; this.y = y; this.z = z; return this; }
+    setScalar(s){ this.x = this.y = this.z = s; return this; }
+    setX(v){ this.x = v; return this; } setY(v){ this.y = v; return this; } setZ(v){ this.z = v; return this; }
+    copy(v){ this.x = v.x; this.y = v.y; this.z = v.z; return this; }
+    clone(){ return new Vector3(this.x, this.y, this.z); }
+    add(v){ this.x += v.x; this.y += v.y; this.z += v.z; return this; }
+    addScalar(s){ this.x += s; this.y += s; this.z += s; return this; }
+    addVectors(a, b){ this.x = a.x + b.x; this.y = a.y + b.y; this.z = a.z + b.z; return this; }
+    addScaledVector(v, s){ this.x += v.x * s; this.y += v.y * s; this.z += v.z * s; return this; }
+    sub(v){ this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; }
+    subVectors(a, b){ this.x = a.x - b.x; this.y = a.y - b.y; this.z = a.z - b.z; return this; }
+    multiply(v){ this.x *= v.x; this.y *= v.y; this.z *= v.z; return this; }
+    multiplyScalar(s){ this.x *= s; this.y *= s; this.z *= s; return this; }
+    divideScalar(s){ return this.multiplyScalar(1 / (s || 1)); }
+    negate(){ this.x = -this.x; this.y = -this.y; this.z = -this.z; return this; }
+    dot(v){ return this.x * v.x + this.y * v.y + this.z * v.z; }
+    lengthSq(){ return this.x * this.x + this.y * this.y + this.z * this.z; }
+    length(){ return Math.sqrt(this.lengthSq()); }
+    setLength(l){ return this.normalize().multiplyScalar(l); }
+    normalize(){ const l = this.length() || 1; return this.divideScalar(l); }
+    distanceTo(v){ return Math.sqrt(this.distanceToSquared(v)); }
+    distanceToSquared(v){ const dx = this.x - v.x, dy = this.y - v.y, dz = this.z - v.z; return dx * dx + dy * dy + dz * dz; }
+    cross(v){ return this.crossVectors(this, v); }
+    crossVectors(a, b){ const ax = a.x, ay = a.y, az = a.z, bx = b.x, by = b.y, bz = b.z; this.x = ay * bz - az * by; this.y = az * bx - ax * bz; this.z = ax * by - ay * bx; return this; }
+    lerp(v, t){ this.x += (v.x - this.x) * t; this.y += (v.y - this.y) * t; this.z += (v.z - this.z) * t; return this; }
+    lerpVectors(a, b, t){ this.x = a.x + (b.x - a.x) * t; this.y = a.y + (b.y - a.y) * t; this.z = a.z + (b.z - a.z) * t; return this; }
+    equals(v){ return v.x === this.x && v.y === this.y && v.z === this.z; }
+    min(v){ this.x = Math.min(this.x, v.x); this.y = Math.min(this.y, v.y); this.z = Math.min(this.z, v.z); return this; }
+    max(v){ this.x = Math.max(this.x, v.x); this.y = Math.max(this.y, v.y); this.z = Math.max(this.z, v.z); return this; }
+    clampScalar(a, b){ this.x = clamp(this.x, a, b); this.y = clamp(this.y, a, b); this.z = clamp(this.z, a, b); return this; }
+    applyAxisAngle(axis, angle){ return this.applyQuaternion(new Quaternion().setFromAxisAngle(axis, angle)); }
+    applyEuler(e){ return this.applyQuaternion(new Quaternion().setFromEuler(e)); }
+    applyQuaternion(q){
+      const x = this.x, y = this.y, z = this.z, qx = q.x, qy = q.y, qz = q.z, qw = q.w;
+      const ix = qw * x + qy * z - qz * y, iy = qw * y + qz * x - qx * z, iz = qw * z + qx * y - qy * x, iw = -qx * x - qy * y - qz * z;
+      this.x = ix * qw + iw * -qx + iy * -qz - iz * -qy; this.y = iy * qw + iw * -qy + iz * -qx - ix * -qz; this.z = iz * qw + iw * -qz + ix * -qy - iy * -qx;
+      return this;
+    }
+    applyMatrix4(){ return this; }
+    project(){ return this; } unproject(){ return this; }
+    angleTo(v){ const d = Math.sqrt(this.lengthSq() * v.lengthSq()) || 1; return Math.acos(clamp(this.dot(v) / d, -1, 1)); }
+    toArray(){ return [this.x, this.y, this.z]; }
+    fromArray(a, o = 0){ this.x = a[o]; this.y = a[o + 1]; this.z = a[o + 2]; return this; }
+    setFromMatrixPosition(){ return this; }
+  }
+  class Quaternion {
+    constructor(x = 0, y = 0, z = 0, w = 1){ this.x = x; this.y = y; this.z = z; this.w = w; }
+    set(x, y, z, w){ this.x = x; this.y = y; this.z = z; this.w = w; return this; }
+    copy(q){ return this.set(q.x, q.y, q.z, q.w); } clone(){ return new Quaternion(this.x, this.y, this.z, this.w); }
+    setFromAxisAngle(a, ang){ const h = ang / 2, s = Math.sin(h); return this.set(a.x * s, a.y * s, a.z * s, Math.cos(h)); }
+    setFromEuler(e){
+      const c1 = Math.cos(e.x / 2), c2 = Math.cos(e.y / 2), c3 = Math.cos(e.z / 2), s1 = Math.sin(e.x / 2), s2 = Math.sin(e.y / 2), s3 = Math.sin(e.z / 2);
+      return this.set(s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 + s1 * s2 * c3, c1 * c2 * c3 - s1 * s2 * s3);
+    }
+    multiply(q){ return this.multiplyQuaternions(this, q); }
+    premultiply(q){ return this.multiplyQuaternions(q, this); }
+    invert(){ this.x *= -1; this.y *= -1; this.z *= -1; return this; } conjugate(){ return this.invert(); }
+    multiplyQuaternions(a, b){
+      const ax = a.x, ay = a.y, az = a.z, aw = a.w, bx = b.x, by = b.y, bz = b.z, bw = b.w;
+      return this.set(ax * bw + aw * bx + ay * bz - az * by, ay * bw + aw * by + az * bx - ax * bz, az * bw + aw * bz + ax * by - ay * bx, aw * bw - ax * bx - ay * by - az * bz);
+    }
+    slerp(q, t){ this.x += (q.x - this.x) * t; this.y += (q.y - this.y) * t; this.z += (q.z - this.z) * t; this.w += (q.w - this.w) * t; const l = Math.hypot(this.x, this.y, this.z, this.w) || 1; this.x /= l; this.y /= l; this.z /= l; this.w /= l; return this; }
+    normalize(){ const l = Math.hypot(this.x, this.y, this.z, this.w) || 1; this.x /= l; this.y /= l; this.z /= l; this.w /= l; return this; }
+    setFromRotationMatrix(){ return this; } setFromUnitVectors(){ return this; }
+  }
+  class Euler {
+    constructor(x = 0, y = 0, z = 0, order = 'XYZ'){ this.x = x; this.y = y; this.z = z; this.order = order; }
+    set(x, y, z, o){ this.x = x; this.y = y; this.z = z; if (o) this.order = o; return this; }
+    copy(e){ return this.set(e.x, e.y, e.z, e.order); } clone(){ return new Euler(this.x, this.y, this.z, this.order); }
+    setFromQuaternion(){ return this; }
+  }
+  const MathUtils = {
+    lerp: (a, b, t) => a + (b - a) * t, clamp, degToRad: d => d * Math.PI / 180, radToDeg: r => r * 180 / Math.PI,
+    randFloat: (a, b) => a + Math.random() * (b - a), randFloatSpread: r => r * (0.5 - Math.random()), randInt: (a, b) => a + Math.floor(Math.random() * (b - a + 1)),
+    smoothstep: (x, a, b) => { if (x <= a) return 0; if (x >= b) return 1; x = (x - a) / (b - a); return x * x * (3 - 2 * x); },
+    damp: (x, y, l, dt) => x + (y - x) * (1 - Math.exp(-l * dt)), euclideanModulo: (n, m) => ((n % m) + m) % m,
+    mapLinear: (x, a1, a2, b1, b2) => b1 + (x - a1) * (b2 - b1) / (a2 - a1), generateUUID: () => Math.random().toString(36).slice(2)
+  };
+  // ---- 曲線（CatmullRomCurve3：Three.js r128 と同じ centripetal の計算）----
+  function CubicPoly(){ let c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+    function init(x0, x1, t0, t1){ c0 = x0; c1 = t0; c2 = -3 * x0 + 3 * x1 - 2 * t0 - t1; c3 = 2 * x0 - 2 * x1 + t0 + t1; }
+    return { initCatmullRom(x0, x1, x2, x3, tension){ init(x1, x2, tension * (x2 - x0), tension * (x3 - x1)); },
+      initNonuniformCatmullRom(x0, x1, x2, x3, dt0, dt1, dt2){ let t1 = (x1 - x0) / dt0 - (x2 - x0) / (dt0 + dt1) + (x2 - x1) / dt1, t2 = (x2 - x1) / dt1 - (x3 - x1) / (dt1 + dt2) + (x3 - x2) / dt2; t1 *= dt1; t2 *= dt1; init(x1, x2, t1, t2); },
+      calc(t){ const t2 = t * t, t3 = t2 * t; return c0 + c1 * t + c2 * t2 + c3 * t3; } };
+  }
+  class Curve {
+    constructor(){ this.arcLengthDivisions = 200; this.cacheArcLengths = null; this.needsUpdate = false; }
+    getPoints(div = 5){ const p = []; for (let d = 0; d <= div; d++) p.push(this.getPoint(d / div)); return p; }
+    getSpacedPoints(div = 5){ const p = []; for (let d = 0; d <= div; d++) p.push(this.getPointAt(d / div)); return p; }
+    getLength(){ const l = this.getLengths(); return l[l.length - 1]; }
+    getLengths(div){
+      if (div === undefined) div = this.arcLengthDivisions;
+      if (this.cacheArcLengths && this.cacheArcLengths.length === div + 1 && !this.needsUpdate) return this.cacheArcLengths;
+      this.needsUpdate = false; const cache = []; let last = this.getPoint(0), sum = 0; cache.push(0);
+      for (let p = 1; p <= div; p++){ const cur = this.getPoint(p / div); sum += cur.distanceTo(last); cache.push(sum); last = cur; }
+      this.cacheArcLengths = cache; return cache;
+    }
+    updateArcLengths(){ this.needsUpdate = true; this.getLengths(); }
+    getUtoTmapping(u, distance){
+      const arc = this.getLengths(); const il = arc.length; const target = distance ? distance : u * arc[il - 1];
+      let low = 0, high = il - 1, i;
+      while (low <= high){ i = Math.floor(low + (high - low) / 2); const c = arc[i] - target; if (c < 0) low = i + 1; else if (c > 0) high = i - 1; else { high = i; break; } }
+      i = high; if (arc[i] === target) return i / (il - 1);
+      const before = arc[i], after = arc[i + 1], seg = after - before; const frac = (target - before) / seg;
+      return (i + frac) / (il - 1);
+    }
+    getPointAt(u, opt){ return this.getPoint(this.getUtoTmapping(u), opt); }
+    getTangent(t, opt){ const d = 0.0001; let t1 = t - d, t2 = t + d; if (t1 < 0) t1 = 0; if (t2 > 1) t2 = 1; const p1 = this.getPoint(t1), p2 = this.getPoint(t2); const tg = opt || new Vector3(); return tg.copy(p2).sub(p1).normalize(); }
+    getTangentAt(u, opt){ return this.getTangent(this.getUtoTmapping(u), opt); }
+  }
+  const tmp = new Vector3(), px = CubicPoly(), py = CubicPoly(), pz = CubicPoly();
+  class CatmullRomCurve3 extends Curve {
+    constructor(points = [], closed = false, curveType = 'centripetal', tension = 0.5){ super(); this.points = points; this.closed = closed; this.curveType = curveType; this.tension = tension; }
+    getPoint(t, opt = new Vector3()){
+      const point = opt, points = this.points, l = points.length;
+      const p = (l - (this.closed ? 0 : 1)) * t; let intPoint = Math.floor(p), weight = p - intPoint;
+      if (this.closed){ intPoint += intPoint > 0 ? 0 : (Math.floor(Math.abs(intPoint) / l) + 1) * l; }
+      else if (weight === 0 && intPoint === l - 1){ intPoint = l - 2; weight = 1; }
+      let p0, p3;
+      if (this.closed || intPoint > 0) p0 = points[(intPoint - 1) % l]; else { tmp.subVectors(points[0], points[1]).add(points[0]); p0 = tmp; }
+      const p1 = points[intPoint % l], p2 = points[(intPoint + 1) % l];
+      if (this.closed || intPoint + 2 < l) p3 = points[(intPoint + 2) % l]; else { p3 = new Vector3().subVectors(points[l - 1], points[l - 2]).add(points[l - 1]); }
+      if (this.curveType === 'centripetal' || this.curveType === 'chordal'){
+        const pow = this.curveType === 'chordal' ? 0.5 : 0.25;
+        let dt0 = Math.pow(p0.distanceToSquared(p1), pow), dt1 = Math.pow(p1.distanceToSquared(p2), pow), dt2 = Math.pow(p2.distanceToSquared(p3), pow);
+        if (dt1 < 1e-4) dt1 = 1.0; if (dt0 < 1e-4) dt0 = dt1; if (dt2 < 1e-4) dt2 = dt1;
+        px.initNonuniformCatmullRom(p0.x, p1.x, p2.x, p3.x, dt0, dt1, dt2); py.initNonuniformCatmullRom(p0.y, p1.y, p2.y, p3.y, dt0, dt1, dt2); pz.initNonuniformCatmullRom(p0.z, p1.z, p2.z, p3.z, dt0, dt1, dt2);
+      } else { px.initCatmullRom(p0.x, p1.x, p2.x, p3.x, this.tension); py.initCatmullRom(p0.y, p1.y, p2.y, p3.y, this.tension); pz.initCatmullRom(p0.z, p1.z, p2.z, p3.z, this.tension); }
+      point.set(px.calc(weight), py.calc(weight), pz.calc(weight));
+      return point;
+    }
+  }
+  class LineCurve3 extends Curve { constructor(a = new Vector3(), b = new Vector3()){ super(); this.v1 = a; this.v2 = b; } getPoint(t, o = new Vector3()){ return o.copy(this.v2).sub(this.v1).multiplyScalar(t).add(this.v1); } }
+  class QuadraticBezierCurve3 extends Curve {
+    constructor(a = new Vector3(), b = new Vector3(), c = new Vector3()){ super(); this.v0 = a; this.v1 = b; this.v2 = c; }
+    getPoint(t, o = new Vector3()){ const k = 1 - t; return o.set(k * k * this.v0.x + 2 * k * t * this.v1.x + t * t * this.v2.x, k * k * this.v0.y + 2 * k * t * this.v1.y + t * t * this.v2.y, k * k * this.v0.z + 2 * k * t * this.v1.z + t * t * this.v2.z); }
+  }
+  class Clock {
+    constructor(auto = true){ this.autoStart = auto; this.startTime = 0; this.oldTime = 0; this.elapsedTime = 0; this.running = false; }
+    start(){ this.startTime = performance.now(); this.oldTime = this.startTime; this.elapsedTime = 0; this.running = true; }
+    stop(){ this.getElapsedTime(); this.running = false; }
+    getElapsedTime(){ this.getDelta(); return this.elapsedTime; }
+    getDelta(){ let d = 0; if (this.autoStart && !this.running){ this.start(); return 0; } if (this.running){ const n = performance.now(); d = (n - this.oldTime) / 1000; this.oldTime = n; this.elapsedTime += d; } return d; }
+  }
+  class Color {
+    constructor(r, g, b){ this.r = 1; this.g = 1; this.b = 1; if (g === undefined && r !== undefined) this.set(r); else if (r !== undefined) { this.r = r; this.g = g; this.b = b; } }
+    set(v){ if (v && v.isColor) return this.copy(v); if (typeof v === 'number'){ this.setHex(v); } else if (typeof v === 'string'){ const m = /^#?([0-9a-f]{6})$/i.exec(v.trim()); if (m) this.setHex(parseInt(m[1], 16)); } return this; }
+    setHex(h){ h = Math.floor(h); this.r = (h >> 16 & 255) / 255; this.g = (h >> 8 & 255) / 255; this.b = (h & 255) / 255; return this; }
+    setRGB(r, g, b){ this.r = r; this.g = g; this.b = b; return this; }
+    setHSL(h, s, l){ const f = (n) => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; this.r = f(0); this.g = f(8); this.b = f(4); return this; }
+    copy(c){ this.r = c.r; this.g = c.g; this.b = c.b; return this; } clone(){ return new Color().copy(this); }
+    lerp(c, t){ this.r += (c.r - this.r) * t; this.g += (c.g - this.g) * t; this.b += (c.b - this.b) * t; return this; }
+    getHex(){ return (Math.round(this.r * 255) << 16) ^ (Math.round(this.g * 255) << 8) ^ Math.round(this.b * 255); }
+    getHexString(){ return ('000000' + this.getHex().toString(16)).slice(-6); }
+    getStyle(){ return '#' + this.getHexString(); }
+    offsetHSL(){ return this; } multiplyScalar(s){ this.r *= s; this.g *= s; this.b *= s; return this; }
+  }
+  Color.prototype.isColor = true;
+  // ---- 3Dの見た目：何もしない入れ物（位置・向き・大きさ・子ども だけは持ちます）----
+  class Object3D {
+    constructor(){ this.position = new Vector3(); this.rotation = new Euler(); this.scale = new Vector3(1, 1, 1); this.quaternion = new Quaternion(); this.children = []; this.parent = null; this.visible = true; this.userData = {}; this.layers = { set(){}, enable(){}, enableAll(){}, disable(){}, test(){ return true; } }; this.castShadow = false; this.receiveShadow = false; this.renderOrder = 0; this.matrix = {}; this.matrixWorld = {}; this.up = new Vector3(0, 1, 0); this.name = ''; }
+    add(...o){ o.forEach(c => { if (!c) return; if (c.parent) c.parent.remove(c); c.parent = this; this.children.push(c); }); return this; }
+    remove(...o){ o.forEach(c => { const i = this.children.indexOf(c); if (i >= 0){ this.children.splice(i, 1); c.parent = null; } }); return this; }
+    clear(){ this.children.slice().forEach(c => this.remove(c)); return this; }
+    traverse(f){ f(this); this.children.forEach(c => c.traverse(f)); }
+    traverseVisible(f){ if (!this.visible) return; f(this); this.children.forEach(c => c.traverseVisible(f)); }
+    lookAt(x, y, z){ const t = x && x.isVector3 ? x : new Vector3(x, y, z); this.__look = t.clone(); this.rotation.y = Math.atan2(t.x - this.position.x, t.z - this.position.z); }
+    // 親をたどった、おおよその世界の位置（回転は Y 軸だけ考えます）
+    getWorldPosition(o = new Vector3()){
+      o.copy(this.position); let p = this.parent;
+      while (p){ const ry = p.rotation ? p.rotation.y : 0, c = Math.cos(ry), s = Math.sin(ry); const x = o.x * p.scale.x, z = o.z * p.scale.z; o.set(x * c + z * s + p.position.x, o.y * p.scale.y + p.position.y, -x * s + z * c + p.position.z); p = p.parent; }
+      return o;
+    }
+    getWorldDirection(o = new Vector3()){ const ry = this.rotation.y; return o.set(Math.sin(ry), 0, Math.cos(ry)); }
+    getWorldQuaternion(o = new Quaternion()){ return o.copy(this.quaternion); }
+    updateMatrix(){} updateMatrixWorld(){} updateWorldMatrix(){}
+    clone(){ const c = new this.constructor(); c.position.copy(this.position); c.rotation.copy(this.rotation); c.scale.copy(this.scale); c.geometry = this.geometry; c.material = this.material; c.visible = this.visible; c.userData = Object.assign({}, this.userData); this.children.forEach(k => c.add(k.clone())); return c; }
+    rotateX(a){ this.rotation.x += a; return this; } rotateY(a){ this.rotation.y += a; return this; } rotateZ(a){ this.rotation.z += a; return this; }
+    translateX(d){ this.position.x += d; return this; } translateY(d){ this.position.y += d; return this; } translateZ(d){ this.position.z += d; return this; }
+    localToWorld(v){ return v.add(this.position); } worldToLocal(v){ return v.sub(this.position); }
+    attach(o){ return this.add(o); }
+    raycast(){}
+    getObjectByName(n){ if (this.name === n) return this; for (const c of this.children){ const r = c.getObjectByName(n); if (r) return r; } return undefined; }
+    getObjectById(){ return undefined; }
+  }
+  // タップした物を探す：2D版がそれぞれ window.__EDO2D_PICK(mouse, list) で答えます（無いときは、何にも当たりません）
+  class Raycaster {
+    constructor(){ this.mouse = new Vector2(); this.camera = null; this.ray = { origin:new Vector3(), direction:new Vector3(0, 0, -1) }; this.params = {}; this.far = Infinity; this.near = 0; }
+    setFromCamera(m, cam){ this.mouse.set(m.x, m.y); this.camera = cam; }
+    set(){ }
+    intersectObjects(list){ return typeof window.__EDO2D_PICK === 'function' ? (window.__EDO2D_PICK(this.mouse, list || [], this.camera) || []) : []; }
+    intersectObject(o){ return this.intersectObjects([o]); }
+  }
+  class Mesh extends Object3D { constructor(g, m){ super(); this.geometry = g || stub(); this.material = m || stub(); this.isMesh = true; } }
+  class InstancedMesh extends Object3D { constructor(g, m, n){ super(); this.geometry = g || stub(); this.material = m || stub(); this.count = n || 0; this.instanceMatrix = { needsUpdate:false, setUsage(){ return this; } }; this.instanceColor = null; this.isInstancedMesh = true; } setMatrixAt(){} getMatrixAt(){} setColorAt(){} getColorAt(){} dispose(){} }
+  class Group extends Object3D { constructor(){ super(); this.isGroup = true; } }
+  class Scene extends Object3D { constructor(){ super(); this.background = null; this.fog = null; this.isScene = true; } }
+  class Camera extends Object3D { constructor(fov, aspect, near, far){ super(); this.fov = fov; this.aspect = aspect; this.near = near; this.far = far; this.zoom = 1; } updateProjectionMatrix(){} }
+  // なんでも受けとって何もしない入れ物（ジオメトリ・マテリアル・ライト・テクスチャ など）
+  function stub(){
+    const tgt = function(){};
+    return new Proxy(tgt, {
+      get(t, k){
+        if (k in t) return t[k];
+        if (k === Symbol.toPrimitive) return () => 0;
+        if (k === 'then') return undefined;
+        if (k === 'clone') return () => stub();
+        if (k === 'isColor') return false;
+        if (k === 'array') return t.array || (t.array = new Float32Array(0));
+        if (k === 'count') return 0;
+        if (k === 'position') return t[k] = new Vector3();
+        if (k === 'color' || k === 'emissive') return t[k] = new Color();
+        if (k === 'attributes') return t[k] = new Proxy({}, { get(o, n){ return o[n] || (o[n] = stub()); } });
+        return t[k] = stub();
+      },
+      set(t, k, v){ t[k] = v; return true; },
+      apply(){ return stub(); },
+      construct(){ return stub(); }
+    });
+  }
+  class WebGLRenderer {
+    constructor(opt){
+      this.domElement = (opt && opt.canvas) || document.createElement('canvas');
+      this.domElement.className = 'edo2d-canvas';
+      if (!(opt && opt.canvas)) this.domElement.style.cssText = 'display:block;width:100%;height:100%';
+      this.shadowMap = { enabled:false, type:0 }; this.info = { render:{}, memory:{} }; this.capabilities = { isWebGL2:false, maxTextureSize:4096 };
+      this.outputEncoding = 0; this.toneMapping = 0; this.toneMappingExposure = 1; this.autoClear = true; this.__w = 0; this.__h = 0; this.__pr = 1;
+    }
+    setSize(w, h, style){ this.__w = w; this.__h = h; if (style !== false){ this.domElement.style.width = w + 'px'; this.domElement.style.height = h + 'px'; } this.__fit(); }
+    setPixelRatio(p){ this.__pr = Math.min(2, p || 1); this.__fit(); }
+    __fit(){ const c = this.domElement; const w = Math.round((this.__w || c.clientWidth || 1) * this.__pr), h = Math.round((this.__h || c.clientHeight || 1) * this.__pr); if (c.width !== w) c.width = w; if (c.height !== h) c.height = h; }
+    getPixelRatio(){ return this.__pr; } getSize(v = new Vector2()){ return v.set(this.__w, this.__h); }
+    render(scene, camera){ if (typeof window.__EDO2D_RENDER === 'function') window.__EDO2D_RENDER(this.domElement, scene, camera, this); }
+    setClearColor(){} clear(){} clearDepth(){} dispose(){} setAnimationLoop(f){ const loop = () => { if (!f) return; f(performance.now()); requestAnimationFrame(loop); }; if (f) requestAnimationFrame(loop); }
+    compile(){} forceContextLoss(){} getContext(){ return { isContextLost(){ return false; }, getExtension(){ return null; }, getParameter(){ return 0; } }; }   // ミニゲーム集の「WebGLが作れたか」の確認には、作れたと答えます（2Dで描くので） setScissorTest(){} setViewport(){} setScissor(){}
+  }
+  const base = {
+    __edo2d:true, REVISION:'128-2d',
+    Vector2, Vector3, Vector4:Vector3, Quaternion, Euler, MathUtils, Math:MathUtils, Color, Clock,
+    Curve, CatmullRomCurve3, LineCurve3, QuadraticBezierCurve3,
+    Object3D, Mesh, Group, Scene, Line:Mesh, LineSegments:Mesh, Points:Mesh, Sprite:Mesh, InstancedMesh, LOD:Group, Bone:Object3D,
+    PerspectiveCamera:Camera, OrthographicCamera:Camera, Camera,
+    WebGLRenderer, Raycaster,
+    DoubleSide:2, FrontSide:0, BackSide:1, PCFSoftShadowMap:2, PCFShadowMap:1, sRGBEncoding:3001, LinearEncoding:3000, ACESFilmicToneMapping:4, AdditiveBlending:2, NormalBlending:1, RepeatWrapping:1000, ClampToEdgeWrapping:1001, NearestFilter:1003, LinearFilter:1006
+  };
+  window.THREE = new Proxy(base, { get(t, k){ if (k in t) return t[k]; const S = function(){ return stub(); }; t[k] = S; return S; } });
+})();
+
+/* ============================================================================
+   【2D版ミニゲーム用】edo3dlite：Three.js の場面（scene）を、Canvas 2D の平らな多角形で描く かるい描画
+   ・three2d-shim と組み合わせて使います（WebGL を使いません。低スペックのスマホ向け）
+   ・箱・板・円柱・円すい・球（丸）・輪・線・文字の板（CanvasTexture）・スプライトを、面ごとに明るさを変えて描きます
+   ・遠いものから順に描き（画家のアルゴリズム）、カメラの後ろ・遠すぎる物・小さすぎる面は省きます
+   ・タップの当たり（Raycaster）は、描いた面の上かどうかで答えます
+   ============================================================================ */
+(function(){
+  'use strict';
+  const T = window.THREE; if (!T || !T.__edo2d) return;
+  const { Vector3, Quaternion, Euler, Object3D, Color } = T;
+  // ---------- 形（ジオメトリ）：大きさだけ覚えます ----------
+  class Geo {
+    constructor(kind, p){ this.kind = kind; this.p = p || {}; this.sx = 1; this.sy = 1; this.sz = 1; this.tx = 0; this.ty = 0; this.tz = 0; this.rx = 0; this.ry = 0; this.rz = 0; this.attributes = { position:{ array:new Float32Array(0), count:0, needsUpdate:false, setXYZ(){}, getX(){ return 0; }, getY(){ return 0; }, getZ(){ return 0; } } }; this.parameters = this.p; this.isBufferGeometry = true; this.groups = []; this.boundingBox = null; this.boundingSphere = null; this.uuid = Math.random().toString(36).slice(2); }
+    scale(x, y, z){ this.sx *= x; this.sy *= y; this.sz *= z; return this; }
+    translate(x, y, z){ this.tx += x; this.ty += y; this.tz += z; return this; }
+    rotateX(a){ this.rx += a; return this; } rotateY(a){ this.ry += a; return this; } rotateZ(a){ this.rz += a; return this; }
+    center(){ this.tx = 0; this.ty = 0; this.tz = 0; return this; }
+    computeVertexNormals(){} computeBoundingBox(){ const b = this.halfSize(); this.boundingBox = new Box3(new Vector3(-b.x + this.tx, -b.y + this.ty, -b.z + this.tz), new Vector3(b.x + this.tx, b.y + this.ty, b.z + this.tz)); }
+    computeBoundingSphere(){ const b = this.halfSize(); this.boundingSphere = { center:new Vector3(this.tx, this.ty, this.tz), radius:Math.hypot(b.x, b.y, b.z) }; }
+    setAttribute(n, a){ this.attributes[n] = a; return this; } getAttribute(n){ return this.attributes[n]; } setIndex(){ return this; } setDrawRange(){} addGroup(){} applyMatrix4(){ return this; }
+    setFromPoints(pts){ this.kind = 'line'; this.p = { pts:pts.map(v => new Vector3(v.x, v.y || 0, v.z || 0)) }; return this; }
+    dispose(){} clone(){ const g = new Geo(this.kind, Object.assign({}, this.p)); Object.assign(g, { sx:this.sx, sy:this.sy, sz:this.sz, tx:this.tx, ty:this.ty, tz:this.tz, rx:this.rx, ry:this.ry, rz:this.rz }); return g; }
+    // 中心から各向きへの半分の大きさ（当たり判定・画面に入るかの判定用）
+    halfSize(){
+      const p = this.p, k = this.kind; let x = 0.5, y = 0.5, z = 0.5;
+      if (k === 'box'){ x = p.w / 2; y = p.h / 2; z = p.d / 2; }
+      else if (k === 'plane'){ x = p.w / 2; y = p.h / 2; z = 0.01; }
+      else if (k === 'cyl'){ const r = Math.max(p.rt, p.rb); x = r; y = p.h / 2; z = r; }
+      else if (k === 'sphere'){ x = y = z = p.r; }
+      else if (k === 'circle'){ x = y = p.r; z = 0.01; }
+      else if (k === 'ring'){ x = y = p.ro; z = 0.01; }
+      else if (k === 'torus'){ x = y = p.r + p.t; z = p.t; }
+      else if (k === 'line'){ let m = 0; (p.pts || []).forEach(v => m = Math.max(m, Math.abs(v.x), Math.abs(v.y), Math.abs(v.z))); x = y = z = m || 0.5; }
+      return { x:Math.abs(x * this.sx), y:Math.abs(y * this.sy), z:Math.abs(z * this.sz) };
+    }
+  }
+  const G = (kind, fn) => function(...a){ return new Geo(kind, fn ? fn(...a) : {}); };
+  T.BoxGeometry = T.BoxBufferGeometry = G('box', (w = 1, h = 1, d = 1) => ({ w, h, d }));
+  T.PlaneGeometry = T.PlaneBufferGeometry = G('plane', (w = 1, h = 1) => ({ w, h }));
+  T.CylinderGeometry = G('cyl', (rt = 1, rb = 1, h = 1, n = 8) => ({ rt, rb, h, n:Math.max(6, Math.min(12, n || 8)) }));
+  T.ConeGeometry = G('cyl', (r = 1, h = 1, n = 8) => ({ rt:0, rb:r, h, n:Math.max(6, Math.min(12, n || 8)) }));
+  T.CapsuleGeometry = G('cyl', (r = 1, l = 1) => ({ rt:r, rb:r, h:l + r * 2, n:8 }));
+  T.SphereGeometry = T.IcosahedronGeometry = T.DodecahedronGeometry = T.OctahedronGeometry = T.TetrahedronGeometry = G('sphere', (r = 1) => ({ r }));
+  T.CircleGeometry = G('circle', (r = 1) => ({ r }));
+  T.RingGeometry = G('ring', (ri = 0.5, ro = 1) => ({ ri, ro }));
+  T.TorusGeometry = G('torus', (r = 1, t = 0.4) => ({ r, t }));
+  T.TubeGeometry = G('line', (path) => { const pts = path && path.getPoints ? path.getPoints(16) : []; return { pts, tube:true }; });
+  T.LatheGeometry = G('cyl', (pts) => { let r = 0, y0 = Infinity, y1 = -Infinity; if (!pts || !pts.length) pts = [{ x:0.1, y:0 }, { x:0.1, y:1 }]; (pts || []).forEach(v => { r = Math.max(r, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }); return { rt:r * 0.7, rb:r, h:y1 - y0, n:10, oy:(y0 + y1) / 2 }; });
+  T.ExtrudeGeometry = T.ShapeGeometry = G('box', () => ({ w:0.6, h:0.6, d:0.2, shape:true }));
+  T.BufferGeometry = G('none');
+  T.EdgesGeometry = G('none');
+  // ---------- 材質：色・透明度・テクスチャを覚えます ----------
+  class Mat {
+    constructor(o, basic){ o = o || {}; this.color = new Color(o.color !== undefined ? o.color : 0xffffff); this.emissive = new Color(o.emissive !== undefined ? o.emissive : 0x000000); this.emissiveIntensity = o.emissiveIntensity == null ? 1 : o.emissiveIntensity; this.opacity = o.opacity == null ? 1 : o.opacity; this.transparent = !!o.transparent; this.map = o.map || null; this.side = o.side || 0; this.visible = o.visible !== false; this.wireframe = !!o.wireframe; this.basic = !!basic; this.vertexColors = !!o.vertexColors; this.needsUpdate = false; this.depthTest = o.depthTest !== false; this.depthWrite = o.depthWrite !== false; this.uuid = Math.random().toString(36).slice(2); }
+    setValues(o){ Object.keys(o || {}).forEach(k => { if (k === 'color') this.color.set(o.color); else this[k] = o[k]; }); }
+    clone(){ const m = new Mat({}, this.basic); Object.assign(m, this); m.color = this.color.clone(); m.emissive = this.emissive.clone(); return m; }
+    dispose(){}
+  }
+  ['MeshStandardMaterial', 'MeshPhongMaterial', 'MeshLambertMaterial', 'MeshPhysicalMaterial', 'MeshToonMaterial', 'MeshMatcapMaterial', 'MeshNormalMaterial', 'MeshDepthMaterial', 'ShaderMaterial', 'RawShaderMaterial', 'ShadowMaterial'].forEach(n => { T[n] = function(o){ return new Mat(o, false); }; });
+  ['MeshBasicMaterial', 'LineBasicMaterial', 'LineDashedMaterial', 'PointsMaterial'].forEach(n => { T[n] = function(o){ return new Mat(o, true); }; });
+  T.SpriteMaterial = function(o){ const m = new Mat(o, true); m.sprite = true; return m; };
+  class Tex { constructor(img){ this.image = img || null; this.needsUpdate = false; this.repeat = new T.Vector2(1, 1); this.offset = new T.Vector2(0, 0); this.wrapS = 0; this.wrapT = 0; this.center = new T.Vector2(0, 0); this.rotation = 0; this.uuid = Math.random().toString(36).slice(2); } dispose(){} clone(){ return new Tex(this.image); } }
+  T.Fog = function(c, n, f){ return { color:new Color(c), near:n == null ? 1 : n, far:f == null ? 1000 : f, isFog:true, clone(){ return T.Fog(c, n, f); } }; };
+  T.FogExp2 = function(c, d){ return { color:new Color(c), density:d == null ? 0.00025 : d, isFogExp2:true, clone(){ return T.FogExp2(c, d); } }; };
+  T.CanvasTexture = T.Texture = T.DataTexture = T.VideoTexture = function(img){ return new Tex(img); };
+  T.TextureLoader = function(){ return { load(url, ok){ const im = new Image(); im.crossOrigin = 'anonymous'; const t = new Tex(im); im.onload = () => { t.needsUpdate = true; try{ ok && ok(t); }catch(e){} }; im.src = url; return t; }, setCrossOrigin(){ return this; } }; };
+  // ---------- 箱（当たり判定に使うゲーム向け）----------
+  class Box3 {
+    constructor(min, max){ this.min = min || new Vector3(Infinity, Infinity, Infinity); this.max = max || new Vector3(-Infinity, -Infinity, -Infinity); this.isBox3 = true; }
+    set(a, b){ this.min.copy(a); this.max.copy(b); return this; }
+    makeEmpty(){ this.min.set(Infinity, Infinity, Infinity); this.max.set(-Infinity, -Infinity, -Infinity); return this; }
+    isEmpty(){ return this.max.x < this.min.x || this.max.y < this.min.y || this.max.z < this.min.z; }
+    expandByPoint(p){ this.min.min(p); this.max.max(p); return this; }
+    expandByScalar(s){ this.min.addScalar(-s); this.max.addScalar(s); return this; }
+    expandByVector(v){ this.min.sub(v); this.max.add(v); return this; }
+    setFromCenterAndSize(c, s){ this.min.set(c.x - s.x / 2, c.y - s.y / 2, c.z - s.z / 2); this.max.set(c.x + s.x / 2, c.y + s.y / 2, c.z + s.z / 2); return this; }
+    setFromObject(o){
+      this.makeEmpty(); updateWorld(o.parent ? o.parent : null, o);
+      o.traverse(n => { if (!n.geometry || !(n.geometry instanceof Geo)) return; const h = n.geometry.halfSize(), g = n.geometry, M = n.__mw || IDENT;
+        for (let i = 0; i < 8; i++){ const p = new Vector3((i & 1 ? h.x : -h.x) + g.tx, (i & 2 ? h.y : -h.y) + g.ty, (i & 4 ? h.z : -h.z) + g.tz); mulPt(M, p); this.expandByPoint(p); } });
+      return this;
+    }
+    intersectsBox(b){ return !(b.max.x < this.min.x || b.min.x > this.max.x || b.max.y < this.min.y || b.min.y > this.max.y || b.max.z < this.min.z || b.min.z > this.max.z); }
+    containsPoint(p){ return p.x >= this.min.x && p.x <= this.max.x && p.y >= this.min.y && p.y <= this.max.y && p.z >= this.min.z && p.z <= this.max.z; }
+    getCenter(o = new Vector3()){ return o.addVectors(this.min, this.max).multiplyScalar(0.5); }
+    getSize(o = new Vector3()){ return o.subVectors(this.max, this.min); }
+    clone(){ return new Box3(this.min.clone(), this.max.clone()); } copy(b){ this.min.copy(b.min); this.max.copy(b.max); return this; }
+    union(b){ this.min.min(b.min); this.max.max(b.max); return this; }
+    distanceToPoint(p){ const c = p.clone().max(this.min).min(this.max); return c.distanceTo(p); }
+    clampPoint(p, o = new Vector3()){ return o.copy(p).max(this.min).min(this.max); }
+    applyMatrix4(){ return this; } translate(v){ this.min.add(v); this.max.add(v); return this; }
+  }
+  T.Box3 = Box3;
+  T.Sphere = function(c, r){ return { center:c || new Vector3(), radius:r || 0, intersectsSphere(s){ return this.center.distanceTo(s.center) <= this.radius + s.radius; }, containsPoint(p){ return this.center.distanceTo(p) <= this.radius; } }; };
+  // ---------- 4×4の行列（世界の位置の計算用）----------
+  const IDENT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  function rotFromEuler(e){
+    const a = Math.cos(e.x), b = Math.sin(e.x), c = Math.cos(e.y), d = Math.sin(e.y), ee = Math.cos(e.z), f = Math.sin(e.z), o = e.order || 'XYZ';
+    if (o === 'YXZ'){ const ce = c * ee, cf = c * f, de = d * ee, df = d * f; return [ce + df * b, de * b - cf, a * d, a * f, a * ee, -b, cf * b - de, df + ce * b, a * c]; }
+    if (o === 'ZXY'){ const ce = c * ee, cf = c * f, de = d * ee, df = d * f; return [ce - df * b, -a * f, de + cf * b, cf + de * b, a * ee, df - ce * b, -a * d, b, a * c]; }
+    // XYZ
+    const ae = a * ee, af = a * f, be = b * ee, bf = b * f;
+    return [c * ee, -c * f, d, af + be * d, ae - bf * d, -b * c, bf - ae * d, be + af * d, a * c];
+  }
+  function compose(o){
+    const r = o.quaternion && o.quaternion.__changed ? rotFromQuat(o.quaternion) : rotFromEuler(o.rotation), s = o.scale, p = o.position;
+    return [r[0] * s.x, r[1] * s.y, r[2] * s.z, p.x, r[3] * s.x, r[4] * s.y, r[5] * s.z, p.y, r[6] * s.x, r[7] * s.y, r[8] * s.z, p.z, 0, 0, 0, 1];
+  }
+  function rotFromQuat(q){ const x = q.x, y = q.y, z = q.z, w = q.w, x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
+    return [1 - (yy + zz), xy - wz, xz + wy, xy + wz, 1 - (xx + zz), yz - wx, xz - wy, yz + wx, 1 - (xx + yy)]; }
+  function mul(A, B){ const C = new Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++){ let s = 0; for (let k = 0; k < 4; k++) s += A[i * 4 + k] * B[k * 4 + j]; C[i * 4 + j] = s; } return C; }
+  function mulPt(M, v){ const x = v.x, y = v.y, z = v.z; v.x = M[0] * x + M[1] * y + M[2] * z + M[3]; v.y = M[4] * x + M[5] * y + M[6] * z + M[7]; v.z = M[8] * x + M[9] * y + M[10] * z + M[11]; return v; }
+  function updateWorld(parent, o){
+    // 親から順に世界の行列を作ります
+    const chain = []; let p = o; while (p){ chain.unshift(p); p = p.parent; }
+    let M = IDENT; chain.forEach(n => { M = mul(M, compose(n)); n.__mw = M; });
+    return M;
+  }
+  // クォータニオンで向きを決めたら（setFromRotationMatrix など）、そちらを使います
+  const qMethods = ['set', 'copy', 'setFromAxisAngle', 'setFromEuler', 'multiply', 'premultiply', 'multiplyQuaternions', 'slerp', 'setFromRotationMatrix', 'setFromUnitVectors', 'normalize', 'invert'];
+  const qProto = Quaternion.prototype;
+  qMethods.forEach(m => { const f = qProto[m]; if (!f) return; qProto[m] = function(...a){ const r = f.apply(this, a); this.__changed = true; return r; }; });
+  qProto.setFromRotationMatrix = function(m){ const e = m && m.elements; if (!e) return this;
+    const m11 = e[0], m12 = e[4], m13 = e[8], m21 = e[1], m22 = e[5], m23 = e[9], m31 = e[2], m32 = e[6], m33 = e[10], tr = m11 + m22 + m33; let s;
+    if (tr > 0){ s = 0.5 / Math.sqrt(tr + 1); this.w = 0.25 / s; this.x = (m32 - m23) * s; this.y = (m13 - m31) * s; this.z = (m21 - m12) * s; }
+    else if (m11 > m22 && m11 > m33){ s = 2 * Math.sqrt(1 + m11 - m22 - m33); this.w = (m32 - m23) / s; this.x = 0.25 * s; this.y = (m12 + m21) / s; this.z = (m13 + m31) / s; }
+    else if (m22 > m33){ s = 2 * Math.sqrt(1 + m22 - m11 - m33); this.w = (m13 - m31) / s; this.x = (m12 + m21) / s; this.y = 0.25 * s; this.z = (m23 + m32) / s; }
+    else { s = 2 * Math.sqrt(1 + m33 - m11 - m22); this.w = (m21 - m12) / s; this.x = (m13 + m31) / s; this.y = (m23 + m32) / s; this.z = 0.25 * s; }
+    this.__changed = true; return this; };
+  qProto.setFromUnitVectors = function(a, b){ let r = a.dot(b) + 1; if (r < 1e-6){ r = 0; if (Math.abs(a.x) > Math.abs(a.z)) this.set(-a.y, a.x, 0, r); else this.set(0, -a.z, a.y, r); } else this.set(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, r); this.normalize(); this.__changed = true; return this; };
+  class Matrix4 {
+    constructor(){ this.elements = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; this.isMatrix4 = true; }
+    identity(){ this.elements = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; return this; }
+    makeBasis(x, y, z){ const e = this.elements; e[0] = x.x; e[4] = y.x; e[8] = z.x; e[1] = x.y; e[5] = y.y; e[9] = z.y; e[2] = x.z; e[6] = y.z; e[10] = z.z; return this; }
+    makeRotationY(t){ const c = Math.cos(t), s = Math.sin(t); this.elements = [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]; return this; }
+    makeRotationX(t){ const c = Math.cos(t), s = Math.sin(t); this.elements = [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]; return this; }
+    makeRotationZ(t){ const c = Math.cos(t), s = Math.sin(t); this.elements = [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; return this; }
+    makeTranslation(x, y, z){ this.identity(); this.elements[12] = x; this.elements[13] = y; this.elements[14] = z; return this; }
+    lookAt(eye, target, up){ const z = new Vector3().subVectors(eye, target).normalize(); const x = new Vector3().crossVectors(up, z).normalize(); const y = new Vector3().crossVectors(z, x); return this.makeBasis(x, y, z); }
+    copy(m){ this.elements = m.elements.slice(); return this; } clone(){ return new Matrix4().copy(this); }
+    multiply(){ return this; } premultiply(){ return this; } multiplyMatrices(){ return this; } invert(){ return this; } getInverse(){ return this; } compose(){ return this; } decompose(){ return this; } setPosition(){ return this; } extractRotation(m){ return this.copy(m); } makeScale(){ return this; }
+  }
+  T.Matrix4 = Matrix4; T.Matrix3 = function(){ return new Matrix4(); };
+  // lookAt を、3D版と同じく本当の向きに（物は +Z、カメラは -Z を相手に向けます）
+  Object3D.prototype.lookAt = function(x, y, z){
+    const t = x && x.isVector3 ? x.clone() : new Vector3(x, y, z); this.__look = t.clone();
+    const M = updateWorld(null, this), eye = new Vector3(M[3], M[7], M[11]);
+    const isCam = this instanceof T.Camera || this.isCamera;
+    const zz = isCam ? new Vector3().subVectors(eye, t) : new Vector3().subVectors(t, eye); if (zz.lengthSq() < 1e-10) return;
+    zz.normalize(); let xx = new Vector3().crossVectors(this.up || new Vector3(0, 1, 0), zz); if (xx.lengthSq() < 1e-10){ zz.z += 1e-4; zz.normalize(); xx = new Vector3().crossVectors(this.up || new Vector3(0, 1, 0), zz); } xx.normalize(); const yy = new Vector3().crossVectors(zz, xx);
+    // 回転の行列 → Euler（XYZ）
+    const m11 = xx.x, m12 = yy.x, m13 = zz.x, m22 = yy.y, m23 = zz.y, m32 = yy.z, m33 = zz.z, m21 = xx.y, m31 = xx.z;
+    const ry = Math.asin(Math.max(-1, Math.min(1, m13)));
+    let rx, rz; if (Math.abs(m13) < 0.9999999){ rx = Math.atan2(-m23, m33); rz = Math.atan2(-m12, m11); } else { rx = Math.atan2(m32, m22); rz = 0; }
+    // 親が回っているときは、親の向きを差し引きます（Y軸だけ）
+    let py = 0; let p = this.parent; while (p){ py += p.rotation.y || 0; p = p.parent; }
+    if (py && !isCam){ this.rotation.set(0, Math.atan2(zz.x, zz.z) - py, 0, 'XYZ'); }
+    else this.rotation.set(rx, ry, rz, 'XYZ');
+    if (this.quaternion) this.quaternion.__changed = false;
+  };
+  Object3D.prototype.getWorldPosition = function(o = new Vector3()){ const M = updateWorld(null, this); return o.set(M[3], M[7], M[11]); };
+  Object3D.prototype.getWorldDirection = function(o = new Vector3()){ const M = updateWorld(null, this); return o.set(M[2], M[6], M[10]).normalize(); };
+  Object3D.prototype.localToWorld = function(v){ const M = updateWorld(null, this); return mulPt(M, v); };
+  // クォータニオンを持ち主につなぎます
+  const _ctor = Object3D;
+  const origAdd = Object3D.prototype.add;
+  Object3D.prototype.add = function(...o){ o.forEach(c => { if (c && c.quaternion) c.quaternion.__owner = c; }); if (this.quaternion) this.quaternion.__owner = this; return origAdd.apply(this, o); };
+  // 線（Line）・点（Points）
+  T.Line = T.LineSegments = T.LineLoop = function(g, m){ const o = new T.Mesh(g, m); o.isLine = true; return o; };
+  T.Points = function(g, m){ const o = new T.Mesh(g, m); o.isPoints = true; return o; };
+  T.Sprite = function(m){ const o = new T.Mesh(new Geo('sprite', {}), m || new Mat({}, true)); o.isSprite = true; o.center = new T.Vector2(0.5, 0.5); return o; };
+  T.Float32BufferAttribute = T.BufferAttribute = function(arr, n){ return { array:arr, itemSize:n, count:(arr && arr.length || 0) / (n || 3), needsUpdate:false, setXYZ(){}, getX(i){ return arr[i * n]; }, getY(i){ return arr[i * n + 1]; }, getZ(i){ return arr[i * n + 2]; }, setUsage(){ return this; } }; };
+
+  // ================= 描く =================
+  const LIGHT = new Vector3(0.35, 0.85, 0.4).normalize();
+  let LAST = { faces:[], cam:null, W:1, H:1 };
+  const css = (c, k, a) => 'rgba(' + Math.min(255, Math.round(c.r * 255 * k)) + ',' + Math.min(255, Math.round(c.g * 255 * k)) + ',' + Math.min(255, Math.round(c.b * 255 * k)) + ',' + (a == null ? 1 : a) + ')';
+  // 低スペックの端末：画面の細かさを1倍にし、1コマおきに描きます（30コマ/秒）
+  let LOW = false; try { LOW = !!((parent.EdoQ && parent.EdoQ.lowSpec && parent.EdoQ.lowSpec()) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || (navigator.deviceMemory && navigator.deviceMemory <= 3)); } catch (e) {}
+  let tick = 0;
+  function render(cv, scene, camera){
+    if (LOW && (tick++ & 1) && cv.width > 2) return;
+    const W = cv.clientWidth || window.innerWidth, H = cv.clientHeight || window.innerHeight, dpr = Math.min(window.devicePixelRatio || 1, LOW ? 1 : 1.25);
+    if (cv.width !== Math.round(W * dpr)) cv.width = Math.round(W * dpr);
+    if (cv.height !== Math.round(H * dpr)) cv.height = Math.round(H * dpr);
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!scene || !camera) return;
+    // カメラ
+    const CM = updateWorld(null, camera);
+    const cp = new Vector3(CM[3], CM[7], CM[11]);
+    const cx = new Vector3(CM[0], CM[4], CM[8]).normalize(), cy = new Vector3(CM[1], CM[5], CM[9]).normalize(), cz = new Vector3(-CM[2], -CM[6], -CM[10]).normalize();
+    const fov = camera.fov || 60, F = (H / 2) / Math.tan(fov * Math.PI / 360) * (camera.zoom || 1);
+    const FAR = Math.min(camera.far || 400, 420), NEAR = Math.max(0.05, camera.near || 0.1);
+    const toCam = (v) => { const dx = v.x - cp.x, dy = v.y - cp.y, dz = v.z - cp.z; return { x:dx * cx.x + dy * cx.y + dz * cx.z, y:dx * cy.x + dy * cy.y + dz * cy.z, z:dx * cz.x + dy * cz.y + dz * cz.z }; };
+    // 背景
+    const bg = scene.background;
+    if (bg && bg.isColor){ g.fillStyle = css(bg, 1); g.fillRect(0, 0, W, H); }
+    else { const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#7dd3fc'); gr.addColorStop(1, '#e0f2fe'); g.fillStyle = gr; g.fillRect(0, 0, W, H); }
+    const fog = scene.fog, fogC = fog && fog.color ? fog.color : null;
+    const fogK = d => { if (!fog || !(fog.isFog || fog.isFogExp2)) return 0; if (fog.isFogExp2) return 1 - Math.exp(-(fog.density * d) * (fog.density * d)); const n = fog.near || 0, f = fog.far || 1000; return Math.max(0, Math.min(1, (d - n) / (f - n))); };
+    const faces = [];
+    // 物を集めます（見えないもの・遠いものは省きます）
+    const walk = (o, PM) => {
+      if (!o.visible) return;
+      const M = mul(PM, compose(o)); o.__mw = M;
+      if (o.geometry instanceof Geo && o.material && !o.isPoints){
+        const mats = Array.isArray(o.material) ? o.material : [o.material], mat = mats[0] || {};
+        if (mat.visible !== false && (mat.opacity == null || mat.opacity > 0.03)){
+          const geo = o.geometry, hs = geo.halfSize();
+          const sc = Math.hypot(M[0], M[4], M[8]), sc2 = Math.hypot(M[1], M[5], M[9]), sc3 = Math.hypot(M[2], M[6], M[10]);
+          const R = Math.hypot(hs.x * sc, hs.y * sc2, hs.z * sc3) || 0.5;
+          const c = toCam(mulPt(M, new Vector3(geo.tx, geo.ty, geo.tz)));
+          if (c.z + R > NEAR && c.z - R < FAR && Math.abs(c.x) - R < c.z * W / F + R && Math.abs(c.y) - R < c.z * H / F + R && (R * F / Math.max(c.z, NEAR) > 0.6)) emit(o, geo, M, mat, faces, toCam, F, W, H, NEAR, cp);
+        }
+      }
+      for (let i = 0; i < o.children.length; i++) walk(o.children[i], M);
+    };
+    walk(scene, IDENT);
+    faces.sort((a, b) => b.d - a.d);
+    for (let i = 0; i < faces.length; i++){
+      const f = faces[i];
+      let col = f.col, k = f.k;
+      const fk = fogK(f.fd != null ? f.fd : f.d);
+      let fill;
+      if (fogC && fk > 0.01){ fill = 'rgba(' + Math.round((col.r * k * (1 - fk) + fogC.r * fk) * 255) + ',' + Math.round((col.g * k * (1 - fk) + fogC.g * fk) * 255) + ',' + Math.round((col.b * k * (1 - fk) + fogC.b * fk) * 255) + ',' + f.a + ')'; }
+      else fill = css(col, k, f.a);
+      if (f.circle){ g.fillStyle = fill; g.beginPath(); g.arc(f.cx, f.cy, f.r, 0, 7); g.fill(); if (f.r > 3){ g.fillStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.arc(f.cx - f.r * 0.3, f.cy - f.r * 0.3, f.r * 0.45, 0, 7); g.fill(); } continue; }
+      if (f.line){ g.strokeStyle = fill; g.lineWidth = f.w; g.beginPath(); f.pts.forEach((p, j) => j ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke(); continue; }
+      const P = f.pts;
+      if (f.img){
+        // 文字の板：3つの角で、絵をゆがめて貼ります
+        try{ const im = f.img, iw = im.width || 1, ih = im.height || 1, p0 = P[0], p1 = P[1], p3 = P[3];
+          g.save(); g.beginPath(); P.forEach((p, j) => j ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.closePath(); g.clip();
+          g.globalAlpha = f.a; g.setTransform(dpr * (p1.x - p0.x) / iw, dpr * (p1.y - p0.y) / iw, dpr * (p3.x - p0.x) / ih, dpr * (p3.y - p0.y) / ih, dpr * p0.x, dpr * p0.y);
+          g.drawImage(im, 0, 0); g.restore(); g.globalAlpha = 1; g.setTransform(dpr, 0, 0, dpr, 0, 0); if (f.tint) continue; }catch(e){ g.restore(); g.setTransform(dpr, 0, 0, dpr, 0, 0); }
+        continue;
+      }
+      g.fillStyle = fill; g.beginPath(); for (let j = 0; j < P.length; j++){ const p = P[j]; if (j) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); } g.closePath(); g.fill();
+      if (f.a >= 0.99){ g.strokeStyle = fill; g.lineWidth = 0.8; g.stroke(); }   // 面と面のすき間（細い線）が見えないように
+      if (f.edge){ g.strokeStyle = 'rgba(0,0,0,.12)'; g.lineWidth = 0.6; g.stroke(); }
+    }
+    LAST = { faces, W, H };
+  }
+  // 面を作ります
+  function emit(o, geo, M, mat, faces, toCam, F, W, H, NEAR, cp){
+    const k0 = geo.kind, p = geo.p, col = mat.color || new Color(1, 1, 1), a = mat.transparent ? (mat.opacity == null ? 1 : mat.opacity) : 1;
+    const em = mat.emissive && (mat.emissive.r + mat.emissive.g + mat.emissive.b) > 0.01 ? mat.emissive : null;
+    const lit = (n) => { if (mat.basic) return 1; const l = Math.max(0, n.x * LIGHT.x + n.y * LIGHT.y + n.z * LIGHT.z); return 0.55 + 0.5 * l + (em ? 0.25 * (mat.emissiveIntensity || 1) : 0); };
+    const W2 = W / 2, H2 = H / 2;
+    const tr = (x, y, z) => { let v = new Vector3(x * geo.sx, y * geo.sy, z * geo.sz); if (geo.rx || geo.ry || geo.rz) v.applyEuler(new Euler(geo.rx, geo.ry, geo.rz)); v.x += geo.tx; v.y += geo.ty + (p.oy || 0); v.z += geo.tz; return mulPt(M, v); };
+    const nrm = (x, y, z) => { const v = new Vector3(M[0] * x + M[1] * y + M[2] * z, M[4] * x + M[5] * y + M[6] * z, M[8] * x + M[9] * y + M[10] * z); return v.normalize(); };
+    const proj = (c) => ({ x:W2 + c.x / c.z * F, y:H2 - c.y / c.z * F });
+    const quad = (vs, n, double, img, bias) => {
+      const cs = vs.map(toCam);
+      // 裏向きの面は省きます（板は両面）
+      if (!double){ const wc = vs[0]; const vx = wc.x - cp.x, vy = wc.y - cp.y, vz = wc.z - cp.z; if (vx * n.x + vy * n.y + vz * n.z > 0) return; }
+      const out = [];
+      for (let i = 0; i < cs.length; i++){ const A = cs[i], B = cs[(i + 1) % cs.length]; if (A.z >= NEAR) out.push(A); if ((A.z >= NEAR) !== (B.z >= NEAR)){ const t = (NEAR - A.z) / (B.z - A.z); out.push({ x:A.x + (B.x - A.x) * t, y:A.y + (B.y - A.y) * t, z:NEAR }); } }
+      if (out.length < 3) return;
+      let d = 0; out.forEach(c => d += c.z); d /= out.length; const fd = d; if (bias) d += bias;
+      const pts = out.map(proj);
+      let mnx = 1e9, mxx = -1e9, mny = 1e9, mxy = -1e9; pts.forEach(q => { if (q.x < mnx) mnx = q.x; if (q.x > mxx) mxx = q.x; if (q.y < mny) mny = q.y; if (q.y > mxy) mxy = q.y; });
+      if (mxx < -50 || mnx > W + 50 || mxy < -50 || mny > H + 50) return;
+      if ((mxx - mnx) < 0.4 && (mxy - mny) < 0.4) return;
+      const f = { pts, d, fd, col:col2, k:lit(n), a, obj:o, edge:false };
+      if (img && out.length === 4 && cs.every(c => c.z >= NEAR)) f.img = img;
+      faces.push(f);
+    };
+    const img = mat.map && mat.map.image && (mat.map.image.width || mat.map.image.naturalWidth) ? mat.map.image : null;
+    // テクスチャの貼れない大きな面は、テクスチャの平均の色で塗ります（道路・床・壁の模様など）
+    let col2 = col;
+    if (img){ let av = img.__edoAvg; if (!av){ try{ const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; av = img.__edoAvg = new Color(d[0] / 255, d[1] / 255, d[2] / 255); }catch(e){ av = img.__edoAvg = new Color(1, 1, 1); } } col2 = new Color(col.r * av.r, col.g * av.g, col.b * av.b); }
+    if (k0 === 'box'){
+      const x = p.w / 2, y = p.h / 2, z = p.d / 2;
+      const V = [tr(-x, -y, -z), tr(x, -y, -z), tr(x, y, -z), tr(-x, y, -z), tr(-x, -y, z), tr(x, -y, z), tr(x, y, z), tr(-x, y, z)];
+      quad([V[4], V[5], V[6], V[7]], nrm(0, 0, 1), false, img); quad([V[1], V[0], V[3], V[2]], nrm(0, 0, -1), false, null);
+      quad([V[5], V[1], V[2], V[6]], nrm(1, 0, 0), false, null); quad([V[0], V[4], V[7], V[3]], nrm(-1, 0, 0), false, null);
+      quad([V[7], V[6], V[2], V[3]], nrm(0, 1, 0), false, null); quad([V[0], V[1], V[5], V[4]], nrm(0, -1, 0), false, null);
+    } else if (k0 === 'plane'){
+      const x = p.w / 2, y = p.h / 2;
+      // 大きい板（地面など）は細かく分けて、カメラの後ろで切れても形がくずれないように
+      const sw = Math.abs(p.w * geo.sx * Math.hypot(M[0], M[4], M[8])), sh = Math.abs(p.h * geo.sy * Math.hypot(M[1], M[5], M[9]));
+      const nx = Math.max(1, Math.min(24, Math.ceil(sw / 20))), ny = Math.max(1, Math.min(60, Math.ceil(sh / 20)));
+      const nn = nrm(0, 0, 1);
+      // 大きな水平の板（地面・床・道路）は、いちばん先に描きます（上に立つ物をかくさないように）
+      const bias = (sw * sh > 200 && Math.abs(nn.y) > 0.9) ? 5000 : 0;
+      if (nx === 1 && ny === 1) quad([tr(-x, y, 0), tr(x, y, 0), tr(x, -y, 0), tr(-x, -y, 0)], nn, true, img, bias);
+      else for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++){ const x0 = -x + p.w * i / nx, x1 = -x + p.w * (i + 1) / nx, y0 = -y + p.h * j / ny, y1 = -y + p.h * (j + 1) / ny; quad([tr(x0, y1, 0), tr(x1, y1, 0), tr(x1, y0, 0), tr(x0, y0, 0)], nn, true, null, bias); }
+    } else if (k0 === 'circle' || k0 === 'ring'){
+      const r = k0 === 'ring' ? p.ro : p.r, N = 12, vs = []; for (let i = 0; i < N; i++){ const t = i / N * Math.PI * 2; vs.push(tr(Math.cos(t) * r, Math.sin(t) * r, 0)); }
+      quad(vs, nrm(0, 0, 1), true, null);
+    } else if (k0 === 'cyl'){
+      const N = p.n || 8, h = p.h / 2, top = [], bot = [];
+      for (let i = 0; i < N; i++){ const t = i / N * Math.PI * 2; top.push(tr(Math.cos(t) * p.rt, h, Math.sin(t) * p.rt)); bot.push(tr(Math.cos(t) * p.rb, -h, Math.sin(t) * p.rb)); }
+      for (let i = 0; i < N; i++){ const j = (i + 1) % N, t = (i + 0.5) / N * Math.PI * 2; quad([bot[i], bot[j], top[j], top[i]], nrm(Math.cos(t), (p.rb - p.rt) / (p.h || 1), Math.sin(t)), p.rt === 0 || p.rb === 0 ? true : false, null); }
+      if (p.rt > 0) quad(top.slice().reverse(), nrm(0, 1, 0), false, null);
+      if (p.rb > 0) quad(bot, nrm(0, -1, 0), false, null);
+    } else if (k0 === 'sphere' || k0 === 'torus' || k0 === 'sprite'){
+      const c = toCam(tr(0, 0, 0)); if (c.z < NEAR) return;
+      const sc = Math.hypot(M[0], M[4], M[8]);
+      let r = (k0 === 'sphere' ? p.r * geo.sx : k0 === 'torus' ? (p.r + p.t) * geo.sx : 0.5) * sc * F / c.z;
+      const q = proj(c);
+      if (k0 === 'sprite' && img){ const sw = Math.hypot(M[0], M[4], M[8]) * F / c.z, sh = Math.hypot(M[1], M[5], M[9]) * F / c.z; faces.push({ pts:[{ x:q.x - sw / 2, y:q.y - sh / 2 }, { x:q.x + sw / 2, y:q.y - sh / 2 }, { x:q.x + sw / 2, y:q.y + sh / 2 }, { x:q.x - sw / 2, y:q.y + sh / 2 }], d:c.z, col, k:1, a, obj:o, img }); return; }
+      if (k0 === 'torus'){ faces.push({ line:true, pts:Array.from({ length:17 }, (_, i) => { const t = i / 16 * Math.PI * 2; const v = toCam(tr(Math.cos(t) * p.r, Math.sin(t) * p.r, 0)); return v.z > NEAR ? proj(v) : q; }), w:Math.max(1, p.t * 2 * sc * F / c.z), d:c.z, col, k:lit(new Vector3(0, 1, 0)), a, obj:o }); return; }
+      if (r < 0.4) return;
+      // 形の大きさが向きで違う球（だ円体）は、3つの軸を画面に写して、だ円の多角形で描きます
+      const ax = [[p.r * geo.sx, 0, 0], [0, p.r * geo.sy, 0], [0, 0, p.r * geo.sz]].map(v => { const w = tr(v[0] / geo.sx, v[1] / geo.sy, v[2] / geo.sz), cc = toCam(w); return cc.z > NEAR ? proj(cc) : null; });
+      if (ax.every(Boolean)){
+        const vs = ax.map(t => ({ x:t.x - q.x, y:t.y - q.y, l:Math.hypot(t.x - q.x, t.y - q.y) })).sort((A, B) => B.l - A.l);
+        const big = vs[0], sm = vs[1];
+        if (big.l > 0.5 && big.l / Math.max(0.5, vs[2].l) > 1.08){
+          const pts = []; for (let i = 0; i < 16; i++){ const t = i / 16 * Math.PI * 2; pts.push({ x:q.x + big.x * Math.cos(t) + sm.x * Math.sin(t), y:q.y + big.y * Math.cos(t) + sm.y * Math.sin(t) }); }
+          faces.push({ pts, d:c.z, col, k:mat.basic ? 1 : 0.95 + (em ? 0.2 : 0), a, obj:o }); return;
+        }
+      }
+      faces.push({ circle:true, cx:q.x, cy:q.y, r, d:c.z, col, k:mat.basic ? 1 : 0.95 + (em ? 0.2 : 0), a, obj:o });
+    } else if (k0 === 'line'){
+      const ps = (p.pts || []).map(v => toCam(mulPt(M, v.clone()))).filter(c => c.z > NEAR);
+      if (ps.length < 2) return; let d = 0; ps.forEach(c => d += c.z); d /= ps.length;
+      faces.push({ line:true, pts:ps.map(proj), w:p.tube ? 3 : 1.2, d, col, k:1, a, obj:o });
+    }
+  }
+  // タップ：描いた面の上かどうか（近い面から）
+  function pick(m, list){
+    const W = LAST.W, H = LAST.H, x = (m.x + 1) / 2 * W, y = (1 - m.y) / 2 * H;
+    const want = new Set(); (list || []).forEach(o => o && o.traverse && o.traverse(n => want.add(n)));
+    const hits = [];
+    for (let i = LAST.faces.length - 1; i >= 0; i--){
+      const f = LAST.faces[i]; if (!f.obj || !want.has(f.obj)) continue;
+      let inside = false;
+      if (f.circle) inside = Math.hypot(x - f.cx, y - f.cy) <= f.r;
+      else if (f.line) inside = f.pts.some(q => Math.hypot(q.x - x, q.y - y) < 12);
+      else { const P = f.pts; for (let a = 0, b = P.length - 1; a < P.length; b = a++){ if (((P[a].y > y) !== (P[b].y > y)) && (x < (P[b].x - P[a].x) * (y - P[a].y) / (P[b].y - P[a].y) + P[a].x)) inside = !inside; } }
+      if (inside && !hits.some(h => h.object === f.obj)) hits.push({ object:f.obj, distance:f.d, point:new Vector3() });
+    }
+    return hits.sort((a, b) => a.distance - b.distance);
+  }
+  window.__EDO3DLITE = { render, pick, Geo, Mat, compose, mul, mulPt, IDENT, updateWorld };
+  if (!window.__EDO2D_RENDER) window.__EDO2D_RENDER = (cv, scene, camera) => render(cv, scene, camera);
+  if (!window.__EDO2D_PICK) window.__EDO2D_PICK = (m, list) => pick(m, list);
+})();
+</script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Zen Kaku Gothic New', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+            overflow: hidden;
+            background-color: #050b14;
+            color: #ffffff;
+        }
+        .digital-font {
+            font-family: 'Orbitron', monospace;
+        }
+        /* Glassmorphism Panels */
+        .glass-panel {
+            background: rgba(10, 20, 38, 0.88);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+        }
+        /* Animated Alert Pulse */
+        @keyframes alert-pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.03); opacity: 0.92; filter: drop-shadow(0 0 15px #ef4444); }
+        }
+        .animate-alert {
+            animation: alert-pulse 0.8s infinite ease-in-out;
+        }
+        /* Touch Steering Control Overlay */
+        .control-btn {
+            background: rgba(15, 23, 42, 0.75);
+            border: 1px solid rgba(56, 189, 248, 0.4);
+            backdrop-filter: blur(8px);
+            touch-action: manipulation;
+        }
+        .control-btn:active {
+            background: rgba(56, 189, 248, 0.4);
+            transform: scale(0.95);
+        }
+    </style>
+
+<style id="edogawa-mini-common-modal-css">
+/* 江戸川双六：既存ミニゲームの開始／結果モーダルを同じCSSへ統一。モーダル自体は新規作成しない。 */
+/* 【ver1.0.13】カウントダウンはモーダルではないので、背景はぼかしません */
+#start-modal,#result-modal,#modal-overlay,#modal-intro,#modal-clear,#modal-gameover,#game-start-overlay,#game-over-overlay,#kingyo-result-screen{
+  backdrop-filter:blur(10px) !important;
+}
+#start-modal>div,#result-modal>div,#modal-overlay #modal-body,#modal-intro>div,#modal-clear>div,#modal-gameover>div,#game-start-overlay>div,#game-over-overlay>div,#kingyo-result-screen,
+#modal-overlay .modal-content,#modal-overlay .modal-dialog{
+  border:2px solid rgba(245,158,11,.60) !important;
+  border-radius:26px !important;
+  background:linear-gradient(160deg,#172554 0%,#0f172a 58%,#111827 100%) !important;
+  box-shadow:0 24px 70px rgba(0,0,0,.55) !important;
+}
+#start-modal button,#result-modal button,#modal-overlay button,#modal-intro button,#modal-clear button,#modal-gameover button,#game-start-overlay button,#game-over-overlay button,#kingyo-result-screen button{
+  border-radius:15px !important;
+  font-weight:900 !important;
+}
+.edogawa-common-result-info{
+  margin:12px 0 8px;padding:11px 12px;border-radius:15px;
+  background:rgba(2,8,23,.72);border:1px solid rgba(245,158,11,.28);
+  color:#e2e8f0;font-size:13px;line-height:1.65;font-weight:800;text-align:left;
+}
+.edogawa-common-result-info .r{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:7px 0}
+.edogawa-common-result-info .r+.r{border-top:1px solid rgba(148,163,184,.22)}
+.edogawa-common-result-info .k{font-size:12px;font-weight:900;color:#94a3b8;white-space:nowrap}
+.edogawa-common-result-info .v{font-weight:1000;white-space:nowrap;text-align:right}
+.edogawa-common-result-info .reward{color:#fcd34d;font-size:20px;font-weight:1000}
+.edogawa-common-result-info .money{color:#fbbf24;font-size:18px;font-weight:1000}
+.edogawa-common-result-info .delta{color:#cbd5e1;font-size:16px;font-weight:1000}
+.edogawa-common-result-info .delta.minus{color:#fb7185}
+.edogawa-common-result-info .who{font-size:11px;font-weight:800;color:#94a3b8;padding:7px 0 0;
+  border-top:1px solid rgba(148,163,184,.22);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</head>
+<body class="w-screen h-screen relative select-none bg-black overflow-hidden">
+
+    <!-- 3D Canvas Container -->
+    <div id="canvas-container" class="absolute inset-0 w-full h-full z-0"></div>
+
+    <!-- Flight HUD & Dashboard -->
+    <div id="game-hud" class="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-5" style="padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));">
+        
+        <!-- Top Status Banner -->
+        <div class="w-full flex justify-between items-start">
+            <div class="glass-panel rounded-xl px-4 py-2 border-l-4 border-cyan-400">
+                <div class="text-[10px] text-cyan-300 font-bold uppercase tracking-wider">STAGE</div>
+                <div id="hud-stage-name" class="text-sm sm:text-lg font-black text-white">1: 離陸ステージ</div>
+            </div>
+            
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button id="btn-quit-game" onclick="EdogawaPlaneGame.quitToMap()" class="glass-panel px-3 py-1.5 rounded-xl text-xs font-black text-rose-300 border-rose-400/50 hover:bg-rose-500/20 active:scale-95 transition-all" title="ゲームをやめる">
+                    ✕ ゲームをやめる
+                </button>
+                <button id="permission-btn" class="hidden glass-panel px-3 py-1.5 rounded-xl text-xs text-amber-300 border-amber-400/50 hover:bg-amber-500/20 active:scale-95 transition-all">
+                    📲 センサー許可
+                </button>
+                <div id="gyro-status" class="glass-panel rounded-xl px-3 py-1.5 text-xs text-emerald-400 flex items-center gap-1.5">
+                    <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span id="gyro-text">操作: スライド/ジャイロ</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Alerts & Prompts -->
+        <div id="center-alert-container" class="w-full flex flex-col justify-center items-center pointer-events-auto">
+            <!-- Countdown Display -->
+            <div id="countdown-display" class="hidden text-7xl sm:text-9xl font-black italic digital-font text-yellow-400 drop-shadow-[0_0_25px_rgba(250,204,21,0.8)]">
+                3
+            </div>
+
+            <!-- Takeoff Pull Back Alert -->
+            <div id="pull-back-alert" class="hidden glass-panel border-2 border-red-500 rounded-2xl p-5 text-center max-w-xs sm:max-w-sm animate-alert bg-red-950/90 shadow-2xl">
+                <div class="text-yellow-300 text-2xl sm:text-3xl font-black mb-1 animate-bounce">✈️ スマホを手前に倒せ！</div>
+                <div class="text-white text-xs sm:text-sm font-bold">速度120km/h・距離300m到達！</div>
+                <div class="text-[11px] text-red-200 mt-2 bg-red-900/60 p-2 rounded-lg">ゆっくり端末を手前に引くか、下の離陸ボタンを押してください</div>
+                <button id="takeoff-btn" class="mt-3 w-full py-3 bg-gradient-to-r from-yellow-400 to-amber-500 text-slate-950 font-black rounded-xl text-sm shadow-lg active:scale-95 transition-transform">
+                    🛫 画面タップで離陸開始！
+                </button>
+            </div>
+        </div>
+
+        <!-- On-Screen Touch Controls (Fallback / Assist) -->
+        <div id="touch-controls" class="w-full pointer-events-auto flex justify-between items-end mb-2 px-2">
+            <!-- Left/Right Steering Buttons -->
+            <div class="flex gap-2">
+                <button id="btn-steer-left" class="control-btn w-12 h-12 sm:w-14 sm:h-14 rounded-2xl text-xl sm:text-2xl font-black text-cyan-300 flex items-center justify-center shadow-lg active:bg-cyan-500/40">
+                    ◀
+                </button>
+                <button id="btn-steer-right" class="control-btn w-12 h-12 sm:w-14 sm:h-14 rounded-2xl text-xl sm:text-2xl font-black text-cyan-300 flex items-center justify-center shadow-lg active:bg-cyan-500/40">
+                    ▶
+                </button>
+            </div>
+            
+            <!-- Pitch Up Assist Button -->
+            <div>
+                <button id="btn-pitch-up" class="control-btn px-3 sm:px-4 h-12 sm:h-14 rounded-2xl text-[11px] sm:text-xs font-black text-amber-300 flex items-center justify-center gap-1 shadow-lg border-amber-400/40 active:bg-amber-500/40">
+                    <span>▲ 機首上げ (引く)</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Footer Instrument Dashboard (Lifted up significantly with safe area) -->
+        <div class="w-full glass-panel rounded-2xl p-2.5 sm:p-4 border-t-2 border-cyan-500/40 pointer-events-auto shadow-2xl" style="margin-bottom: calc(2.5rem + env(safe-area-inset-bottom, 0px));">
+            <div class="grid grid-cols-3 items-center gap-2">
+                <!-- Left: Analog Clock & Digital Timer -->
+                <div class="flex flex-col items-center justify-center border-r border-white/10 pr-1 sm:pr-2">
+                    <div class="relative w-10 h-10 sm:w-14 sm:h-14 rounded-full bg-slate-900 border-2 border-slate-600 flex items-center justify-center shadow-inner">
+                        <canvas id="analog-clock" width="56" height="56" class="w-full h-full"></canvas>
+                        <div class="absolute w-1.5 h-1.5 bg-red-500 rounded-full z-10"></div>
+                    </div>
+                    <div class="mt-0.5 sm:mt-1 text-center">
+                        <span class="text-[8px] sm:text-[9px] text-slate-400 block -mb-0.5 sm:-mb-1">経過時間</span>
+                        <span id="digital-timer" class="digital-font text-[11px] sm:text-sm font-bold text-cyan-300">00:00.0</span>
+                    </div>
+                </div>
+
+                <!-- Center: Airspeed Gauge (Knots) -->
+                <div class="flex flex-col items-center justify-center px-0.5 sm:px-1">
+                    <span class="text-[8px] sm:text-xs text-cyan-400 font-bold uppercase tracking-widest">AIRSPEED</span>
+                    <div class="flex items-baseline gap-0.5 sm:gap-1 my-0.5">
+                        <span id="speed-knots" class="digital-font text-xl sm:text-4xl font-black text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.5)]">0</span>
+                        <span class="text-[10px] sm:text-sm font-bold text-slate-300">KTS</span>
+                    </div>
+                    <div class="text-[9px] sm:text-[10px] text-slate-400">時速 <span id="speed-kmh" class="text-white font-bold">0</span> km/h</div>
+                </div>
+
+                <!-- Right: Altitude Gauge (Feet) -->
+                <div class="flex flex-col items-center justify-center border-l border-white/10 pl-1 sm:pl-2">
+                    <span class="text-[8px] sm:text-xs text-cyan-400 font-bold uppercase tracking-widest">ALTITUDE</span>
+                    <div class="flex items-baseline gap-0.5 sm:gap-1 my-0.5">
+                        <span id="altitude-feet" class="digital-font text-xl sm:text-4xl font-black text-emerald-400 drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]">0</span>
+                        <span class="text-[10px] sm:text-sm font-bold text-slate-300">FT</span>
+                    </div>
+                    <div class="text-[9px] sm:text-[10px] text-slate-400">距離 <span id="distance-meter" class="text-white font-bold">0</span> m</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Backdrop & Dialog System -->
+    <div id="modal-overlay" class="absolute inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        
+        <!-- Dialog Card -->
+        <div class="glass-panel w-full max-w-md rounded-3xl border border-cyan-500/30 overflow-hidden shadow-2xl flex flex-col justify-between max-h-[90vh]">
+            
+            <!-- Header -->
+            <div class="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 p-4 sm:p-5 border-b border-white/10 text-center relative">
+                <div class="inline-block px-3 py-0.5 bg-cyan-500/20 text-cyan-300 text-[10px] font-bold rounded-full mb-1">
+                    江戸川区上空シミュレーター
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-white to-amber-300">
+                    江戸川飛行隊
+                </h1>
+                <div id="modal-stage-subtitle" class="text-xs text-slate-300 mt-1 font-semibold">STAGE 1 : 街中特別滑走路 離陸ミッション</div>
+            </div>
+
+            <!-- Modal Content Body -->
+            <div id="modal-body" class="p-5 overflow-y-auto space-y-4 text-xs sm:text-sm text-slate-200">
+                <!-- Content Injected Dynamically -->
+            </div>
+
+            <!-- Footer & Auto Close Timer -->
+            <div class="p-4 bg-slate-950/80 border-t border-white/10 flex flex-col items-center gap-2">
+                <button id="modal-close-btn" class="w-full py-3 px-6 rounded-xl font-bold text-sm sm:text-base bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 active:scale-95 text-white shadow-lg shadow-cyan-500/30 transition-all flex items-center justify-center gap-2">
+                    <span>閉じる</span>
+                    <span id="close-timer-tag" class="text-xs bg-black/30 px-2 py-0.5 rounded-full font-normal">(3秒後に自動で閉じます)</span>
+                </button>
+                <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                    <div id="modal-progress-bar" class="bg-cyan-400 h-full w-full transition-all duration-100 ease-linear"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Web Audio API Sound Synthesizer
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.propellerNode = null;
+                this.propellerGain = null;
+                this.isPropellerPlaying = false;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) {
+                        this.ctx = new AudioContext();
+                    }
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
+            }
+
+            playBeep(isHigh = false) {
+                try {
+                    this.init();
+                    if (!this.ctx) return;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(isHigh ? 880 : 440, this.ctx.currentTime);
+                    
+                    gain.gain.setValueAtTime(0.2, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + (isHigh ? 0.5 : 0.2));
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    
+                    osc.start();
+                    osc.stop(this.ctx.currentTime + (isHigh ? 0.5 : 0.2));
+                } catch(e) {}
+            }
+
+            startPropeller() {
+                try {
+                    this.init();
+                    if (!this.ctx || this.isPropellerPlaying) return;
+
+                    const bufferSize = this.ctx.sampleRate * 1;
+                    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                    const data = buffer.getChannelData(0);
+                    for (let i = 0; i < bufferSize; i++) {
+                        data[i] = Math.random() * 2 - 1;
+                    }
+
+                    const noise = this.ctx.createBufferSource();
+                    noise.buffer = buffer;
+                    noise.loop = true;
+
+                    const filter = this.ctx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.value = 180;
+
+                    this.propellerGain = this.ctx.createGain();
+                    this.propellerGain.gain.setValueAtTime(0.01, this.ctx.currentTime);
+                    this.propellerGain.gain.linearRampToValueAtTime(0.2, this.ctx.currentTime + 0.8);
+
+                    noise.connect(filter);
+                    filter.connect(this.propellerGain);
+                    this.propellerGain.connect(this.ctx.destination);
+
+                    noise.start();
+                    this.propellerNode = noise;
+                    this.isPropellerPlaying = true;
+                } catch(e) {}
+            }
+
+            updateEngineRPM(speedKmh) {
+                if (this.propellerGain && this.ctx) {
+                    const targetGain = Math.min(0.35, 0.12 + (speedKmh / 200) * 0.2);
+                    this.propellerGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.1);
+                }
+            }
+
+            stopPropeller() {
+                if (this.propellerGain && this.ctx) {
+                    try {
+                        this.propellerGain.gain.linearRampToValueAtTime(0.001, this.ctx.currentTime + 0.3);
+                        setTimeout(() => {
+                            if (this.propellerNode) {
+                                try { this.propellerNode.stop(); } catch(e){}
+                                this.propellerNode = null;
+                            }
+                            this.isPropellerPlaying = false;
+                        }, 300);
+                    } catch(e) { this.isPropellerPlaying = false; }
+                }
+            }
+
+            playFanfare() {
+                try {
+                    this.init();
+                    if (!this.ctx) return;
+                    const notes = [523.25, 659.25, 783.99, 1046.50];
+                    notes.forEach((freq, idx) => {
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        osc.frequency.setValueAtTime(freq, this.ctx.currentTime + idx * 0.1);
+                        gain.gain.setValueAtTime(0.15, this.ctx.currentTime + idx * 0.1);
+                        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + idx * 0.1 + 0.35);
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+                        osc.start(this.ctx.currentTime + idx * 0.1);
+                        osc.stop(this.ctx.currentTime + idx * 0.1 + 0.35);
+                    });
+                } catch(e) {}
+            }
+        }
+
+        const audio = new SoundEngine();
+
+        // Game State Enum
+        const GameState = {
+            STAGE1_MODAL: 0,
+            STAGE1_COUNTDOWN: 1,
+            STAGE1_RUNNING: 2,
+            STAGE1_ALERT: 3,
+            STAGE1_FLYING: 4,
+            STAGE1_RESULT: 5,
+            STAGE2_MODAL: 6,
+            STAGE2_COUNTDOWN: 7,
+            STAGE2_APPROACH: 8,
+            STAGE2_BRAKING: 9,
+            STAGE2_RESULT: 10
+        };
+
+        let currentStageState = GameState.STAGE1_MODAL;
+        let gameTime = 0;
+        let timerInterval = null;
+        let modalAutoCloseTimer = null;
+        let countdownTimer = null;
+        let autoCloseCountdown = 3;
+
+        // Aircraft Telemetry
+        let cessnaPosition = { x: 0, y: 1.2, z: 0 };
+        let cessnaRotation = { pitch: 0, yaw: 0, roll: 0 };
+        let speedKmh = 0;
+        let distanceMeters = 0;
+        let altitudeFeet = 0;
+        let crosswindX = 0;
+
+        // Sensor Input (-1.0 to 1.0)
+        let gyroInput = { roll: 0, pitch: 0 };
+        let buttonSteer = 0;
+        let buttonPitch = 0;
+
+        // DOM Elements
+        const modalOverlay = document.getElementById('modal-overlay');
+        const modalBody = document.getElementById('modal-body');
+        const modalCloseBtn = document.getElementById('modal-close-btn');
+        const closeTimerTag = document.getElementById('close-timer-tag');
+        const modalProgressBar = document.getElementById('modal-progress-bar');
+        const modalStageSubtitle = document.getElementById('modal-stage-subtitle');
+        
+        const countdownDisplay = document.getElementById('countdown-display');
+        const pullBackAlert = document.getElementById('pull-back-alert');
+        const takeoffBtn = document.getElementById('takeoff-btn');
+        const permissionBtn = document.getElementById('permission-btn');
+        
+        const speedKnotsEl = document.getElementById('speed-knots');
+        const speedKmhEl = document.getElementById('speed-kmh');
+        const altitudeFeetEl = document.getElementById('altitude-feet');
+        const distanceMeterEl = document.getElementById('distance-meter');
+        const digitalTimerEl = document.getElementById('digital-timer');
+        const hudStageNameEl = document.getElementById('hud-stage-name');
+
+        function initSensors() {
+            // iOS DeviceOrientation Permission Handler
+            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                permissionBtn.classList.remove('hidden');
+                permissionBtn.addEventListener('click', () => {
+                    DeviceOrientationEvent.requestPermission().then(state => {
+                        if (state === 'granted') {
+                            permissionBtn.classList.add('hidden');
+                            document.getElementById('gyro-text').innerText = "センサー: 稼働中";
+                        }
+                    }).catch(console.error);
+                });
+            }
+
+            window.addEventListener('deviceorientation', (e) => {
+                if (e.gamma !== null && e.beta !== null) {
+                    // 左右(roll): 右に傾ける(gamma>0) -> 正の値
+                    // 上下(pitch): スマホを手前に倒す/引き寄せる(beta>35) -> 正の値(機首上げ/離陸)
+                    gyroInput.roll = Math.max(-1, Math.min(1, e.gamma / 25));
+                    gyroInput.pitch = Math.max(-1, Math.min(1, (e.beta - 35) / 30));
+                }
+            });
+
+            // Touch Drag Handling with Fallback Pointer capture
+            let isTouching = false;
+            let startX = 0, startY = 0;
+
+            window.addEventListener('pointerdown', (e) => {
+                audio.init();
+                if (e.target.closest('#modal-overlay') || e.target.closest('button')) return;
+                isTouching = true;
+                startX = e.clientX;
+                startY = e.clientY;
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!isTouching) return;
+                const dx = (e.clientX - startX) / (window.innerWidth * 0.25);
+                const dy = (e.clientY - startY) / (window.innerHeight * 0.25);
+                // ドラッグ操作: 右にドラッグ->右ステアリング, 下(手前)にドラッグ->機首上げ
+                gyroInput.roll = Math.max(-1, Math.min(1, dx));
+                gyroInput.pitch = Math.max(-1, Math.min(1, dy));
+            });
+
+            const stopTouch = () => { isTouching = false; };
+            window.addEventListener('pointerup', stopTouch);
+            window.addEventListener('pointercancel', stopTouch);
+
+            // On-screen Steering Buttons
+            const btnLeft = document.getElementById('btn-steer-left');
+            const btnRight = document.getElementById('btn-steer-right');
+            const btnPitch = document.getElementById('btn-pitch-up');
+
+            const bindButton = (btn, onPress, onRelease) => {
+                btn.addEventListener('pointerdown', (e) => { e.preventDefault(); audio.init(); onPress(); });
+                btn.addEventListener('pointerup', (e) => { e.preventDefault(); onRelease(); });
+                btn.addEventListener('pointercancel', (e) => { e.preventDefault(); onRelease(); });
+            };
+
+            bindButton(btnLeft, () => { buttonSteer = -1.0; }, () => { buttonSteer = 0; });
+            bindButton(btnRight, () => { buttonSteer = 1.0; }, () => { buttonSteer = 0; });
+            bindButton(btnPitch, () => { buttonPitch = 0.8; }, () => { buttonPitch = 0; });
+
+            takeoffBtn.addEventListener('click', () => {
+                gyroInput.pitch = 0.8;
+                buttonPitch = 0.8;
+            });
+        }
+
+        let scene, camera, renderer;
+        let cessnaGroup;
+        let propellerMeshes = [];
+        let trafficCars = [];
+        let pedestrians = [];
+        let trafficLights = [];
+
+        function init3DWorld() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x60a5fa);
+            scene.fog = new THREE.FogExp2(0x93c5fd, 0.0018);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1500);
+            
+            // 【ver1.0.6】高精細な端末ではアンチエイリアスを切ります
+            renderer = new THREE.WebGLRenderer({ antialias: (window.devicePixelRatio || 1) < 1.5, powerPreference: "high-performance" });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));   // 【ver1.0.6】1.5→1.25
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFShadowMap;
+            container.appendChild(renderer.domElement);
+
+            // Lights
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+            scene.add(ambientLight);
+
+            const sunLight = new THREE.DirectionalLight(0xfffaed, 0.85);
+            sunLight.position.set(100, 200, 80);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 1024;
+            sunLight.shadow.mapSize.height = 1024;
+            scene.add(sunLight);
+
+            // Construct Environment & Aircraft
+            buildEdogawaCity();
+            buildCessnaPlane();
+
+            window.addEventListener('resize', onWindowResize);
+
+            // WebGL Context Loss Recovery
+            renderer.domElement.addEventListener('webglcontextlost', (e) => {
+                e.preventDefault();
+                console.warn('WebGL context lost, recovering...');
+            }, false);
+            renderer.domElement.addEventListener('webglcontextrestored', () => {
+                console.log('WebGL context restored');
+            }, false);
+        }
+
+        function onWindowResize() {
+            if (!camera || !renderer) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function buildEdogawaCity() {
+            // Main Runway Road
+            const roadGeo = new THREE.PlaneGeometry(24, 2000);
+            const roadMat = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.8 });
+            const road = new THREE.Mesh(roadGeo, roadMat);
+            road.rotation.x = -Math.PI / 2;
+            road.position.z = 800;
+            road.receiveShadow = true;
+            scene.add(road);
+
+            // Center Stripes
+            const lineGeo = new THREE.PlaneGeometry(0.8, 10);
+            const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            for (let z = -100; z < 1700; z += 30) {
+                const line = new THREE.Mesh(lineGeo, lineMat);
+                line.rotation.x = -Math.PI / 2;
+                line.position.set(0, 0.02, z);
+                scene.add(line);
+            }
+
+            // Sidewalks
+            const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.9 });
+            [-13.5, 13.5].forEach(x => {
+                const sidewalkGeo = new THREE.BoxGeometry(3, 0.3, 2000);
+                const sidewalk = new THREE.Mesh(sidewalkGeo, sidewalkMat);
+                sidewalk.position.set(x, 0.15, 800);
+                sidewalk.receiveShadow = true;
+                scene.add(sidewalk);
+            });
+
+            // Intersection at Z = 300m
+            buildIntersectionAndTraffic(300);
+
+            // Buildings (Optimized count for high performance)
+            const buildingColors = [0xe2e8f0, 0xc5d3e8, 0xfef3c7, 0xdcfce7];
+            for (let z = -50; z < 1650; z += 55) {
+                [-1, 1].forEach(side => {
+                    if (Math.abs(z - 300) < 40) return;
+
+                    const x = side * (24 + Math.random() * 10);
+                    const width = 16 + Math.random() * 6;
+                    const height = 15 + Math.random() * 25;
+                    const depth = 18 + Math.random() * 6;
+
+                    const bldgGeo = new THREE.BoxGeometry(width, height, depth);
+                    const color = buildingColors[Math.floor(Math.random() * buildingColors.length)];
+                    const bldgMat = new THREE.MeshStandardMaterial({ color: color, roughness: 0.6 });
+                    const building = new THREE.Mesh(bldgGeo, bldgMat);
+                    building.position.set(x, height / 2, z);
+                    building.castShadow = true;
+                    building.receiveShadow = true;
+                    scene.add(building);
+                });
+            }
+
+            // Fleeing Pedestrians
+            for (let i = 0; i < 15; i++) {
+                const pedGroup = new THREE.Group();
+                const bodyGeo = new THREE.CylinderGeometry(0.3, 0.3, 1.4);
+                const headGeo = new THREE.SphereGeometry(0.35);
+                const mat = new THREE.MeshStandardMaterial({ color: Math.floor(Math.random() * 0xffffff) });
+                
+                const body = new THREE.Mesh(bodyGeo, mat);
+                body.position.y = 0.7;
+                const head = new THREE.Mesh(headGeo, mat);
+                head.position.y = 1.6;
+                
+                pedGroup.add(body, head);
+                const side = Math.random() > 0.5 ? 1 : -1;
+                pedGroup.position.set(side * (13.5 + Math.random() * 2), 0.3, Math.random() * 600);
+                scene.add(pedGroup);
+                pedestrians.push({ mesh: pedGroup, speed: 0.12 + Math.random() * 0.1 });
+            }
+        }
+
+        function buildIntersectionAndTraffic(intersectionZ) {
+            const crossRoadGeo = new THREE.PlaneGeometry(250, 20);
+            const crossRoadMat = new THREE.MeshStandardMaterial({ color: 0x22252a });
+            const crossRoad = new THREE.Mesh(crossRoadGeo, crossRoadMat);
+            crossRoad.rotation.x = -Math.PI / 2;
+            crossRoad.position.set(0, 0.01, intersectionZ);
+            scene.add(crossRoad);
+
+            [-14, 14].forEach(x => {
+                const poleGeo = new THREE.CylinderGeometry(0.18, 0.18, 6);
+                const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569 });
+                const pole = new THREE.Mesh(poleGeo, poleMat);
+                pole.position.set(x, 3, intersectionZ - 12);
+                scene.add(pole);
+
+                const lightBoxGeo = new THREE.BoxGeometry(2.8, 1, 0.8);
+                const lightBoxMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+                const lightBox = new THREE.Mesh(lightBoxGeo, lightBoxMat);
+                lightBox.position.set(x > 0 ? x - 1 : x + 1, 5.8, intersectionZ - 12);
+                scene.add(lightBox);
+
+                const bulbGeo = new THREE.SphereGeometry(0.35);
+                const bulbMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+                const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+                bulb.position.set(lightBox.position.x, 5.8, intersectionZ - 11.5);
+                scene.add(bulb);
+
+                trafficLights.push(bulbMat);
+            });
+
+            const carModels = [
+                { size: [2.2, 1.4, 4.2], color: 0xef4444 },
+                { size: [2.5, 2.2, 6.8], color: 0x2563eb },
+                { size: [2.6, 2.8, 9.5], color: 0xf59e0b }
+            ];
+
+            [-110, -70, 70, 110].forEach((posX, idx) => {
+                const spec = carModels[idx % carModels.length];
+                const carGeo = new THREE.BoxGeometry(spec.size[0], spec.size[1], spec.size[2]);
+                const carMat = new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.3 });
+                const carMesh = new THREE.Mesh(carGeo, carMat);
+                
+                const dir = posX < 0 ? 1 : -1;
+                carMesh.position.set(posX, spec.size[1] / 2, intersectionZ);
+                carMesh.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+                carMesh.castShadow = true;
+                scene.add(carMesh);
+
+                trafficCars.push({ mesh: carMesh, direction: dir });
+            });
+        }
+
+        function buildCessnaPlane() {
+            cessnaGroup = new THREE.Group();
+            propellerMeshes = [];
+
+            const bodyGroup = new THREE.Group();
+
+            const bodyGeo = new THREE.CylinderGeometry(0.75, 0.45, 6.2, 12);
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2, metalness: 0.1 });
+            const fuselage = new THREE.Mesh(bodyGeo, bodyMat);
+            fuselage.rotation.x = Math.PI / 2;
+            fuselage.position.z = 0;
+            fuselage.castShadow = true;
+            bodyGroup.add(fuselage);
+
+            const noseGeo = new THREE.ConeGeometry(0.75, 1.6, 12);
+            const noseMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 });
+            const nose = new THREE.Mesh(noseGeo, noseMat);
+            nose.rotation.x = Math.PI / 2;
+            nose.position.z = 3.9;
+            bodyGroup.add(nose);
+
+            const glassGeo = new THREE.SphereGeometry(0.7, 12, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+            const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x0f172a, transparent: true, opacity: 0.8, roughness: 0.1, metalness: 0.9 });
+            const glass = new THREE.Mesh(glassGeo, glassMat);
+            glass.rotation.x = -Math.PI / 3;
+            glass.position.set(0, 0.5, 1.0);
+            glass.scale.set(0.85, 0.75, 1.7);
+            bodyGroup.add(glass);
+
+            const wingGeo = new THREE.BoxGeometry(11.8, 0.14, 1.8);
+            const wingMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
+            const wings = new THREE.Mesh(wingGeo, wingMat);
+            wings.position.set(0, 0.2, 0.8);
+            wings.castShadow = true;
+            bodyGroup.add(wings);
+
+            const tailGeo = new THREE.BoxGeometry(0.12, 1.7, 1.4);
+            const tailMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 });
+            const tail = new THREE.Mesh(tailGeo, tailMat);
+            tail.position.set(0, 1.1, -2.5);
+            tail.rotation.x = -Math.PI / 6;
+            bodyGroup.add(tail);
+
+            const hTailGeo = new THREE.BoxGeometry(3.6, 0.1, 0.9);
+            const hTail = new THREE.Mesh(hTailGeo, wingMat);
+            hTail.position.set(0, 0.35, -2.7);
+            bodyGroup.add(hTail);
+
+            const nacelleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3 });
+            const propBladeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8 });
+            const spinnerMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.2 });
+
+            [-2.6, 2.6].forEach(xPos => {
+                const nacelleGeo = new THREE.CylinderGeometry(0.42, 0.38, 2.0, 10);
+                const nacelle = new THREE.Mesh(nacelleGeo, nacelleMat);
+                nacelle.rotation.x = Math.PI / 2;
+                nacelle.position.set(xPos, 0.2, 1.0);
+                nacelle.castShadow = true;
+                bodyGroup.add(nacelle);
+
+                const spinnerGeo = new THREE.ConeGeometry(0.4, 0.6, 10);
+                const spinner = new THREE.Mesh(spinnerGeo, spinnerMat);
+                spinner.rotation.x = Math.PI / 2;
+                spinner.position.set(xPos, 0.2, 2.1);
+                bodyGroup.add(spinner);
+
+                const propGroup = new THREE.Group();
+                propGroup.position.set(xPos, 0.2, 2.25);
+
+                for (let b = 0; b < 3; b++) {
+                    const bladeGeo = new THREE.BoxGeometry(0.1, 1.25, 0.03);
+                    const blade = new THREE.Mesh(bladeGeo, propBladeMat);
+                    blade.rotation.z = (b * Math.PI * 2) / 3;
+                    propGroup.add(blade);
+                }
+
+                bodyGroup.add(propGroup);
+                propellerMeshes.push(propGroup);
+            });
+
+            cessnaGroup.add(bodyGroup);
+            cessnaGroup.position.set(cessnaPosition.x, cessnaPosition.y, cessnaPosition.z);
+            scene.add(cessnaGroup);
+        }
+
+        function drawAnalogClock() {
+            const canvas = document.getElementById('analog-clock');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width;
+            const h = canvas.height;
+            const radius = w / 2 - 2;
+
+            ctx.clearRect(0, 0, w, h);
+            
+            ctx.beginPath();
+            ctx.arc(w / 2, h / 2, radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#0f172a';
+            ctx.fill();
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            const now = new Date();
+            const seconds = now.getSeconds() + now.getMilliseconds() / 1000;
+            const angle = (seconds / 60) * Math.PI * 2 - Math.PI / 2;
+
+            ctx.beginPath();
+            ctx.moveTo(w / 2, h / 2);
+            ctx.lineTo(w / 2 + Math.cos(angle) * (radius - 4), h / 2 + Math.sin(angle) * (radius - 4));
+            ctx.strokeStyle = '#ef4444';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+
+        function showModal(titleSubtitle, bodyHTML, closeBtnText, autoCloseSecs, onCloseCallback) {
+            let closed = false;
+            modalStageSubtitle.innerText = titleSubtitle;
+            modalBody.innerHTML = bodyHTML;
+            modalCloseBtn.querySelector('span:first-child').innerText = closeBtnText;
+            
+            modalOverlay.classList.remove('hidden');
+            autoCloseCountdown = autoCloseSecs;
+            closeTimerTag.innerText = `(${autoCloseCountdown}秒後に自動で閉じます)`;
+            modalProgressBar.style.width = '100%';
+
+            if (modalAutoCloseTimer) clearInterval(modalAutoCloseTimer);
+
+            const startTime = Date.now();
+            const totalDuration = autoCloseSecs * 1000;
+
+            const doClose = () => {
+                if (closed) return;
+                closed = true;
+                if (modalAutoCloseTimer) clearInterval(modalAutoCloseTimer);
+                modalOverlay.classList.add('hidden');
+                if (onCloseCallback) onCloseCallback();
+            };
+
+            modalAutoCloseTimer = setInterval(() => {
+                const elapsed = Date.now() - startTime;
+                const remainingRatio = Math.max(0, 1 - elapsed / totalDuration);
+                modalProgressBar.style.width = `${remainingRatio * 100}%`;
+                
+                const secsLeft = Math.ceil((totalDuration - elapsed) / 1000);
+                closeTimerTag.innerText = `(${Math.max(0, secsLeft)}秒後に自動で閉じます)`;
+
+                if (elapsed >= totalDuration) {
+                    doClose();
+                }
+            }, 50);
+
+            modalCloseBtn.onclick = () => {
+                doClose();
+            };
+        }
+
+        function startStage1() {
+            currentStageState = GameState.STAGE1_MODAL;
+            hudStageNameEl.innerText = "1: 離陸ステージ";
+
+            const instructionsHTML = `
+                <div class="space-y-3">
+                    <div class="p-3 bg-blue-950/60 rounded-xl border border-blue-500/30">
+                        <div class="font-bold text-cyan-300 text-sm mb-1">🛫 離陸ミッションルール</div>
+                        <p class="text-xs text-slate-300 leading-relaxed">
+                            江戸川区の道路を特別滑走路としてセスナ機を滑走させます。アクセルは自動で加速します。
+                        </p>
+                    </div>
+                    <ul class="text-xs space-y-2 text-slate-300 list-disc list-inside bg-slate-900/50 p-3 rounded-xl">
+                        <li><strong class="text-white">距離300m・時速120km</strong>で離陸可能！</li>
+                        <li>アラートが出たら<strong class="text-yellow-300">スマホを手前に倒すかボタンを押し</strong>離陸！</li>
+                        <li>画面左右の◀ ▶ボタンやタッチスライドでも操作可能です。</li>
+                    </ul>
+                </div>
+            `;
+
+            showModal("STAGE 1 : 街中特別滑走路 離陸ミッション", instructionsHTML, "閉じる", 3, () => {
+                triggerCountdown(() => {
+                    currentStageState = GameState.STAGE1_RUNNING;
+                    audio.startPropeller();
+                    startStopwatch();
+                });
+            });
+        }
+
+        function triggerCountdown(onComplete) {
+            currentStageState = GameState.STAGE1_COUNTDOWN;
+            countdownDisplay.classList.remove('hidden');
+            let count = 3;
+            
+            countdownDisplay.innerText = count;
+            audio.playBeep(false);
+
+            if (countdownTimer) clearInterval(countdownTimer);
+            countdownTimer = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    countdownDisplay.innerText = count;
+                    audio.playBeep(false);
+                } else if (count === 0) {
+                    countdownDisplay.innerText = "GO!";
+                    audio.playBeep(true);try{if(navigator.vibrate)navigator.vibrate(200);}catch(_ev){}
+                } else {
+                    clearInterval(countdownTimer);
+                    countdownDisplay.classList.add('hidden');
+                    if (onComplete) onComplete();
+                }
+            }, 1000);
+        }
+
+        function startStopwatch() {
+            gameTime = 0;
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                gameTime += 0.1;
+                const mins = Math.floor(gameTime / 60).toString().padStart(2, '0');
+                const secs = (gameTime % 60).toFixed(1).padStart(4, '0');
+                digitalTimerEl.innerText = `${mins}:${secs}`;
+            }, 100);
+        }
+
+        function stopStopwatch() {
+            if (timerInterval) clearInterval(timerInterval);
+        }
+
+        function startStage2() {
+            currentStageState = GameState.STAGE2_MODAL;
+            hudStageNameEl.innerText = "2: 着陸ステージ";
+
+            cessnaPosition = { x: 0, y: 120, z: -400 };
+            cessnaRotation = { pitch: -0.1, yaw: 0, roll: 0 };
+            speedKmh = 120;
+            distanceMeters = 0;
+            crosswindX = (Math.random() > 0.5 ? 1 : -1) * (0.16 + Math.random() * 0.1);
+
+            const instructionsHTML = `
+                <div class="space-y-3">
+                    <div class="p-3 bg-indigo-950/60 rounded-xl border border-indigo-500/30">
+                        <div class="font-bold text-amber-300 text-sm mb-1">🛬 着陸ミッションルール</div>
+                        <p class="text-xs text-slate-300 leading-relaxed">
+                            上空から江戸川滑走路へ進入します。横風に耐えて滑走路中心をキープしてください！
+                        </p>
+                    </div>
+                    <ul class="text-xs space-y-2 text-slate-300 list-disc list-inside bg-slate-900/50 p-3 rounded-xl">
+                        <li><strong class="text-white">ジャイロ/スライド/左右ボタン</strong>で中心を維持。</li>
+                        <li>接地後は自動ブレーキにより<strong class="text-emerald-400">時速0kmで完全停止</strong>すれば成功！</li>
+                    </ul>
+                </div>
+            `;
+
+            showModal("STAGE 2 : 横風攻略 街中着陸ミッション", instructionsHTML, "閉じる", 3, () => {
+                triggerCountdown(() => {
+                    currentStageState = GameState.STAGE2_APPROACH;
+                    audio.startPropeller();
+                    startStopwatch();
+                });
+            });
+        }
+
+        /* 【ver1.4.2】遅い端末でも、動きの速さ（1秒あたり）が60fpsのときと同じになるように、進める回数を経過時間で決めます */
+ var __edoFS=(function(){let last=0,acc=0.5;return function(ts){const t=(typeof ts==='number'&&ts>0)?ts:performance.now();if(!last){last=t;return 1;}let e=(t-last)/(1000/60);last=t;if(!(e>0))return 0;if(e>8)e=8;acc+=e;let n=Math.floor(acc);if(n>6){n=6;acc=0.5;}else acc-=n;return n;};})();
+        function animate(ts) {
+            requestAnimationFrame(animate);
+            const __n = __edoFS(ts);
+
+            try {
+                drawAnalogClock();
+                for (let __s = 0; __s < __n; __s++) {
+
+                const effectiveRoll = buttonSteer !== 0 ? buttonSteer : gyroInput.roll;
+                const effectivePitch = buttonPitch !== 0 ? buttonPitch : gyroInput.pitch;
+
+                // Twin Propellers Rotation
+                if (propellerMeshes.length > 0 && (currentStageState === GameState.STAGE1_RUNNING || currentStageState === GameState.STAGE1_ALERT || currentStageState === GameState.STAGE1_FLYING || currentStageState === GameState.STAGE2_APPROACH)) {
+                    const spinSpeed = 0.4 + (speedKmh / 200) * 0.6;
+                    propellerMeshes.forEach(p => { p.rotation.z += spinSpeed; });
+                }
+
+                // STAGE 1 RUNNING
+                if (currentStageState === GameState.STAGE1_RUNNING || currentStageState === GameState.STAGE1_ALERT) {
+                    if (speedKmh < 140) speedKmh += 0.45;
+                    audio.updateEngineRPM(speedKmh);
+
+                    distanceMeters += (speedKmh / 3.6) * (1 / 60);
+                    cessnaPosition.z = distanceMeters;
+
+                    cessnaPosition.x += effectiveRoll * 0.15;
+                    cessnaRotation.roll = effectiveRoll * 0.25;
+                    cessnaRotation.yaw = -effectiveRoll * 0.1;
+
+                    if (distanceMeters > 220) {
+                        trafficLights.forEach(mat => mat.color.setHex(0xff0000));
+                        trafficCars.forEach(car => { car.mesh.position.x += car.direction * 0.35; });
+                    }
+
+                    if (distanceMeters >= 300 && speedKmh >= 120) {
+                        currentStageState = GameState.STAGE1_ALERT;
+                        pullBackAlert.classList.remove('hidden');
+
+                        if (effectivePitch > 0.3) {
+                            pullBackAlert.classList.add('hidden');
+                            currentStageState = GameState.STAGE1_FLYING;
+                            audio.playFanfare();
+                        }
+                    }
+                }
+
+                // STAGE 1 FLYING
+                if (currentStageState === GameState.STAGE1_FLYING) {
+                    speedKmh = Math.min(160, speedKmh + 0.3);
+                    distanceMeters += (speedKmh / 3.6) * (1 / 60);
+                    cessnaPosition.z = distanceMeters;
+
+                    cessnaPosition.y += 0.85;
+                    altitudeFeet = Math.floor((cessnaPosition.y - 1.2) * 3.28084);
+                    cessnaRotation.pitch = -0.22;
+
+                    if (altitudeFeet > 150) {
+                        stopStopwatch();
+                        currentStageState = GameState.STAGE1_RESULT;
+                        showStage1Results();
+                    }
+                }
+
+                // STAGE 2 APPROACH
+                if (currentStageState === GameState.STAGE2_APPROACH) {
+                    speedKmh = Math.max(100, speedKmh - 0.15);
+                    audio.updateEngineRPM(speedKmh);
+
+                    distanceMeters += (speedKmh / 3.6) * (1 / 60);
+                    cessnaPosition.z = -400 + distanceMeters;
+
+                    cessnaPosition.y = Math.max(1.2, 120 - (distanceMeters / 400) * 118.8);
+                    altitudeFeet = Math.floor((cessnaPosition.y - 1.2) * 3.28084);
+
+                    cessnaPosition.x += crosswindX + (effectiveRoll * 0.28);
+                    cessnaRotation.roll = effectiveRoll * 0.3;
+
+                    if (cessnaPosition.y <= 1.25 && distanceMeters >= 400) {
+                        currentStageState = GameState.STAGE2_BRAKING;
+                    }
+                }
+
+                // STAGE 2 BRAKING
+                if (currentStageState === GameState.STAGE2_BRAKING) {
+                    speedKmh = Math.max(0, speedKmh - 0.85);
+                    audio.updateEngineRPM(speedKmh);
+
+                    distanceMeters += (speedKmh / 3.6) * (1 / 60);
+                    cessnaPosition.z = distanceMeters - 400;
+                    cessnaPosition.y = 1.2;
+                    altitudeFeet = 0;
+
+                    cessnaRotation.pitch = 0;
+                    cessnaRotation.roll = 0;
+
+                    if (speedKmh === 0) {
+                        stopStopwatch();
+                        audio.stopPropeller();
+                        audio.playFanfare();
+                        currentStageState = GameState.STAGE2_RESULT;
+                        showStage2Results();
+                    }
+                }
+
+                // Update Camera & Transforms
+                if (cessnaGroup) {
+                    cessnaGroup.position.set(cessnaPosition.x, cessnaPosition.y, cessnaPosition.z);
+                    cessnaGroup.rotation.set(cessnaRotation.pitch, cessnaRotation.yaw, cessnaRotation.roll);
+
+                    const camOffset = new THREE.Vector3(0, 3.2, -10.5);
+                    camOffset.applyEuler(cessnaGroup.rotation);
+                    camera.position.copy(cessnaGroup.position).add(camOffset);
+                    camera.lookAt(cessnaGroup.position.x, cessnaGroup.position.y + 0.8, cessnaGroup.position.z + 8.0);
+                }
+
+                // Animate Pedestrians
+                pedestrians.forEach(p => {
+                    p.mesh.position.z += p.speed;
+                    if (p.mesh.position.z > 1600) p.mesh.position.z = 0;
+                });
+
+                }
+                // Update UI Gauges
+                const speedKnots = Math.round(speedKmh * 0.539957);
+                speedKnotsEl.innerText = speedKnots;
+                speedKmhEl.innerText = Math.round(speedKmh);
+                altitudeFeetEl.innerText = altitudeFeet;
+                distanceMeterEl.innerText = Math.max(0, Math.round(distanceMeters));
+
+                if (renderer && scene && camera) {
+                    renderer.render(scene, camera);
+                }
+            } catch(e) {
+                console.error("Render loop error caught gracefully:", e);
+            }
+        }
+
+        function showStage1Results() {
+            const finalDist = Math.round(distanceMeters);
+            const finalSpeed = Math.round(speedKmh);
+            const finalTime = gameTime.toFixed(1);
+
+            // 【ver1.3.6】操縦評価点は 100.0点満点（小数第一位まで）。離陸時間が短いほど高くなります
+            //   8秒以内 100.0点 → 1秒おそくなるごとに 3.0点ずつ下がります（最低 10.0点）
+            const t = Math.max(0, Number(gameTime) || 0);
+            const pts = Math.round(Math.max(10, Math.min(100, 100 - Math.max(0, t - 8) * 3)) * 10) / 10;
+            const score = pts.toFixed(1);
+            let rankLetter = "S";
+            let color = "text-yellow-400";
+            if (pts < 80) { rankLetter = "A"; color = "text-emerald-400"; }
+            if (pts < 60) { rankLetter = "B"; color = "text-cyan-400"; }
+            const reward = Math.round(pts * 100);          // 評価点 × ￥100（100.0点で ￥10,000）
+
+            const resultsHTML = `
+                <div class="text-center py-2 space-y-4">
+                    <div class="inline-block px-4 py-1.5 bg-emerald-500/20 border border-emerald-500/40 rounded-full text-emerald-300 font-bold text-xs">
+                        ミッションクリア！ 離陸成功
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 bg-slate-900/80 p-3 rounded-2xl border border-white/10 text-center">
+                        <div>
+                            <div class="text-[10px] text-slate-400">離陸距離</div>
+                            <div class="text-base sm:text-lg font-black text-white digital-font">${finalDist} m</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-slate-400">最高速度</div>
+                            <div class="text-base sm:text-lg font-black text-amber-400 digital-font">${finalSpeed} km/h</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-slate-400">離陸時間</div>
+                            <div class="text-base sm:text-lg font-black text-cyan-300 digital-font">${finalTime} 秒</div>
+                        </div>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-slate-900 to-blue-950 p-4 rounded-2xl border border-cyan-500/30 flex items-center justify-around">
+                        <span class="text-xs sm:text-sm font-bold text-slate-300">操縦評価点<br><span class="text-[10px] text-slate-500">100.0点満点</span></span>
+                        <span class="text-4xl sm:text-5xl font-black italic digital-font ${color} drop-shadow-[0_0_15px_rgba(250,204,21,0.6)]">${score}<span class="text-base">点</span></span>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-slate-900 to-emerald-950 p-4 rounded-2xl border border-emerald-500/30 flex items-center justify-around">
+                        <span class="text-xs sm:text-sm font-bold text-slate-300">出動手当</span>
+                        <span class="text-2xl sm:text-3xl font-black digital-font text-emerald-300">¥${reward.toLocaleString()}</span>
+                    </div>
+                </div>
+            `;
+
+            showModal("STAGE 1 離陸結果発表", resultsHTML, "閉じる", 5, () => {
+                try {
+                    window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_RESULT', game: 'plane', delta: reward, rank: rankLetter, score: pts, seconds: t,
+                        detail: `操縦評価点 ${score}点（100.0点満点）× ￥100` }, '*');
+                } catch (e) {}
+                setTimeout(() => {
+                    try { window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_CLOSE', game: 'plane' }, '*'); } catch (e) {}
+                }, 150);
+            });
+        }
+
+        function showStage2Results() {
+            const deviation = Math.abs(cessnaPosition.x).toFixed(1);
+            const landingSpeed = 100;
+            const stopTime = gameTime.toFixed(1);
+
+            let score = "S";
+            let color = "text-yellow-400";
+            if (deviation > 2) { score = "A"; color = "text-emerald-400"; }
+            if (deviation > 4) { score = "B"; color = "text-cyan-400"; }
+
+            const resultsHTML = `
+                <div class="text-center py-2 space-y-4">
+                    <div class="inline-block px-4 py-1.5 bg-cyan-500/20 border border-cyan-500/40 rounded-full text-cyan-300 font-bold text-xs">
+                        全ミッションコンプリート！
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 bg-slate-900/80 p-3 rounded-2xl border border-white/10 text-center">
+                        <div>
+                            <div class="text-[10px] text-slate-400">着陸安定性</div>
+                            <div class="text-base sm:text-lg font-black text-white digital-font">ブレ ${deviation}m</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-slate-400">接地速度</div>
+                            <div class="text-base sm:text-lg font-black text-amber-400 digital-font">${landingSpeed} km/h</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-slate-400">停止時間</div>
+                            <div class="text-base sm:text-lg font-black text-cyan-300 digital-font">${stopTime} 秒</div>
+                        </div>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-slate-900 to-indigo-950 p-4 rounded-2xl border border-amber-500/30 flex items-center justify-around">
+                        <span class="text-xs sm:text-sm font-bold text-slate-300">総合パイロット評価</span>
+                        <span class="text-4xl sm:text-5xl font-black italic digital-font ${color} drop-shadow-[0_0_15px_rgba(250,204,21,0.6)]">${score}</span>
+                    </div>
+                </div>
+            `;
+
+            showModal("STAGE 2 着陸結果発表", resultsHTML, "閉じる", 5, () => {
+                cessnaPosition = { x: 0, y: 1.2, z: 0 };
+                cessnaRotation = { pitch: 0, yaw: 0, roll: 0 };
+                speedKmh = 0;
+                distanceMeters = 0;
+                altitudeFeet = 0;
+                startStage1();
+            });
+        }
+
+        window.EdogawaPlaneGame = {
+            quitToMap() {
+                try { window.parent.postMessage({ type: 'EDOGAWA_MINIGAME_CLOSE', game: 'plane' }, '*'); } catch (e) {}
+            }
+        };
+        window.addEventListener('message', (ev) => {
+            if (ev.data && ev.data.type === 'EDOGAWA_MINIGAME_QUIT') {
+                window.EdogawaPlaneGame.quitToMap();
+            }
+        });
+
+        window.addEventListener('load', () => {
+            init3DWorld();
+            initSensors();
+            animate();
+            startStage1();
+        });
+    </script>
+
+
+
+<script id="edogawa-plane-2d"></script>
+<script id="edogawa-common-start-bridge">
+window.__EDOGAWA_COMMON_START_SENT=false;
+(function(){
+  // 親から「スタート」の合図が来たら、開始ボタンを押してゲームを始める。
+  // 実際に押せるまで最大12秒くりかえし探します（以前は1回で諦めていました）。
+  var IDS=["takeoff-btn"];                 // このゲームの開始ボタン
+  var MODALS=["modal-overlay"];           // このゲームの開始モーダル
+  var RE=/(ゲーム開始|ゲームスタート|スタート|始める|開始|出発|プレイ|勤務開始|業務を開始|離陸|ミッション|とじる|閉じる|すくい始める|はじめる|OK)/;
+  var timer=null, tries=0, asked=false;
+  function shown(el){
+    if(!el) return false;
+    try{
+      var cs=getComputedStyle(el);
+      if(cs.display==='none'||cs.visibility==='hidden'||cs.opacity==='0') return false;
+      if(el.classList.contains('hidden')||el.classList.contains('opacity-0')) return false;
+      return true;
+    }catch(e){ return false; }
+  }
+  function clickable(el){ return !!el && !el.disabled && shown(el); }
+  function pick(){
+    var i,el;
+    for(i=0;i<IDS.length;i++){ el=document.getElementById(IDS[i]); if(clickable(el)) return el; }
+    var all=[].slice.call(document.querySelectorAll('button,[role="button"]')).filter(clickable);
+    for(i=0;i<all.length;i++){
+      if(RE.test(String(all[i].innerText||all[i].textContent||'').replace(/\s+/g,''))) return all[i];
+    }
+    // 最後の手段：開始モーダルの中にある最後のボタン（たいてい主ボタン）
+    for(i=0;i<MODALS.length;i++){
+      var m=document.getElementById(MODALS[i]);
+      if(!shown(m)) continue;
+      var bs=[].slice.call(m.querySelectorAll('button,[role="button"]')).filter(clickable);
+      if(bs.length) return bs[bs.length-1];
+    }
+    return null;
+  }
+  function attempt(){
+    tries++;
+    var t=null;
+    try{ t=pick(); }catch(err){ t=null; }
+    if(t){
+      try{ t.click(); }catch(err){ console.error('[Edogawa start bridge]',err); }
+      window.__EDOGAWA_COMMON_START_SENT=true;
+      if(timer){clearInterval(timer);timer=null;}
+      return true;
+    }
+    if(tries>60){                 // 12秒あきらめ。親に知らせて画面が止まるのを防ぐ。
+      if(timer){clearInterval(timer);timer=null;}
+      try{ window.parent.postMessage({type:'EDOGAWA_MINIGAME_START_FAILED',game:"plane"},'*'); }catch(err){}
+    }
+    return false;
+  }
+  window.addEventListener('message',function(e){
+    var d=e.data||{};
+    if(d.type!=='EDOGAWA_COMMON_MINIGAME_START' && !(d.type==='EDOGAWA_AUTO_START'&&d.auto)) return;
+    if(window.__EDOGAWA_COMMON_START_SENT||asked) return;
+    asked=true; tries=0;
+    if(attempt()) return;
+    timer=setInterval(attempt,200);
+  });
+})();
+</script>
+
+<script id="edogawa-common-result-bridge">
+(function(){
+  'use strict';
+  const GAME="plane";
+  const resultIds=["modal-overlay"];
+  function visible(el){if(!el)return false;const cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&!el.classList.contains('hidden')&&!el.classList.contains('opacity-0');}
+  function findResult(){let first=null;for(const id of resultIds){const el=document.getElementById(id);if(!el)continue;if(!first)first=el;if(visible(el)||el.classList.contains('show')||el.classList.contains('active'))return el;}return first;}
+  function fmt(n){n=Math.round(Number(n)||0);return n<0?`-￥${Math.abs(n).toLocaleString('ja-JP')}`:`￥${n.toLocaleString('ja-JP')}`;}
+  function ensureInfo(d){const modal=findResult();if(!modal)return;let box=modal.querySelector('.edogawa-common-result-info');if(!box){box=document.createElement('div');box.className='edogawa-common-result-info';const bs=modal.querySelectorAll('button');const last=bs.length?bs[bs.length-1]:null;if(last&&last.parentNode)last.parentNode.insertBefore(box,last);else modal.appendChild(box);}const reward=Number(d.reward??d.prize??0),money=Number(d.money??0),delta=Number(d.delta??reward);const rewardText=reward>0?`＋${fmt(reward)}`:fmt(reward);const deltaText=delta>0?`＋${fmt(delta)}`:fmt(delta);box.innerHTML=`<div class="r"><span class="k">賞金・報酬</span><span class="v reward">${rewardText}</span></div>`+`<div class="r"><span class="k">今回の収支</span><span class="v delta${delta<0?' minus':''}">${deltaText}</span></div>`+`<div class="r"><span class="k">所持金</span><span class="v money">${fmt(money)}</span></div>`+`<div class="who">${d.playerName||'プレイヤー'}</div>`;}
+  function revealExistingResult(d){
+    if(GAME==='hide'){
+      const rm=document.getElementById('resultModal');
+      if(rm){rm.style.display='block';rm.classList.add('show');const tx=document.getElementById('resultText');if(tx)tx.innerHTML=`${d.success===false?'時間切れ':'結果'}：<b>${String(d.detail||'').replace(/[<>]/g,'')}</b>`;ensureInfo(d);return;}
+      const lm=document.getElementById('loading');if(lm){lm.style.display='flex';ensureInfo(d);}
+      return;
+    }
+    const modal=findResult();if(!modal)return;
+    modal.classList.remove('hidden');modal.classList.add('show');modal.classList.add('active');
+    if(GAME==='delivery'){document.getElementById('result-emoji')?.replaceChildren(document.createTextNode(d.success===false?'⚠️':'🎉'));document.getElementById('result-title')?.replaceWith(Object.assign(document.getElementById('result-title').cloneNode(true),{textContent:d.success===false?'配達終了':'配達クリア！'}));document.getElementById('retry-btn')?.classList.add('hidden');document.getElementById('res-next-info')?.classList.add('hidden');document.getElementById('hud-overlay')?.classList.add('hidden');}
+    if(GAME==='kanken'){document.getElementById('start-modal')?.classList.add('hidden');const sc=document.getElementById('final-score-display');if(sc)sc.innerHTML=`${Number(d.score)||0} <span class="text-base text-slate-600">点</span>`;}
+    ensureInfo(d);
+  }
+  function postResult(d){try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_RESULT',game:GAME,score:Number(d.score)||0,delta:Number(d.delta??d.reward)||0,prize:Number(d.reward??d.prize)||0,success:d.success!==false,detail:d.detail||'CPU自動結果'},'*')}catch(e){}}
+  function showCpuResult(d){revealExistingResult(d);postResult(d);}
+  function hideAndNotify(){
+    if(GAME==='hide'){document.getElementById('loading')?.style.setProperty('display','none');const rm=document.getElementById('resultModal');if(rm){rm.classList.remove('show');rm.style.display='none';}}
+    else if(GAME==='bus'){document.getElementById('modal-clear')?.classList.add('hidden');document.getElementById('modal-gameover')?.classList.add('hidden');}
+    else if(GAME==='kingyo'){document.getElementById('kingyo-result-screen')?.classList.add('hidden');document.getElementById('game-over-overlay')?.classList.add('hidden');}
+    else {const modal=findResult();if(modal){modal.classList.add('hidden');modal.classList.remove('show');modal.classList.remove('active');modal.style.display='none';}}
+    try{window.parent.postMessage({type:'EDOGAWA_MINIGAME_CLOSE',game:GAME},'*')}catch(e){}
+  }
+  window.addEventListener('message',function(e){const d=e.data||{};if(d.type==='EDOGAWA_COMMON_RESULT_INFO'&&d.game===GAME){ensureInfo(d);return;}if(d.type==='EDOGAWA_COMMON_CPU_RESULT'&&d.game===GAME){showCpuResult(d);return;}if(d.type==='EDOGAWA_COMMON_RESULT_CLOSE'&&d.game===GAME)hideAndNotify();});
+})();
+</script>
+<script id="edogawa-plane-v138">
+(function(){
+  'use strict';
+  // v138: 結果モーダルは「閉じる」ボタンをやめ、ヘッダー右上の「✕」にそろえます
+  function header(){
+    try{ return document.querySelector('#modal-overlay .glass-panel > div'); }catch(e){ return null; }
+  }
+  function ensureX(onClose){
+    const h = header(); if(!h) return null;
+    let x = document.getElementById('edo-plane-x');
+    if(!x){
+      x = document.createElement('button');
+      x.id = 'edo-plane-x'; x.type = 'button'; x.setAttribute('aria-label','\u9589\u3058\u308b');
+      x.textContent = '\u2715';
+      x.style.cssText = 'position:absolute;top:8px;right:10px;width:32px;height:32px;border-radius:11px;'
+        + 'background:#1e293b;border:1px solid #475569;color:#e2e8f0;font-size:16px;font-weight:900;'
+        + 'line-height:1;z-index:5;cursor:pointer;';
+      h.appendChild(x);
+    }
+    x.onclick = onClose;
+    return x;
+  }
+  const orig = window.showModal;
+  if(typeof orig !== 'function') return;
+  window.showModal = function(titleSubtitle){
+    const isResult = /\u7d50\u679c\u767a\u8868/.test(String(titleSubtitle || ''));
+    const r = orig.apply(this, arguments);
+    try{
+      const btn = document.getElementById('modal-close-btn');
+      const old = document.getElementById('edo-plane-x');
+      if(isResult){
+        if(btn) btn.style.display = 'none';
+        ensureX(function(){ try{ btn && btn.click(); }catch(e){} });
+      }else{
+        if(btn) btn.style.display = '';
+        if(old) old.remove();
+      }
+    }catch(e){}
+    return r;
+  };
+})();
+</script>
+
+<script id="edogawa-modal-ghost">
+(function(){
+  'use strict';
+  // v140: 双六に組み込んで遊ぶときは、このゲーム自身の「開始」「結果」モーダルを
+  //   画面の外へ逃がします。親（双六）が共通のモーダル（✕＋プログレスバー）を
+  //   出すので、子のモーダルが一瞬ちらつくのを防ぎます。
+  //   ※押せる状態は保つので、親からの自動スタートはこれまでどおり動きます。
+  if (window.parent === window) return;
+  var START = ["modal-overlay"];
+  var RESULT = ["modal-overlay"];
+  var SHARED = START.some(function(x){ return RESULT.indexOf(x) >= 0; });
+  var st = document.createElement('style');
+  st.textContent = '.edo-mg-ghost{position:fixed !important;left:-20000px !important;top:0 !important;'
+    + 'width:100vw !important;height:100vh !important;pointer-events:none !important;}';
+  (document.head || document.documentElement).appendChild(st);
+  var phase = 'start';
+  function set(list, on){
+    for (var i = 0; i < list.length; i++){
+      var el = document.getElementById(list[i]);
+      if (!el) continue;
+      if (on) el.classList.add('edo-mg-ghost'); else el.classList.remove('edo-mg-ghost');
+    }
+  }
+  function apply(){
+    if (phase === 'start' || phase === 'result'){ set(START, true); set(RESULT, true); return; }
+    set(START, true);                       // 開始モーダルはもう出しません
+    set(RESULT, !SHARED);                   // 兼用の画面は、結果が出るまでそのまま
+  }
+  apply();
+  setInterval(apply, 120);
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || (d.type === 'EDOGAWA_AUTO_START' && d.auto)){
+      setTimeout(function(){ if (phase === 'start'){ phase = 'play'; apply(); } }, 700);
+      return;
+    }
+    if (d.type === 'EDOGAWA_COMMON_RESULT_INFO' || d.type === 'EDOGAWA_COMMON_CPU_RESULT'){
+      phase = 'result'; apply(); return;
+    }
+  });
+  window.__EDOGAWA_MODAL_GHOST = function(){ return {phase: phase, start: START, result: RESULT}; };
+})();
+</script>
+
+<script id="edogawa-3d-guard">
+(function(){
+  'use strict';
+  // ver1.0.10：3D（Three.js）のミニゲームが万一止まっても、
+  //   だまって終わらないようにします。（ver1.0.6 の見張りを作り直しました）
+  var GAME = 'plane';
+  var RESULT_IDS = ["modal-overlay"];   // 「結果が出た」とみなす画面
+  var SHARED = true;           // 開始と結果が同じ画面のゲームでは見張りません
+  var tearing = false;
+  var startedAt = 0;                 // 双六から「はじめ」の合図が来た時刻
+
+  function sendEnd(reason){
+    if (tearing) return;
+    if (window.parent === window) return;
+    if (window.__EDOGAWA_RESULT_SENT) return;
+    window.__EDOGAWA_RESULT_SENT = true;
+    try{
+      window.parent.postMessage({ type:'EDOGAWA_MINIGAME_RESULT', game:GAME,
+        score:0, delta:0, prize:0, success:false, detail:reason }, '*');
+    }catch(e){}
+  }
+
+  // ① 3D画面（WebGL）が落ちたとき
+  function arm(){
+    var c = document.querySelector('canvas');
+    if (!c){ setTimeout(arm, 500); return; }
+    if (c.__edoGuard) return;
+    c.__edoGuard = true;
+    c.addEventListener('webglcontextlost', function(ev){
+      try{ ev.preventDefault(); }catch(e){}
+      sendEnd('3D画面が止まってしまいました。');
+    }, false);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arm);
+  else arm();
+
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || d.type === 'EDOGAWA_AUTO_START'){
+      if (!startedAt) startedAt = Date.now();
+    }
+    if (d.type === 'EDOGAWA_MINIGAME_TEARDOWN') dispose();
+  });
+
+  // ② 結果画面が出たのに、何も知らせないまま終わりそうなとき
+  //    ※「かくれている（display:none など）」画面を出ていると数えないよう、
+  //      見た目でたしかめます。ここを取りちがえると、始まってすぐ
+  //      結果モーダルが出てしまいます。
+  function shown(el){
+    try{
+      if (el.classList && el.classList.contains('hidden')) return false;
+      var w = el.ownerDocument && el.ownerDocument.defaultView ? el.ownerDocument.defaultView : window;
+      var cs = w.getComputedStyle(el);
+      if (!cs) return false;
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      if (parseFloat(cs.opacity) === 0) return false;
+      var r = el.getBoundingClientRect();
+      return (r.width > 10 && r.height > 10);
+    }catch(e){ return false; }
+  }
+  if (!SHARED && RESULT_IDS.length){
+    setInterval(function(){
+      if (window.__EDOGAWA_RESULT_SENT || window.parent === window) return;
+      if (!startedAt || Date.now() - startedAt < 3000) return;   // 始まる前は見ません
+      for (var i = 0; i < RESULT_IDS.length; i++){
+        var el = document.getElementById(RESULT_IDS[i]);
+        if (!el) continue;
+        if (!shown(el)) { el.__edoSince = 0; continue; }
+        if (!el.__edoSince) el.__edoSince = Date.now();
+        // 結果画面が2.5秒出ているのに知らせがないときは、こちらから知らせます
+        if (Date.now() - el.__edoSince > 2500) sendEnd('ゲームが終了しました。');
+      }
+    }, 500);
+  }
+
+  // ③ かたづけ：3Dの部品をきちんと捨てて、メモリを返します
+  function dispose(){
+    if (tearing) return;
+    tearing = true;
+    try{
+      var s = null, r = null;
+      try{ s = (typeof scene !== 'undefined') ? scene : null; }catch(e){}
+      try{ r = (typeof renderer !== 'undefined') ? renderer : null; }catch(e){}
+      if (s && s.traverse) s.traverse(function(o){
+        try{
+          if (o.geometry && o.geometry.dispose) o.geometry.dispose();
+          var m = o.material;
+          if (m){
+            (Array.isArray(m) ? m : [m]).forEach(function(mm){
+              try{
+                for (var k in mm){
+                  var v = mm[k];
+                  if (v && v.isTexture && v.dispose) v.dispose();
+                }
+                if (mm.dispose) mm.dispose();
+              }catch(e){}
+            });
+          }
+        }catch(e){}
+      });
+      if (r){
+        try{ if (r.dispose) r.dispose(); }catch(e){}
+        try{ if (r.forceContextLoss) r.forceContextLoss(); }catch(e){}
+      }
+    }catch(e){}
+  }
+  window.addEventListener('pagehide', dispose);
+
+  window.__EDOGAWA_3D_GUARD = function(){
+    return { ゲーム: GAME, 見張る画面: SHARED ? [] : RESULT_IDS,
+      はじまった: !!startedAt, 知らせた: !!window.__EDOGAWA_RESULT_SENT, かたづけ中: tearing,
+      いま出ている: (SHARED ? [] : RESULT_IDS).filter(function(id){
+        var el = document.getElementById(id); return el && shown(el); }) };
+  };
+})();
+</script>
+
+</body>
+</html>
