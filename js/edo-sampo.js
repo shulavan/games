@@ -117,8 +117,14 @@ try{
   }
   function worst(codes){ let b = ['', -1]; codes.forEach(c => { const w = wIcon(c); if(w[1] > b[1]) b = w; }); return b[0]; }
   let WX = null, WX_AT = 0;
-  async function loadWeather(){
-    if(WX && Date.now() - WX_AT < 30 * 60000) return WX;
+  // 【v1.8.1】同時に何か所から呼ばれても、読みこみは1回だけ
+  let WX_P = null;
+  function loadWeather(){
+    if(WX && Date.now() - WX_AT < 30 * 60000) return Promise.resolve(WX);
+    if(!WX_P) WX_P = loadWeather0().finally(() => { WX_P = null; });
+    return WX_P;
+  }
+  async function loadWeather0(){
     const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longitude=' + LON +
       '&daily=weather_code,temperature_2m_max,temperature_2m_min&hourly=weather_code&timezone=Asia%2FTokyo&forecast_days=15';
     const r = await fetch(u, { cache:'no-store' }); if(!r.ok) throw new Error('weather ' + r.status);
@@ -215,6 +221,12 @@ try{
     const rel = n === 0 ? '今日' : n === 1 ? '明日' : n === 2 ? '明後日' : n === 3 ? '明々後日' : n + '日後';
     return '<div class="h1"><span class="dtw"><span class="rel">' + rel + '</span><span class="dt">' + m + '<small>月</small>' + d + '<small>日</small></span></span>' +
       '<span class="wdb"><span class="rk">' + rokuyo(k) + '</span>' + wd + '</span>' + weather + '</div>';
+  }
+  // 【v1.8.1】トップページと同じデザインの「◯月◯日（六曜・曜日）天気」（「今日」の文字なし）。散歩のマイページ・今日のイベント一覧で使います
+  async function todayHead(){
+    try{ await loadWeather(); }catch(e){}
+    const k = keyOfMs(Date.now());
+    return '<div class="edo-dh">' + dayHead(k, WX).replace(/<span class="rel">[^<]*<\/span>/, '') + '</div>';
   }
   function dayList(k, evs, warns){
     const hol = holidayName(k);
@@ -320,7 +332,14 @@ try{
     TRACK.addEventListener('click', ev => {
       if(DRAG && DRAG.moved) return;
       const b = ev.target.closest && ev.target.closest('.ev'); if(!b) return;
-      const e = (EV || []).find(x => (x.uid || x.summary) === b.getAttribute('data-uid')); if(e) openEvent(e);
+      const e = (EV || []).find(x => (x.uid || x.summary) === b.getAttribute('data-uid')); if(!e) return;
+      // 【v1.8.1】今日のイベント：江戸川さんぽが使えて、江戸川区の中にいれば「イベントへGo！」（区の外などは、これまでどおり詳細）
+      const col = b.closest('.col');
+      if(col && col.getAttribute('data-k') === String(keyOfMs(Date.now())) && typeof app.__edoEventGo === 'function'){
+        app.__edoEventGo(e).then(ok => { if(!ok) openEvent(e); }).catch(() => openEvent(e));
+        return;
+      }
+      openEvent(e);
     });
     // 横スワイプ（縦はイベント一覧のスクロール）
     const vp = WRAP.querySelector('.edo-car-vp');
@@ -1248,7 +1267,7 @@ try{
   setInterval(() => { const el = document.getElementById('edo-today-ev'); if(el && el.classList.contains('show')) renderToday(); }, 60000);
 
   // 点検用
-  window.__EDOGAWA_CAL = { isPlaceholderImg, googleCalUrl, gcalAppIntent, androidIntent, occurrence, _setEV:t => { EV = parseICS(t); EV_AT = Date.now(); placeFix(EV); syncMapEvents(); }, groups:() => GROUPS, luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays };
+  window.__EDOGAWA_CAL = { isPlaceholderImg, googleCalUrl, gcalAppIntent, androidIntent, occurrence, _setEV:t => { EV = parseICS(t); EV_AT = Date.now(); placeFix(EV); syncMapEvents(); }, groups:() => GROUPS, luckyUid, luckyState, LUCKY_ODDS, pickVehicle, openToday, closeToday, diceBubble, syncMapEvents, upcoming, fixFlying, mapLayer:() => EV_LAYER, parseICS, eventsOn, rokuyo, holidayName, onDay, wIcon, render:renderCal, go:i => go(i), state:() => ({ idx:IDX, events:EV ? EV.length : null, wx:WX, wn:WN }), icsOf, openEvent, keyOfMs, addDays, todayHead };
 })();
 
 }catch(e){setTimeout(function(){throw e},0)}
@@ -2471,7 +2490,7 @@ try{
     // 占いは双六のマイページと同じく、見出しの横に「🔯 ラッキーカラー：◯」（タップで占い）
     m.innerHTML = '<div class="mp-box"><div class="mp-h"><b>👤 マイページ</b>' + (f ? '<button type="button" class="mp-ft-pill' + (lucky ? ' on' : '') + '">🔯 ラッキーカラー：' + esc(f.color) + '</button>' : '') + '<button type="button" class="mp-x" aria-label="閉じる">✕</button></div><div class="mp-sc">' +
       '<div class="mp-sec">👣 10日間の歩数</div><div class="mp-bars">' + bars + '</div>' +
-      '<div class="mp-sec">📅 今日のイベント</div><div class="mp-ev"><div class="mp-none">読み込み中…</div></div>' +
+      '<div class="mp-sec mp-sec-ev">📅 今日のイベント<span class="mp-dh"></span></div><div class="mp-ev"><div class="mp-none">読み込み中…</div></div>' +
       '</div><div class="mp-btns"><button type="button" data-k="book"><i>📒</i><span>スタンプ帳' + (STATS.stamps || 0) + '個</span></button><button type="button" data-k="pet"><i>🐶</i><span>ペット実績' + ld(PETLOG_KEY, []).length + '件</span></button>' +
       '<button type="button" data-k="mini"><i>🎮</i><span>ミニゲーム' + nMini + '回</span></button><button type="button" data-k="badge"><i>🏅</i><span>バッジ ' + esc(bdg) + '</span></button></div></div>';
     m.classList.add('show');
@@ -2485,6 +2504,7 @@ try{
       else if(k === 'mini'){ try{ app.openMiniRanking(); }catch(e){ toast('ミニゲームを開けませんでした'); } }
       else if(k === 'badge'){ try{ app.openBadgeScreen(); }catch(e){ toast('バッジを開けませんでした'); } }
     });
+    paintDayHead(m.querySelector('.mp-dh'));   // 【v1.8.1】「今日のイベント」の横に、トップページと同じデザインの日付・天気
     let list = null;
     try{ list = app.__edoTodayEvents ? await app.__edoTodayEvents() : null; }catch(e){ list = null; }
     const box = m.querySelector('.mp-ev'); if(!box) return;
@@ -2499,6 +2519,11 @@ try{
   //   ・歩いているコースがあっても、そのまま「イベントへGo！」のコースを作ります（いまのコースは「決定」するまで残します）
   //   ・「戻る」：もとのコース（あれば）にもどして、マイページを開きなおします
   //   ・「決定」：歩いているコースがあれば 変更してよいか確かめてから、イベントへGo！のコースに変えます
+  // 【v1.8.1】トップページと同じデザインの日付・天気（◯月◯日・六曜・曜日・天気）を入れます
+  function paintDayHead(el){
+    if(!el || !window.__EDOGAWA_CAL || typeof window.__EDOGAWA_CAL.todayHead !== 'function') return;
+    window.__EDOGAWA_CAL.todayHead().then(h => { if(el.isConnected) el.innerHTML = h; }).catch(() => {});
+  }
   let MY_EV = null;
   function evGoFromMy(e){
     if(!e) return;
@@ -2713,8 +2738,24 @@ try{
   // 【ver1.7.0】起動を速く：トップページなどで取った最後の位置をすぐ使い、精度の高い位置が届いたら差しかえます
   const LASTPOS_KEY = 'edogawa_last_pos_v1';
   function rememberPos(p){ try{ localStorage.setItem(LASTPOS_KEY, JSON.stringify({ lat:p.lat, lng:p.lng, acc:p.acc || 0, t:Date.now() })); }catch(e){} }
+  // 【v1.8.1】「江戸川さんぽ」ボタン（双六のフッター・トップページの江戸川さんぽモード）を押したときに、先に1回だけ現在地を確かめます。
+  //   そのあと（1km〜10km・おでかけフリー探索・イベントへGo！）は、この位置を使って、位置情報を読みなおさずに進みます
+  let PRE = null;
+  const preFresh = () => !!(PRE && Date.now() - PRE.at < 2 * 60000);
+  function getPosOnce(){
+    return new Promise(res => {
+      let done = false; const fin = p => { if(done) return; done = true; if(p){ PRE = Object.assign({ at:Date.now() }, p); rememberPos(p); } res(p || null); };
+      const fallback = () => { try{ const lg = app.lastGeo; if(lg && isFinite(lg.lat)) return fin({ lat:lg.lat, lng:lg.lng, acc:lg.acc || 50 }); }catch(e){}
+        try{ const o = JSON.parse(localStorage.getItem(LASTPOS_KEY) || 'null'); if(o && Date.now() - o.t < 10 * 60000) return fin({ lat:o.lat, lng:o.lng, acc:o.acc }); }catch(e){} fin(null); };
+      if(preFresh()) return fin(PRE);
+      if(!navigator.geolocation) return fallback();
+      try{ navigator.geolocation.getCurrentPosition(pos => fin({ lat:pos.coords.latitude, lng:pos.coords.longitude, acc:pos.coords.accuracy }), fallback, { enableHighAccuracy:false, maximumAge:60000, timeout:8000 }); }catch(e){ fallback(); }
+      setTimeout(fallback, 9000);
+    });
+  }
   function quickPos(){
     if(POS) return;
+    if(preFresh()){ onPos({ lat:PRE.lat, lng:PRE.lng, acc:PRE.acc || 30 }); return; }   // 【v1.8.1】確かめたばかりの位置を使います（読みなおしません）
     try{ const lg = app.lastGeo; if(lg && isFinite(lg.lat) && isFinite(lg.lng)){ onPos({ lat:lg.lat, lng:lg.lng, acc:lg.acc || 50, cached:true }); return; } }catch(e){}
     try{ const o = JSON.parse(localStorage.getItem(LASTPOS_KEY) || 'null'); if(o && Date.now() - o.t < 30 * 60000){ onPos({ lat:o.lat, lng:o.lng, acc:o.acc, cached:true }); } }catch(e){}
     // 精度は低くても速い位置（キャッシュ可）を先に取ります
@@ -2867,18 +2908,18 @@ try{
     let list = null;
     try{ list = typeof app.__edoTodayEvents === 'function' ? await app.__edoTodayEvents() : null; }catch(e){ list = null; }
     if(COURSE || CUR_MODE !== ev) return;
-    const head = '<div class="sp-lh"><button type="button" class="sp-back">‹ もどる</button><b>🎪 イベントへGo！</b><span>今日のイベント</span></div>';
+    const head = '<div class="sp-lh sp-lh-ev"><button type="button" class="sp-back">‹ もどる</button><b>今日のイベント</b><span class="sp-dh"></span></div>';   // 【v1.8.1】見出しは「今日のイベント」、右に日付・天気
     const near = (list || []).map(e => Object.assign({ d:dist(POS, e) }, e)).filter(e => inWard(e)).sort((a, b) => a.d - b.d);
     if(!near.length){
       el.className = 'sp-panel mid';
       el.innerHTML = head + '<div class="sp-wait">' + (list == null ? '今日のイベントを読み込めませんでした。時間をおいてお試しください' : '今日は、地図にのせられるイベントがありません') + '</div>';
-      el.querySelector('.sp-back').onclick = () => paintPanel(); return;
+      el.querySelector('.sp-back').onclick = () => paintPanel(); paintDayHead(el.querySelector('.sp-dh')); return;
     }
     el.className = 'sp-panel list';
     el.innerHTML = head + '<div class="sp-sub">現在地から近い順（開催中・これから開催）</div><div class="sp-list">' + near.map((e, i) =>
       '<button type="button" class="sp-fac sp-evrow" data-i="' + i + '"><span class="ic">🎪</span><span class="nm"><b>' + esc(e.title) + '</b><small>' +
       (e.now ? '<i class="on">開催中</i>' : '<i>' + esc(e.time) + '〜</i>') + esc(e.venue || '') + '</small></span><span class="d">' + (luckyDirTo(e) ? '<i class="sp-lucky" title="ラッキー方角">⭐️</i>' : '') + fmtM(e.d) + '</span></button>').join('') + '</div>';
-    el.querySelector('.sp-back').onclick = () => paintPanel();
+    el.querySelector('.sp-back').onclick = () => paintPanel(); paintDayHead(el.querySelector('.sp-dh'));
     el.querySelectorAll('.sp-evrow').forEach(b => b.onclick = () => goEvent(near[+b.dataset.i]));
   }
   function goEvent(pick){
@@ -5101,7 +5142,9 @@ try{
   // 江戸川さんぽを始める：散歩の画面を開いて、現在地が取れたら そのモードへ
   function spLaunch(kind){
     LAUNCH = true;
-    open(); paintPanel();
+    open();
+    if(preFresh() && (!POS || POS.cached)) onPos({ lat:PRE.lat, lng:PRE.lng, acc:PRE.acc || 30 });   // 【v1.8.1】ボタンを押したときに確かめた位置
+    paintPanel();
     let n = 0;
     const t = setInterval(() => {
       if(++n > 80){ clearInterval(t); LAUNCH = false; paintPanel(); return; }
@@ -5117,9 +5160,20 @@ try{
     }, 250);
   }
   // モードの選択画面（江戸川さんぽモード）
-  function spSelect(){
+  let SEL_SEQ = 0;
+  async function spSelect(){
     let m = g('edo-sp-sel');
     if(!m){ m = document.createElement('div'); m.id = 'edo-sp-sel'; m.setAttribute('data-edo-norc', '1'); document.body.appendChild(m); m.addEventListener('click', ev => { if(ev.target === m) m.classList.remove('show'); }); }
+    // 【v1.8.1】まず現在地を確かめます。江戸川区の外なら、選択画面を出さずに「江戸川区内の場所でご利用ください」
+    if(!DEV_GPS){
+      const my = ++SEL_SEQ;
+      m.innerHTML = '<div class="sps-box"><div class="sps-h"><b>🚶 江戸川さんぽ</b><button type="button" class="sps-x edo-x" aria-label="閉じる">✕</button></div><div class="sps-wait">📍 現在地を確認しています…</div></div>';
+      m.classList.add('show');
+      m.querySelector('.sps-x').onclick = () => { SEL_SEQ++; m.classList.remove('show'); };
+      const p = await getPosOnce();
+      if(my !== SEL_SEQ) return;   // とちゅうで閉じたとき
+      if(p && !inWard(p)){ m.classList.remove('show'); showOutWard(); return; }
+    }
     const km = [[1, 'ちょい散歩<br>モード', 'c1'], [3, 'お気楽散歩<br>モード', 'c3'], [5, '定番コース<br>モード', 'c5'], [10, 'ガッツリ<br>どんどん', 'c10']];
     m.innerHTML = '<div class="sps-box"><div class="sps-h"><b>🚶 江戸川さんぽ</b><button type="button" class="sps-x edo-x" aria-label="閉じる">✕</button></div>' +
       '<button type="button" class="sps-link" data-k="ev">🎪 イベントへGo！</button>' +
@@ -5129,6 +5183,22 @@ try{
     m.querySelector('.sps-x').onclick = () => m.classList.remove('show');
     m.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { m.classList.remove('show'); const k = b.dataset.k; spLaunch(k === 'ev' || k === 'free' ? k : +k); });
   }
+  // 【v1.8.1】トップページの2週間イベントで「今日のイベント」をタップしたとき：江戸川さんぽが使えて、江戸川区の中にいれば「イベントへGo！」（その会場へのコース）
+  //   江戸川区の外・今日の一覧にないイベント（座標なし・終わったもの）は、これまでどおりイベントの詳細（false を返します）
+  app.__edoEventGo = async function(ev){
+    try{
+      if(!SP_TOP || COURSE && !COURSE.preview) return false;
+      const lob = g('lobby-screen'); if(!lob || lob.classList.contains('hidden')) return false;
+      const list = app.__edoTodayEvents ? await app.__edoTodayEvents() : null;
+      const e = (list || []).find(x => x.uid === (ev.uid || ev.summary)); if(!e || !inWard(e)) return false;
+      const p = await getPosOnce(); if(!p || !inWard(p)) return false;
+      open();
+      onPos({ lat:p.lat, lng:p.lng, acc:p.acc || 30 });
+      CUR_MODE = MODES.find(x => x.ev); paintTitle();
+      goEvent(Object.assign({ d:dist(p, e) }, e));
+      return true;
+    }catch(err){ console.warn('[sampo] eventGo', err); return false; }
+  };
   // 双六 ⇄ 散歩 の切りかえ
   function spToSampo(){
     try{ app.saveGameState && app.saveGameState(); }catch(e){}
