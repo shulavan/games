@@ -5913,17 +5913,68 @@ try{
             hit.fromMhlw = true; byName.set(nk(hit.name), hit); merged++;
             return;
           }
-          const item = { name:r.name, lat, lng, address:r.address ? '江戸川区' + r.address : '', tel:'', url:r.url || '', photo:'', emoji:EMO[kind] || '🏥', w:W[kind] || 1, med:r.med, fromMhlw:true };
+          const item = { name:r.name, lat, lng, address:r.address ? '江戸川区' + r.address : '', tel:'', url:r.url || '', photo:'', emoji:EMO[kind] || '🏥', w:W[kind] || 1, med:r.med, fromMhlw:true, mhlwNew:true };
           into.push(item); byName.set(nk(item.name), item); added++;
         });
       });
+      const dup = dedupe(L);
+      window.__edoMedLoaded = true;   // これからは、病院ジャンプは医療情報ネットの区分が「病院」のところだけ
       app._facilityPoiCache = null;
       try{ app.map && app.renderFacilityMarkers && app.renderFacilityMarkers(true); }catch(e){}
-      console.info(`医療機関（医療情報ネット）を読み込みました：追加 ${added}件・すでにある場所に情報 ${merged}件`);
+      console.info(`医療機関（医療情報ネット）を読み込みました：追加 ${added}件・すでにある場所に情報 ${merged}件・重なりをまとめた ${dup}件`);
       return true;
     })();
     return loaded;
   };
+  // 【同じ病院が2つ出ないように】区のデータ・ゲームのデータ・医療情報ネットで名前の書き方がちがう同じ医療機関（80m以内で、法人名などを除いた名前の片方がもう片方を含む）を1つにまとめます
+  //  残す名前：不動産で持っている名前 → 短い名前（「日本私立学校振興・共済事業団東京臨海病院」と「東京臨海病院」なら「東京臨海病院」）
+  const core = s => { let t = String(s || '').normalize('NFKC').replace(/[\s　]/g, ''); for(let i = 0; i < 2; i++) t = t.replace(/^\((医|福|特養|社)\)/, '').replace(/^(医療法人社団|医療法人財団|医療法人|社会福祉法人|社会医療法人|一般社団法人|一般財団法人|公益社団法人|公益財団法人|日本私立学校振興・共済事業団)/, ''); return t.replace(/^[^\s]{1,6}?会(?=.{3,}(病院|医院|クリニック|診療所))/, '').replace(/[・()（）]/g, ''); };
+  // 名前が変わった病院（ゲームのデータの古い名前 → いまの名前。同じ建物・同じホームページで確かめたもの）
+  const RENAMED = { '(医)茜会西村記念病院':'東京心臓不整脈病院', '東京さくら病院':'タムスさくら病院江戸川', '片山病院':'江戸川メディケア病院', '(医)岩井医療財団岩井整形外科内科病院':'岩井整形外科病院' };
+  function ownedNames(){
+    const s = new Set();
+    const add = list => (list || []).forEach(p => (p && Array.isArray(p.properties) ? p.properties : []).forEach(x => x && x.name && s.add(x.name)));
+    try{ add(app.players); }catch(e){}
+    try{ const st = JSON.parse(localStorage.getItem('edogawa_sugoroku_state') || 'null'); add(st && st.players); }catch(e){}
+    return s;
+  }
+  function dedupe(L){
+    const lists = [L.hospital, L.er].filter(Array.isArray).filter((a, i, A) => A.indexOf(a) === i);
+    const items = [];
+    lists.forEach(list => list.forEach(x => { if(x && Number.isFinite(x.lat) && x.name) items.push({ x, list }); }));
+    const owned = ownedNames();
+    const gone = new Set(); let n = 0;
+    for(let i = 0; i < items.length; i++){
+      const a = items[i]; if(gone.has(a.x)) continue;
+      const ka = core(a.x.name); if(ka.length < 3) continue;
+      for(let j = i + 1; j < items.length; j++){
+        const b = items[j]; if(gone.has(b.x) || a.x === b.x) continue;
+        const kb = core(b.x.name); if(kb.length < 3) continue;
+        const dist = near(a.x, b.x);
+        const ren = RENAMED[a.x.name] === b.x.name ? 'b' : RENAMED[b.x.name] === a.x.name ? 'a' : '';
+        const same = ka === kb || ka.includes(kb) || kb.includes(ka);
+        // 同じ名前（片方を含む）で80m以内／病院どうしなら1.5km以内（ゲームのデータの位置が古いことがあるため）／名前が変わった病院は300m以内
+        if(!((same && dist <= 80) || (same && /病院$/.test(ka) && /病院$/.test(kb) && dist <= 1500) || (ren && dist <= 300))) continue;
+        // 残すほう：不動産で持っている名前 → 新しい名前（名前が変わった病院）→ 短い名前
+        const score = o => (owned.has(o.x.name) ? 0 : 1e6) + (ren && ((ren === 'b' && o === a) || (ren === 'a' && o === b)) ? 1e3 : 0) + String(o.x.name).length;
+        const keep = score(a) <= score(b) ? a : b, drop = keep === a ? b : a;
+        const k = keep.x, d = drop.x;
+        if(!k.med || (d.med && d.med['区分'] === '病院' && k.med['区分'] !== '病院')) k.med = k.med && k.med['区分'] === '病院' ? k.med : (d.med || k.med);
+        // 位置：ゲームのデータ（手入力）より、区のデータ・医療情報ネットの位置を使う
+        const src = o => o.fromOpenData || o.mhlwNew ? 1 : 0;
+        if(src(d) > src(k)){ k.lat = d.lat; k.lng = d.lng; if(d.address) k.address = d.address; }
+        ['url', 'address', 'tel', 'photo'].forEach(f => { if(!k[f] && d[f]) k[f] = d[f]; });
+        if(String(k.address || '').endsWith('付近') && d.address && !String(d.address).endsWith('付近')) k.address = d.address;
+        k.aliasNames = (k.aliasNames || []).concat([d.name], d.aliasNames || []);
+        // 病院ジャンプは HOSPITALS から選ぶので、片方が HOSPITALS にあれば、残すほうを HOSPITALS に
+        if(drop.list === L.hospital && keep.list !== L.hospital){ const ix = keep.list.indexOf(k); if(ix >= 0) keep.list.splice(ix, 1); L.hospital.push(k); keep.list = L.hospital; }
+        const dx = drop.list.indexOf(d); if(dx >= 0) drop.list.splice(dx, 1);
+        gone.add(d); byName.set(nk(d.name), k); n++;
+        if(keep === b) break;   // a のほうをまとめたので、a の残りの比較はしない（b はあとで自分の番に比べる）
+      }
+    }
+    return n;
+  }
   function medOf(info){
     if(!info) return null;
     if(info.med) return info;
@@ -6025,7 +6076,14 @@ try{
     const rowsEl = document.getElementById('facility-rows'); if(!rowsEl) return;
     let box = document.getElementById('facility-med');
     const t = medOf(info);
-    if(!t){ if(box) box.remove(); return; }
+    if(!t){
+      const L = window.__EDOGAWA_MED_LISTS || {};
+      const isMed = info && [L.hospital, L.er].some(l => Array.isArray(l) && l.some(x => x && x.name === info.name));
+      if(!isMed){ if(box) box.remove(); return; }
+      if(!box){ box = document.createElement('div'); box.id = 'facility-med'; rowsEl.parentNode.insertBefore(box, rowsEl.nextSibling); }
+      box.innerHTML = '<div class="edo-medk"><b>医療機関</b></div><div class="edo-medn">診療科目・診療時間・休診日の情報はありません（厚生労働省「医療情報ネット」に掲載がありません）。受診の前に、医療機関にご確認ください。</div>';
+      return;
+    }
     if(!box){ box = document.createElement('div'); box.id = 'facility-med'; rowsEl.parentNode.insertBefore(box, rowsEl.nextSibling); }
     const m = t.med;
     let h = '<div class="edo-medk"><b>' + esc(m['区分'] || '') + '</b>' + (m['病床'] ? '<span>病床 ' + esc(m['病床']) + '床</span>' : '') + '</div>';
