@@ -2201,7 +2201,7 @@ try{
   // 小さいアイコンは、場所マスタ（江戸川双六・iCal 共通。公園・病院・保育園・飲食店・コンビニ・寺社・駅・ホテル・銭湯・パチンコ・釣り・イベント会場 など全部）から
   const CAT_EMOJI = { kouen:'⛲️', parks:'⛲️', byoin:'🏥', hospitals:'🏥', hoiku:'🧸', inshoku:'🍽', tabekiri:'🍽', '飲食店':'🍽', conveni:'🏪', temples:'⛩️', super:'🛒', 'スーパー（薬屋含む）':'🛒',
     school:'🏫', schools:'🏫', highschool:'🏫', kyouiku:'🏫', '駅（バス停含む）':'🚉', hotel:'🛏️', bunka:'🎭', fukushi:'🤝', jukunen:'👴', koban:'🚨', police:'🚨', venue:'🎪', chiku_kaikan:'🏘️', dento:'🏺', bunkazai:'🏯', sento:'♨️', tokuyou:'🏠',
-    pachinko:'🎰', cafe:'☕', orange:'🧡', library:'📚', kosodate:'👶', yasai:'🥬', ryokudou:'🌳', hoken:'⚕️', jabujabu:'💦', kanchou:'🏢', sports:'🏟️', fishing:'🎣', kuyakusyo:'🏛', kyuukyuu:'🚑', reku:'🎡',
+    pachinko:'🎰', cafe:'☕', orange:'🧡', hospital:'🏥', clinic:'🏥', dental:'🦷', pharmacy:'💊', josan:'🤱', library:'📚', kosodate:'👶', yasai:'🥬', ryokudou:'🌳', hoken:'⚕️', jabujabu:'💦', kanchou:'🏢', sports:'🏟️', fishing:'🎣', kuyakusyo:'🏛', kyuukyuu:'🚑', reku:'🎡',
     flower:'🌸', postOffices:'🏣', yubin:'🏣', sinsuikouen:'🌊' };
   let SMALL_SRC = null;
   function smallSource(){
@@ -5867,6 +5867,129 @@ try{
     };
   }
   app.__edoAssist = { state, humanWins, reset:() => sv(null) };
+})();
+
+}catch(e){setTimeout(function(){throw e},0)}
+/* ==== edogawa-medical ==== */
+try{
+
+/* 【ver1.8.1】医療機関：厚生労働省「医療情報ネット」オープンデータ（2026年6月1日時点・江戸川区）
+   ・場所マスタの mhlw の記録から、病院・診療所（🏥）・歯科（🦷）・薬局（💊）・助産所（🤱）を地図・近くの施設に出します
+   ・すでにある同じ場所（区のデータ・ゲームのデータ）には、診療科目・診療時間・休診日だけを付けます（重ねて出しません）
+   ・施設の詳細に「診療科目」と、曜日ごとの診療時間の表（●診療／▲一部の科だけ／／休診）を出します */
+(function(){
+  'use strict';
+  const app = window.EdogawaSugoroku; if(!app) return;
+  const FILE = 'edogawa-medical.json';
+  const EMO = { hospital:'🏥', clinic:'🏥', dental:'🦷', pharmacy:'💊', josan:'🤱' };
+  const W = { hospital:1, clinic:1.05, dental:1.15, pharmacy:1.1, josan:1.2 };
+  const DAYS = ['月','火','水','木','金','土','日','祝'];
+  const CREDIT = '出典：厚生労働省「医療情報ネット」オープンデータ（2026年6月1日時点）を加工して作成';
+  const nk = s => String(s || '').normalize('NFKC').replace(/[\s　・()（）]/g, '');
+  const near = (a, b) => { const t = Math.PI / 180, x = (b.lng - a.lng) * t * Math.cos((a.lat + b.lat) / 2 * t), y = (b.lat - a.lat) * t; return Math.sqrt(x * x + y * y) * 6371000; };
+  let loaded = null, byName = new Map();
+  function allLists(){ try{ return app._facilityPoiGroups().map(g => g[0]).filter(Array.isArray); }catch(e){ return []; } }
+  app.loadMedicalData = function(){
+    if(loaded) return loaded;
+    loaded = (async () => {
+      let data = null;
+      try{ data = await app.fetchDataFile(FILE); }catch(e){ data = null; }
+      const groups = data && data.groups;
+      if(!groups){ console.info('医療機関のデータは読み込めませんでした'); return false; }
+      const L = window.__EDOGAWA_MED_LISTS || {};
+      const lists = allLists();
+      let merged = 0, added = 0;
+      Object.keys(groups).forEach(kind => {
+        const into = L[kind]; if(!into) return;
+        (groups[kind] || []).forEach(r => {
+          const lat = +r.lat, lng = +r.lng; if(!r.name || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+          const names = new Set([r.name].concat(r.alias || []).map(nk));
+          let hit = null;
+          for(const list of lists){ hit = list.find(x => x && names.has(nk(x.name)) && Number.isFinite(x.lat) && near(x, { lat, lng }) < 300); if(hit) break; }
+          if(hit){
+            if(!hit.med || hit.med['区分'] !== '病院') hit.med = r.med;   // 1つの場所に病院と健診センターがあるときは「病院」を残す
+            if(!hit.url && r.url) hit.url = r.url;
+            if(!hit.address && r.address) hit.address = '江戸川区' + r.address;
+            hit.fromMhlw = true; byName.set(nk(hit.name), hit); merged++;
+            return;
+          }
+          const item = { name:r.name, lat, lng, address:r.address ? '江戸川区' + r.address : '', tel:'', url:r.url || '', photo:'', emoji:EMO[kind] || '🏥', w:W[kind] || 1, med:r.med, fromMhlw:true };
+          into.push(item); byName.set(nk(item.name), item); added++;
+        });
+      });
+      app._facilityPoiCache = null;
+      try{ app.map && app.renderFacilityMarkers && app.renderFacilityMarkers(true); }catch(e){}
+      console.info(`医療機関（医療情報ネット）を読み込みました：追加 ${added}件・すでにある場所に情報 ${merged}件`);
+      return true;
+    })();
+    return loaded;
+  };
+  function medOf(info){
+    if(!info) return null;
+    if(info.med) return info;
+    const hit = byName.get(nk(info.name));
+    return hit && hit.med ? hit : null;
+  }
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  // 曜日ごとの表（行＝時間帯、列＝曜日）
+  function table(m){
+    const hrs = (m['時間'] || []).map(s => String(s || '').split(',').filter(Boolean));
+    const part = new Set(m['一部'] || []);
+    const rows = [];
+    hrs.forEach(a => a.forEach(t => { if(!rows.includes(t)) rows.push(t); }));
+    rows.sort();
+    if(!rows.length) return '';
+    const cell = (di, t) => hrs[di] && hrs[di].includes(t) ? (part.has(di + ':' + t) ? '<i class="mt-s">▲</i>' : '<i class="mt-o">●</i>') : '<i class="mt-x">／</i>';
+    let h = '<table class="edo-medt"><thead><tr><th>' + (m['受付'] ? '受付時間' : '診療時間') + '</th>' + DAYS.map((d, i) => '<th class="' + (i === 6 || i === 7 ? 'sun' : i === 5 ? 'sat' : '') + '">' + d + '</th>').join('') + '</tr></thead><tbody>';
+    rows.slice(0, 6).forEach(t => { h += '<tr><td class="tm">' + esc(t.replace('-', '〜')) + '</td>' + DAYS.map((d, i) => '<td>' + cell(i, t) + '</td>').join('') + '</tr>'; });
+    h += '</tbody></table>';
+    if(rows.length > 6) h += '<div class="edo-medn">ほかの時間帯もあります（くわしくはホームページなどでご確認ください）</div>';
+    return h;
+  }
+  function notes(m){
+    const hrs = (m['時間'] || []).map(s => String(s || ''));
+    const off = [];
+    DAYS.forEach((d, i) => { if(!hrs[i]) off.push(i === 7 ? '祝日' : d + '曜'); });
+    const out = [];
+    if(off.length) out.push('<div class="edo-medn off">／休診日：' + esc(off.join('・')) + '</div>');
+    const wk = m['週'] || {};
+    Object.keys(wk).forEach(k => { const ws = wk[k] || []; if(ws.length) out.push('<div class="edo-medn off">第' + esc(ws.join('・第')) + ' ' + esc(DAYS[+k]) + '曜は休診</div>'); });
+    if((m['一部'] || []).length) out.push('<div class="edo-medn"><i class="mt-s">▲</i> 一部の診療科だけの時間です</div>');
+    if(m['他']) out.push('<div class="edo-medn">そのほかの休診：' + esc(m['他']) + '</div>');
+    return out.join('');
+  }
+  function paint(info){
+    const rowsEl = document.getElementById('facility-rows'); if(!rowsEl) return;
+    let box = document.getElementById('facility-med');
+    const t = medOf(info);
+    if(!t){ if(box) box.remove(); return; }
+    if(!box){ box = document.createElement('div'); box.id = 'facility-med'; rowsEl.parentNode.insertBefore(box, rowsEl.nextSibling); }
+    const m = t.med;
+    let h = '<div class="edo-medk"><b>' + esc(m['区分'] || '') + '</b>' + (m['病床'] ? '<span>病床 ' + esc(m['病床']) + '床</span>' : '') + '</div>';
+    if(m['科目']) h += '<div class="edo-meds"><span>診療科目</span><p>' + esc(String(m['科目']).replace(/[、，,]/g, '・')) + '</p></div>';
+    h += table(m) + notes(m);
+    h += '<div class="edo-medn src">診療時間・休診日は変わることがあります。受診の前に、医療機関にご確認ください。</div>';
+    box.innerHTML = h;
+    const credit = document.getElementById('facility-credit');
+    if(credit){ const c = credit.classList.contains('hidden') ? '' : credit.textContent; if(!c.includes('医療情報ネット')){ credit.textContent = c ? c + ' ／ ' + CREDIT : CREDIT; credit.classList.remove('hidden'); } }
+  }
+  const prev = app.__paintFacilityFoot;
+  app.__paintFacilityFoot = function(info, opts, place){
+    try{ prev && prev.apply(this, arguments); }catch(e){ console.warn('[medical]', e); }
+    try{ paint(info); }catch(e){ console.warn('[medical]', e); }
+  };
+  app.__edoMedOf = medOf;
+  const st = document.createElement('style');
+  st.textContent = '#facility-med{margin-top:10px}' +
+    '.edo-medk{display:flex;align-items:center;gap:8px;margin-bottom:6px}.edo-medk b{font-size:12px;background:#0e7490;color:#fff;border-radius:999px;padding:2px 10px}.edo-medk span{font-size:12px;color:#94a3b8}' +
+    '.edo-meds{display:flex;gap:8px;align-items:flex-start;margin-bottom:8px}.edo-meds span{font-size:13px;color:#94a3b8;width:62px;flex:none;padding-top:2px}.edo-meds p{margin:0;font-size:14px;line-height:1.6;color:#f1f5f9}' +
+    '.edo-medt{width:100%;border-collapse:separate;border-spacing:0;border:1px solid #0e7490;border-radius:12px;overflow:hidden;font-size:12px;table-layout:fixed}' +
+    '.edo-medt th{background:#0e7490;color:#fff;font-weight:700;padding:7px 0;text-align:center}.edo-medt th:first-child{width:31%}.edo-medt th.sun{color:#fecaca}.edo-medt th.sat{color:#bfdbfe}' +
+    '.edo-medt td{text-align:center;padding:7px 0;border-top:1px solid rgba(14,116,144,.5);color:#e2e8f0}.edo-medt td.tm{font-weight:700;font-size:11.5px;letter-spacing:-.2px;white-space:nowrap}' +
+    '.edo-medt i{font-style:normal}.edo-medt .mt-o,.edo-medn .mt-o{color:#22b8cf;font-size:14px}.edo-medt .mt-s,.edo-medn .mt-s{color:#a78bfa;font-size:12px}.edo-medt .mt-x{color:#64748b}' +
+    '.edo-medn{font-size:12.5px;line-height:1.7;color:#cbd5e1;margin-top:6px}.edo-medn.off{color:#f87171;font-weight:700}.edo-medn.src{color:#94a3b8;font-size:11px}' +
+    '[data-theme="yellow"] .edo-meds p,[data-theme="yellow"] .edo-medt td{color:#1f2937}[data-theme="yellow"] .edo-medn{color:#374151}';
+  document.head.appendChild(st);
 })();
 
 }catch(e){setTimeout(function(){throw e},0)}
