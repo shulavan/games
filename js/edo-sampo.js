@@ -5931,19 +5931,83 @@ try{
     return hit && hit.med ? hit : null;
   }
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
-  // 曜日ごとの表（行＝時間帯、列＝曜日）
+  // 【表の作り方】一般の人が一目でわかるように、行（時間帯）はなるべく少なく・重ならないように
+  //  ① いちばん多くの曜日にある時間帯から順に、ほかの行と重ならないものを行にする（重なる時間帯は行にしない）
+  //  ② その行の時間帯と同じ曜日は ●、時間がちがう曜日は ※1・※2…（表の下に、その曜日の本当の時間）、やっていない曜日は ／
+  //  ③ 9:00〜19:00 のような長い行で、土曜だけ 9:00〜14:00 のように途中で終わる曜日があるときは、行を 9:00〜14:00 と 14:00〜19:00 の2つに分ける
+  const mins = t => { const m = /^(\d+):(\d+)$/.exec(t); return m ? +m[1] * 60 + +m[2] : 0; };
+  const hm = v => Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0');
+  const rng = r => hm(r[0]) + '〜' + hm(r[1]);
+  function merge(list){
+    const a = list.slice().sort((x, y) => x[0] - y[0] || x[1] - y[1]), o = [];
+    a.forEach(r => { const l = o[o.length - 1]; if(l && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else o.push(r.slice()); });
+    return o;
+  }
+  function layout(m){
+    const days = (m['時間'] || []).map(s => String(s || '').split(',').filter(Boolean).map(t => t.split('-').map(mins)).filter(r => r[1] > r[0]));
+    while(days.length < 8) days.push([]);
+    // 候補は「その曜日の診療時間（科ごとの時間をまとめたもの）」。同じ数なら、科ごとの時間として多く出てくるほう（raw）
+    const cnt = (list, M) => list.forEach(a => { const seen = new Set(); a.forEach(r => { const k = r.join('-'); if(seen.has(k)) return; seen.add(k); M.set(k, (M.get(k) || 0) + 1); }); });
+    const raw = new Map(), freq = new Map();
+    cnt(days, raw);
+    const md = days.map(merge);
+    cnt(md, freq);
+    raw.forEach((n, k) => { if(!freq.has(k)) freq.set(k, 0); });
+    const cand = [...freq.entries()].map(([k, n]) => ({ r:k.split('-').map(Number), n, w:raw.get(k) || 0 })).sort((a, b) => b.n - a.n || b.w - a.w || (b.r[1] - b.r[0]) - (a.r[1] - a.r[0]) || a.r[0] - b.r[0]);
+    let reps = [];
+    cand.forEach(c => { if(!reps.some(r => c.r[0] < r[1] && r[0] < c.r[1])) reps.push(c.r.slice()); });
+    reps.sort((a, b) => a[0] - b[0]);
+    const inRow = (d, r) => md[d].filter(x => x[0] < r[1] && r[0] < x[1]);
+    // ③ 長い行を途中で分ける
+    const out = [];
+    reps.forEach(r => {
+      if(r[1] - r[0] >= 360){
+        const ends = new Map();
+        for(let d = 0; d < 8; d++){ const x = inRow(d, r); if(x.length === 1 && x[0][0] === r[0] && x[0][1] - r[0] >= 120 && r[1] - x[0][1] >= 120) ends.set(x[0][1], (ends.get(x[0][1]) || 0) + 1); }
+        if(ends.size){ const E = [...ends.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0]; out.push({ r:[r[0], E], full:r, part:1 }, { r:[E, r[1]], full:r, part:2 }); return; }
+      }
+      out.push({ r, full:r, part:0 });
+    });
+    // セルを決める
+    const notes = [], noteOf = new Map();
+    const cells = out.map(row => {
+      const cs = [];
+      for(let d = 0; d < 8; d++){
+        const x = inRow(d, row.full);
+        if(!x.length){ cs.push('x'); continue; }
+        let mark;
+        if(row.part === 0) mark = (x.length === 1 && x[0][0] === row.r[0] && x[0][1] === row.r[1]) ? 'o' : 'n';
+        else if(row.part === 1) mark = (x.length === 1 && x[0][0] === row.r[0] && x[0][1] >= row.r[1]) ? 'o' : (x.some(y => y[0] < row.r[1]) ? 'n' : 'x');
+        else mark = (x.length === 1 && x[0][1] === row.r[1] && x[0][0] <= row.r[0]) ? 'o' : (x.some(y => y[1] > row.r[0]) ? 'n' : 'x');
+        if(mark !== 'n'){ cs.push(mark); continue; }
+        const text = x.map(rng).join('・');
+        cs.push({ d, text });
+      }
+      return cs;
+    });
+    // ※の番号：同じ時間の曜日はまとめる
+    cells.forEach(cs => cs.forEach((c, i) => {
+      if(typeof c !== 'object') return;
+      let k = noteOf.get(c.text);
+      if(!k){ notes.push({ text:c.text, days:[] }); k = notes.length; noteOf.set(c.text, k); }
+      const n = notes[k - 1]; if(!n.days.includes(c.d)) n.days.push(c.d);
+      cs[i] = k;
+    }));
+    return { rows:out.map(o => o.r), cells, notes };
+  }
+  app.__edoMedLayout = layout;
   function table(m){
-    const hrs = (m['時間'] || []).map(s => String(s || '').split(',').filter(Boolean));
-    const part = new Set(m['一部'] || []);
-    const rows = [];
-    hrs.forEach(a => a.forEach(t => { if(!rows.includes(t)) rows.push(t); }));
-    rows.sort();
-    if(!rows.length) return '';
-    const cell = (di, t) => hrs[di] && hrs[di].includes(t) ? (part.has(di + ':' + t) ? '<i class="mt-s">▲</i>' : '<i class="mt-o">●</i>') : '<i class="mt-x">／</i>';
-    let h = '<table class="edo-medt"><thead><tr><th>' + (m['受付'] ? '受付時間' : '診療時間') + '</th>' + DAYS.map((d, i) => '<th class="' + (i === 6 || i === 7 ? 'sun' : i === 5 ? 'sat' : '') + '">' + d + '</th>').join('') + '</tr></thead><tbody>';
-    rows.slice(0, 6).forEach(t => { h += '<tr><td class="tm">' + esc(t.replace('-', '〜')) + '</td>' + DAYS.map((d, i) => '<td>' + cell(i, t) + '</td>').join('') + '</tr>'; });
+    const L = layout(m);
+    if(!L.rows.length) return '<div class="edo-medn">診療時間の情報はありません（医療機関にご確認ください）</div>';
+    const one = L.notes.length === 1;
+    const cell = c => c === 'o' ? '<i class="mt-o">●</i>' : c === 'x' ? '<i class="mt-x">／</i>' : '<i class="mt-s">※' + (one ? '' : c) + '</i>';
+    let h = '<table class="edo-medt"><thead><tr><th>' + (m['受付'] ? '受付時間' : m['区分'] === '薬局' ? '営業時間' : '診療時間') + '</th>' + DAYS.map((d, i) => '<th class="' + (i === 6 || i === 7 ? 'sun' : i === 5 ? 'sat' : '') + '">' + d + '</th>').join('') + '</tr></thead><tbody>';
+    L.rows.forEach((r, ri) => { h += '<tr><td class="tm">' + esc(rng(r)) + '</td>' + L.cells[ri].map(c => '<td>' + cell(c) + '</td>').join('') + '</tr>'; });
     h += '</tbody></table>';
-    if(rows.length > 6) h += '<div class="edo-medn">ほかの時間帯もあります（くわしくはホームページなどでご確認ください）</div>';
+    L.notes.forEach((n, i) => {
+      const ds = n.days.sort((a, b) => a - b).map(d => d === 7 ? '祝日' : DAYS[d] + '曜').join('・');
+      h += '<div class="edo-medn nt">※' + (one ? '' : (i + 1)) + ' ' + esc(ds) + 'は ' + esc(n.text) + ' になります。</div>';
+    });
     return h;
   }
   function notes(m){
@@ -5951,10 +6015,9 @@ try{
     const off = [];
     DAYS.forEach((d, i) => { if(!hrs[i]) off.push(i === 7 ? '祝日' : d + '曜'); });
     const out = [];
-    if(off.length) out.push('<div class="edo-medn off">／休診日：' + esc(off.join('・')) + '</div>');
+    if(off.length && off.length < 8) out.push('<div class="edo-medn off">／休診日：' + esc(off.join('・')) + '</div>');
     const wk = m['週'] || {};
     Object.keys(wk).forEach(k => { const ws = wk[k] || []; if(ws.length) out.push('<div class="edo-medn off">第' + esc(ws.join('・第')) + ' ' + esc(DAYS[+k]) + '曜は休診</div>'); });
-    if((m['一部'] || []).length) out.push('<div class="edo-medn"><i class="mt-s">▲</i> 一部の診療科だけの時間です</div>');
     if(m['他']) out.push('<div class="edo-medn">そのほかの休診：' + esc(m['他']) + '</div>');
     return out.join('');
   }
@@ -5985,8 +6048,8 @@ try{
     '.edo-meds{display:flex;gap:8px;align-items:flex-start;margin-bottom:8px}.edo-meds span{font-size:13px;color:#94a3b8;width:62px;flex:none;padding-top:2px}.edo-meds p{margin:0;font-size:14px;line-height:1.6;color:#f1f5f9}' +
     '.edo-medt{width:100%;border-collapse:separate;border-spacing:0;border:1px solid #0e7490;border-radius:12px;overflow:hidden;font-size:12px;table-layout:fixed}' +
     '.edo-medt th{background:#0e7490;color:#fff;font-weight:700;padding:7px 0;text-align:center}.edo-medt th:first-child{width:31%}.edo-medt th.sun{color:#fecaca}.edo-medt th.sat{color:#bfdbfe}' +
-    '.edo-medt td{text-align:center;padding:7px 0;border-top:1px solid rgba(14,116,144,.5);color:#e2e8f0}.edo-medt td.tm{font-weight:700;font-size:11.5px;letter-spacing:-.2px;white-space:nowrap}' +
-    '.edo-medt i{font-style:normal}.edo-medt .mt-o,.edo-medn .mt-o{color:#22b8cf;font-size:14px}.edo-medt .mt-s,.edo-medn .mt-s{color:#a78bfa;font-size:12px}.edo-medt .mt-x{color:#64748b}' +
+    '.edo-medt td{text-align:center;padding:7px 0;border-top:1px solid rgba(14,116,144,.5);color:#e2e8f0}.edo-medt td.tm{font-weight:700;font-size:11.5px;letter-spacing:-.2px;white-space:nowrap;text-align:right;padding-right:8px}' +
+    '.edo-medt i{font-style:normal}.edo-medt .mt-o,.edo-medn .mt-o{color:#22b8cf;font-size:14px}.edo-medt .mt-s{color:#f59e0b;font-size:11px;font-weight:800;white-space:nowrap}.edo-medn.nt{color:#fbbf24;font-weight:700;margin-top:4px}.edo-medt .mt-x{color:#64748b}' +
     '.edo-medn{font-size:12.5px;line-height:1.7;color:#cbd5e1;margin-top:6px}.edo-medn.off{color:#f87171;font-weight:700}.edo-medn.src{color:#94a3b8;font-size:11px}' +
     '[data-theme="yellow"] .edo-meds p,[data-theme="yellow"] .edo-medt td{color:#1f2937}[data-theme="yellow"] .edo-medn{color:#374151}';
   document.head.appendChild(st);
