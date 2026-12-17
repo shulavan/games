@@ -2201,7 +2201,7 @@ try{
   // 小さいアイコンは、場所マスタ（江戸川双六・iCal 共通。公園・病院・保育園・飲食店・コンビニ・寺社・駅・ホテル・銭湯・パチンコ・釣り・イベント会場 など全部）から
   const CAT_EMOJI = { kouen:'⛲️', parks:'⛲️', byoin:'🏥', hospitals:'🏥', hoiku:'🧸', inshoku:'🍽', tabekiri:'🍽', '飲食店':'🍽', conveni:'🏪', temples:'⛩️', super:'🛒', 'スーパー（薬屋含む）':'🛒',
     school:'🏫', schools:'🏫', highschool:'🏫', kyouiku:'🏫', '駅（バス停含む）':'🚉', hotel:'🛏️', bunka:'🎭', fukushi:'🤝', jukunen:'👴', koban:'🚨', police:'🚨', venue:'🎪', chiku_kaikan:'🏘️', dento:'🏺', bunkazai:'🏯', sento:'♨️', tokuyou:'🏠',
-    pachinko:'🎰', cafe:'☕', orange:'🧡', hospital:'🏥', clinic:'🏥', dental:'🦷', pharmacy:'💊', josan:'🤱', library:'📚', kosodate:'👶', yasai:'🥬', ryokudou:'🌳', hoken:'⚕️', jabujabu:'💦', kanchou:'🏢', sports:'🏟️', fishing:'🎣', kuyakusyo:'🏛', kyuukyuu:'🚑', reku:'🎡',
+    pachinko:'🎰', cafe:'☕', orange:'🧡', hospital:'🏥', clinic:'🏥', dental:'🦷', pharmacy:'💊', josan:'🤱', hyakkei:'🏞️', library:'📚', kosodate:'👶', yasai:'🥬', ryokudou:'🌳', hoken:'⚕️', jabujabu:'💦', kanchou:'🏢', sports:'🏟️', fishing:'🎣', kuyakusyo:'🏛', kyuukyuu:'🚑', reku:'🎡',
     flower:'🌸', postOffices:'🏣', yubin:'🏣', sinsuikouen:'🌊' };
   let SMALL_SRC = null;
   function smallSource(){
@@ -6111,6 +6111,244 @@ try{
     '.edo-medn{font-size:12.5px;line-height:1.7;color:#cbd5e1;margin-top:6px}.edo-medn.off{color:#f87171;font-weight:700}.edo-medn.src{color:#94a3b8;font-size:11px}' +
     '[data-theme="yellow"] .edo-meds p,[data-theme="yellow"] .edo-medt td{color:#1f2937}[data-theme="yellow"] .edo-medn{color:#374151}';
   document.head.appendChild(st);
+})();
+
+}catch(e){setTimeout(function(){throw e},0)}
+/* ==== edogawa-hyakkei ==== */
+try{
+
+/* 【ver1.8.1】江戸川区「えどがわ百景」
+   ・場所マスタの hyakkei の記録から、百景を地図・近くの施設に出します（🏞️）
+   ・すでにある同じ場所（公園・神社・区役所など）には、百景の情報だけを付けます（重ねて出しません）
+   ・施設の詳細に「えどがわ百景 No.◯」・百景名・説明文と、区の詳細ページへのボタンを出します（画像は出しません）
+   ・出典：江戸川区「えどがわ百景」 */
+(function(){
+  'use strict';
+  const app = window.EdogawaSugoroku; if(!app) return;
+  const FILE = 'edogawa-hyakkei.json';
+  const CREDIT = '出典：江戸川区「えどがわ百景」';
+  const nk = s => String(s || '').normalize('NFKC').replace(/[\s　・()（）]/g, '');
+  const near = (a, b) => { const t = Math.PI / 180, x = (b.lng - a.lng) * t * Math.cos((a.lat + b.lat) / 2 * t), y = (b.lat - a.lat) * t; return Math.sqrt(x * x + y * y) * 6371000; };
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  let loaded = null; const byName = new Map();
+  // 1つの場所に百景がいくつかあることがある（タワーホール船堀・小岩駅・行船公園など）ので、配列で持つ
+  const add = (x, hk) => { const a = Array.isArray(x.hyakkei) ? x.hyakkei : (x.hyakkei ? [x.hyakkei] : []); if(!a.some(h => h.no === hk.no)) a.push(hk); a.sort((p, q) => (p.no || 0) - (q.no || 0)); x.hyakkei = a; };
+  function allLists(){ try{ return app._facilityPoiGroups().map(g => g[0]).filter(Array.isArray); }catch(e){ return []; } }
+  app.loadHyakkeiData = function(){
+    if(loaded) return loaded;
+    loaded = (async () => {
+      let data = null;
+      try{ data = await app.fetchDataFile(FILE); }catch(e){ data = null; }
+      const items = data && data.items;
+      const into = window.__EDOGAWA_HYAKKEI_LIST;
+      if(!Array.isArray(items) || !into){ console.info('えどがわ百景のデータは読み込めませんでした'); return false; }
+      const lists = allLists();
+      let merged = 0, added = 0;
+      items.forEach(r => {
+        const lat = +r.lat, lng = +r.lng; if(!r.name || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        const hk = { no:r.no, title:r.name, desc:r['説明'] || '', url:r['詳細'] || '', place:r['所在地'] || '' };
+        const names = new Set([r.name, r.placeName].concat(r.alias || []).map(nk));
+        // 同じ場所：マスタで同じ場所の名前で、2km以内（親水公園のような長い公園は、点の位置が離れていることがあるため）
+        //  同じ名前の神社などが近くにいくつもあるので、マスタの位置（同じ場所なら0m）に近いものだけ
+        const hits = [];
+        lists.forEach(list => list.forEach(x => { if(x && names.has(nk(x.name)) && Number.isFinite(x.lat)){ const d = near(x, { lat, lng }); if(d < 2000 && !hits.some(h => h.x === x)) hits.push({ x, d }); } }));
+        hits.sort((a, b) => a.d - b.d);
+        const close = hits.filter(h => h.d <= 60);
+        const targets = (close.length ? close : hits.slice(0, 1)).map(h => h.x);
+        if(targets.length){
+          targets.forEach(x => { add(x, hk); if(!x.url && r['公式']) x.url = r['公式']; byName.set(nk(x.name), x); });
+          merged++;
+          return;
+        }
+        const item = { name:r.name, lat, lng, address:r.address || '', tel:'', url:r['公式'] || '', photo:'', emoji:'🏞️', w:.75, hyakkei:[hk], fromHyakkei:true };
+        into.push(item); byName.set(nk(item.name), item); added++;
+      });
+      app._facilityPoiCache = null;
+      try{ app.map && app.renderFacilityMarkers && app.renderFacilityMarkers(true); }catch(e){}
+      console.info(`えどがわ百景を読み込みました：追加 ${added}件・すでにある場所に情報 ${merged}件`);
+      return true;
+    })();
+    return loaded;
+  };
+  function hkOf(info){
+    if(!info) return null;
+    if(info.hyakkei) return info.hyakkei;
+    const hit = byName.get(nk(info.name));
+    return hit && hit.hyakkei || null;
+  }
+  app.__edoHyakkeiOf = hkOf;
+  function paint(info){
+    const rowsEl = document.getElementById('facility-rows'); if(!rowsEl) return;
+    let box = document.getElementById('facility-hk');
+    const h = hkOf(info);
+    if(!h){ if(box) box.remove(); return; }
+    if(!box){ box = document.createElement('div'); box.id = 'facility-hk'; rowsEl.parentNode.insertBefore(box, rowsEl.nextSibling); }
+    const list = Array.isArray(h) ? h : [h];
+    let s = '';
+    list.forEach((k, i) => {
+      s += '<div class="edo-hk-one"' + (i ? ' style="margin-top:12px;padding-top:10px;border-top:1px dashed rgba(16,185,129,.45)"' : '') + '>';
+      s += '<div class="edo-hk-k"><b>🏞️ えどがわ百景' + (k.no ? ' No.' + esc(k.no) : '') + '</b>' + (k.place ? '<span>' + esc(k.place) + '</span>' : '') + '</div>';
+      s += '<div class="edo-hk-t">' + esc(k.title) + '</div>';
+      if(k.desc) s += '<div class="edo-hk-d">' + esc(k.desc).replace(/\n/g, '<br>') + '</div>';
+      if(k.url) s += '<button type="button" class="edo-hk-btn" data-i="' + i + '">📖 えどがわ百景の詳細ページを見る</button>';
+      s += '</div>';
+    });
+    box.innerHTML = s;
+    box.querySelectorAll('.edo-hk-btn').forEach(btn => { btn.onclick = () => { const k = list[+btn.dataset.i]; try{ window.open(k.url, '_blank', 'noopener'); }catch(e){} }; });
+    const credit = document.getElementById('facility-credit');
+    if(credit){ const c = credit.classList.contains('hidden') ? '' : credit.textContent; if(!c.includes('えどがわ百景')){ credit.textContent = c ? c + ' ／ ' + CREDIT : CREDIT; credit.classList.remove('hidden'); } }
+  }
+  const prev = app.__paintFacilityFoot;
+  app.__paintFacilityFoot = function(info, opts, place){
+    try{ prev && prev.apply(this, arguments); }catch(e){ console.warn('[hyakkei]', e); }
+    try{ paint(info); }catch(e){ console.warn('[hyakkei]', e); }
+  };
+  const st = document.createElement('style');
+  st.textContent = '#facility-hk{margin-top:10px;padding:10px 12px;border-radius:14px;background:rgba(16,185,129,.10);border:1px solid rgba(16,185,129,.45)}' +
+    '.edo-hk-k{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.edo-hk-k b{font-size:12px;background:#047857;color:#fff;border-radius:999px;padding:2px 10px}.edo-hk-k span{font-size:12px;color:#94a3b8}' +
+    '.edo-hk-t{margin-top:6px;font-size:15px;font-weight:800;color:#f1f5f9;line-height:1.5}' +
+    '.edo-hk-d{margin-top:4px;font-size:13px;line-height:1.75;color:#cbd5e1}' +
+    '.edo-hk-btn{margin-top:10px;width:100%;min-height:44px;border-radius:12px;border:1px solid rgba(16,185,129,.7);background:rgba(4,120,87,.35);color:#d1fae5;font-weight:800;font-size:14px}';
+  document.head.appendChild(st);
+})();
+
+}catch(e){setTimeout(function(){throw e},0)}
+/* ==== edogawa-cpu-property ==== */
+try{
+
+/* 【ver1.8.1】CPUも不動産を買う・追加投資をする
+   これまでCPUは、ゴールしたときにしか不動産を買えず（CPUはあまりゴールしないので、ほとんど持てませんでした）、追加投資もしませんでした。
+   ・CPUの番が終わったとき、コマの近く（300m以内）に、だれも持っていない飲食店・スーパー・宿泊施設・病院があれば、ときどき買います
+   ・持っている不動産に、ときどき追加投資をします
+   ・使いすぎないように、買ったあとも一定の所持金を残します
+   ・タイプごとの性格：CPU1（資産運用タイプ）はよく買う・よく投資する／CPU2（ミニゲーム大好き）はそこそこ／CPU3（初級）はたまに */
+(function(){
+  'use strict';
+  const app = window.EdogawaSugoroku; if(!app) return;
+  // 番の終わりに買う確率・投資する確率・残しておく所持金
+  const PLAN = { 1:{ buy:.35, invest:.25, keep:3e7 }, 2:{ buy:.2, invest:.12, keep:2e7 }, 3:{ buy:.1, invest:.05, keep:2e7 } };
+  const CATS = ['飲食店', 'スーパー（薬屋含む）', '宿泊施設', '病院'];
+  const isCpu = p => !!(p && p.isCpu && !p.remoteHuman);
+  const near = (a, b) => { try{ return app.haversineMeters(a, b); }catch(e){ return Infinity; } };
+  const owned = () => { const s = new Set(); (app.players || []).forEach(p => (Array.isArray(p && p.properties) ? p.properties : []).forEach(x => x && x.name && s.add(x.name))); return s; };
+  function nodeOf(p){ try{ return (app.roadNetworkNodes || [])[p.currentNodeIdx] || null; }catch(e){ return null; } }
+  function tryBuy(p, plan){
+    const here = nodeOf(p); if(!here) return false;
+    const have = owned(); const cands = [];
+    CATS.forEach(cat => {
+      let pool = []; try{ pool = app.destinationPoolFor ? app.destinationPoolFor(cat) : []; }catch(e){}
+      (pool || []).forEach(x => { if(!x || !x.name || have.has(x.name) || !Number.isFinite(+x.lat)) return; const d = near(here, x); if(d <= 300) cands.push({ x, cat, d }); });
+    });
+    if(!cands.length) return false;
+    cands.sort((a, b) => a.d - b.d);
+    const c = cands[Math.floor(Math.random() * Math.min(3, cands.length))];
+    const price = app.propertyPrice ? app.propertyPrice(c.cat) : 0;
+    const money = Number(p.money) || 0;
+    if(!(price > 0) || money - price < plan.keep) return false;
+    p.money = money - price;
+    p.properties = Array.isArray(p.properties) ? p.properties : [];
+    p.properties.push({ name:c.x.name, category:c.cat, price, lat:+c.x.lat, lng:+c.x.lng, purchasedAt:Date.now(), fromCpu:true });
+    try{ app.addLog && app.addLog('🏠 ' + p.name + ' が ' + c.x.name + ' の不動産を ' + EdoU.yen(price) + ' で購入！（毎ターン 最大＋' + EdoU.yen(app.propertyIncome ? app.propertyIncome(p.properties[p.properties.length - 1]) : 0) + '）'); }catch(e){}
+    return true;
+  }
+  function tryInvest(p, plan){
+    const list = (Array.isArray(p.properties) ? p.properties : []).filter(x => x && !(app.propertyInvestMax && app.propertyInvestMax(x)));
+    if(!list.length || !app.investProperty) return false;
+    // 収入率の低いものから（同じなら安いもの）
+    list.sort((a, b) => (app.propertyRate(a) - app.propertyRate(b)) || ((+a.price || 0) - (+b.price || 0)));
+    const x = list[0], price = Math.round(+x.price || 0);
+    if((Number(p.money) || 0) - price < plan.keep) return false;
+    return !!app.investProperty(p, x);
+  }
+  app.__edoCpuProperty = function(p){
+    try{
+      if(!isCpu(p) || (app.isMultiplayer && !app.isHost) || app.__edoMiniTesting) return null;
+      const plan = PLAN[Number(p.id)] || PLAN[3];
+      let did = null;
+      if(Math.random() < plan.buy && tryBuy(p, plan)) did = 'buy';
+      else if(Math.random() < plan.invest && tryInvest(p, plan)) did = 'invest';
+      if(did){ try{ app.updateHUD && app.updateHUD(); app.saveGameState && app.saveGameState(); }catch(e){} }
+      return did;
+    }catch(e){ console.warn('[cpu-property]', e); return null; }
+  };
+  app.__edoCpuPropertyPlan = PLAN;
+  // 番が次の人に移るところ（finishTurnContinue）で、終わった人がCPUなら考える
+  const orig = app.finishTurnContinue && app.finishTurnContinue.bind(app);
+  if(orig){
+    app.finishTurnContinue = function(){
+      const was = this.turnSettled, cp = (this.players || [])[this.currentPlayerIdx];
+      const r = orig.apply(this, arguments);
+      if(!was && this.turnSettled && isCpu(cp)) app.__edoCpuProperty(cp);
+      return r;
+    };
+  }
+})();
+
+}catch(e){setTimeout(function(){throw e},0)}
+/* ==== edogawa-vehicle-dir ==== */
+try{
+
+/* 【ver1.8.1】のりもの（✈️🚁🚅🚃🚗🚲）のコマを、進む向きに合わせて傾ける・反転する
+   ・🚅🚃🚗🚲🚁 は左向きの絵文字：← はそのまま、→ は左右反転、↑ は45°・↓ は−45°、↖ は22.5°・↙ は−22.5°（↗・↘ は反転して22.5°）
+       ↖  ↑  ↗
+       ←  🚅 →
+       ↙  ↓  ↘
+   ・✈️ は右上（↗）向きの絵文字なので、もとの斜めの向きを考えて、機首が進む向きを向くように回す（左へ進むときは反転してから回す）
+   ・向きは、コマが動いた地図上の向き（8方向）で決めます。止まっているあいだは最後の向きのまま */
+(function(){
+  'use strict';
+  const app = window.EdogawaSugoroku; if(!app) return;
+  const LEFT = { 'W':'', 'E':'scaleX(-1)', 'N':'rotate(45deg)', 'S':'rotate(-45deg)', 'NW':'rotate(22.5deg)', 'SW':'rotate(-22.5deg)', 'NE':'rotate(-22.5deg) scaleX(-1)', 'SE':'rotate(22.5deg) scaleX(-1)' };
+  const ANG = { 'E':0, 'NE':45, 'N':90, 'NW':135, 'W':180, 'SW':225, 'S':270, 'SE':315 };
+  // ✈️：もとの機首は45°（右上）。左へ進むとき（NW・W・SW）は反転して機首を135°（左上）にしてから回す
+  function plane(d){
+    const a = ANG[d];
+    if(d === 'NW' || d === 'W' || d === 'SW') return 'rotate(' + (135 - a) + 'deg) scaleX(-1)';
+    let r = 45 - a; if(r <= -180) r += 360;
+    return 'rotate(' + r + 'deg)';
+  }
+  const transformFor = (emoji, d) => !d ? '' : (String(emoji).indexOf('✈') === 0 ? plane(d) : (LEFT[d] || ''));
+  app.__edoVehicleTransform = transformFor;
+  function dirOf(dx, dy){   // 画面の向き（dy は下が＋）
+    const a = (Math.atan2(-dy, dx) * 180 / Math.PI + 360) % 360;
+    const k = Math.round(a / 45) % 8;
+    return ['E', 'NE', 'N', 'NW', 'W', 'SW', 'S', 'SE'][k];
+  }
+  app.__edoVehicleDirOf = dirOf;
+  const last = {};
+  // コマ1つぶんを塗る（コマが動いたとき・絵が作りなおされたときに呼ぶ。タイマーは使いません）
+  function paint(p, mk){
+    try{
+      const map = app.map; if(!map || !p || !mk) return;
+      const el = (mk.getElement && mk.getElement()) || mk._icon; if(!el) return;
+      const circle = el.querySelector('.player-token > .rounded-full'); if(!circle) return;
+      const v = p.vehicle && !(p.wheelchairTurns > 0) ? p.vehicle.emoji : '';
+      if(!v){ if(circle.style.transform) circle.style.transform = ''; last[p.id] = null; p.__vdir = null; return; }
+      // 向きは、地図のスクロールに関係ない座標（ズーム18の地図ピクセル）で、前の位置からの動きで決める
+      let pt = null;
+      try{ const ll = mk.getLatLng ? mk.getLatLng() : null; if(ll) pt = map.project(ll, 18); }catch(e){}
+      const prev = last[p.id];
+      if(pt && (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 3)){
+        if(prev) p.__vdir = dirOf(pt.x - prev.x, pt.y - prev.y);
+        last[p.id] = { x:pt.x, y:pt.y };
+      }
+      const tf = transformFor(v, p.__vdir || 'W');
+      circle.style.transition = 'transform .25s';
+      if(circle.style.transform !== tf) circle.style.transform = tf;
+    }catch(e){}
+  }
+  function ownerOf(mk){ const M = app.playerMarkers || {}; return (app.players || []).find(p => p && M[p.id] === mk) || null; }
+  app.__edoVehiclePaint = () => { const M = app.playerMarkers || {}; (app.players || []).forEach(p => p && paint(p, M[p.id])); };
+  function hook(){
+    const L = window.L; if(!L || !L.Marker || L.Marker.prototype.__edoVdir) return !!(L && L.Marker);
+    const P = L.Marker.prototype; P.__edoVdir = true;
+    ['setLatLng', 'setIcon', 'onAdd'].forEach(fn => {
+      const o = P[fn]; if(typeof o !== 'function') return;
+      P[fn] = function(){ const r = o.apply(this, arguments); try{ const p = ownerOf(this); if(p) paint(p, this); }catch(e){} return r; };
+    });
+    return true;
+  }
+  if(!hook()){ const t = setInterval(() => { if(hook()) clearInterval(t); }, 500); setTimeout(() => clearInterval(t), 60000); }
 })();
 
 }catch(e){setTimeout(function(){throw e},0)}
