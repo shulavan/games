@@ -1738,7 +1738,9 @@ try{
     // 【ver1.7.0】今日のイベントの会場へ。距離はイベントしだいなので、チェックポイントは 1kmあたり3か所（最低1か所）
     { k:'ev', name:'イベントへGo！',   km:0,  cps:0,  ic:'🎪', ev:true },
     // 【ver1.7.0】ゴールのない自由な散歩。まわり約1kmごとの施設がチェックポイント（どれからでも）。歩きゲージは最大10km
-    { k:'free', name:'おでかけフリー探索', km:10, cps:0, ic:'🧭', free:true }
+    { k:'free', name:'おでかけフリー探索', km:10, cps:0, ic:'🧭', free:true },
+    // 【v1.8.1】トップページの🔍で さがした施設へ。距離は施設しだいなので、イベントへGo！と同じく 1kmあたり3か所
+    { k:'q', name:'施設へGo！', km:0, cps:0, ic:'🔍', q:true }
   ];
   const FREE_LEN = 10000, FREE_N = 6, FREE_MIN = 700, FREE_MAX = 1300;
   const isFree = () => !!(COURSE && COURSE.mode === 'free');
@@ -2836,7 +2838,7 @@ try{
   function paintTitle(){
     const el = g('edo-sampo-ttl'); if(!el) return;
     const m = COURSE ? (MODES.find(x => x.k === COURSE.mode) || MODES[0]) : CUR_MODE;
-    el.textContent = m ? m.ic + m.name + ' ' + (COURSE ? (isFree() ? '' : COURSE.km + 'km') : m.ev || m.free ? '' : '約' + m.km + 'km') : '👣 さんぽスタンプラリー';
+    el.textContent = m ? m.ic + m.name + ' ' + (COURSE ? (isFree() ? '' : COURSE.km + 'km') : m.ev || m.free || m.q ? '' : '約' + m.km + 'km') : '👣 さんぽスタンプラリー';
     paintDock();
   }
   // 【ver1.7.0】江戸川区の外では使えません（区の境界で判定）
@@ -2872,7 +2874,7 @@ try{
     el.innerHTML = '<div class="sp-h">どのくらい歩く？</div><div class="sp-today">👣 今日 <b>' + fmtM(todayM()) + '</b>（約' + Math.round(todayM() / STEP_M).toLocaleString('ja-JP') + '歩）</div>' +
       // 【ver1.7.0】上に小さく「イベントへGo！」、まん中に 1km・3km・5km・10km（色分け）、下に小さく「おでかけフリー探索」（トップページの「江戸川さんぽモード」と同じ並び）
       '<button type="button" class="sp-mode sp-ev sp-link">🎪 イベントへGo！</button>' +
-      '<div class="sp-kmgrid">' + MODES.filter(m => !m.ev && !m.free).map(m =>
+      '<div class="sp-kmgrid">' + MODES.filter(m => !m.ev && !m.free && !m.q).map(m =>
       '<button type="button" class="sp-mode sp-km c' + m.k + '" data-k="' + m.k + '"><b>' + m.km + '<small>km</small></b><span>' + esc(m.name).replace(/モード$/, '<br>モード').replace('ガッツリどんどん', 'ガッツリ<br>どんどん') + '</span></button>').join('') + '</div>' +
       '<button type="button" class="sp-mode sp-free sp-link">🧭 おでかけフリー探索</button>';
     el.querySelector('.sp-free').onclick = () => { pickFree(); if(COURSE && COURSE.preview) previewGo(); };   // おでかけフリー探索は、確認なしで すぐスタート
@@ -2947,6 +2949,37 @@ try{
     setTimeout(() => { try{ const h = m.querySelector('.bx').getBoundingClientRect().height; if(PREVIEW()) drawCourse(true, h + 30); }catch(e){} }, 120);
   }
   function hideEventDetail(){ const m = g('edo-ev-modal'); if(m && m.classList.contains('sp-from')){ m.classList.remove('show', 'sp-from'); } }
+  // 【v1.8.1】1・3・5・10km・施設へGo！：コースの確認と同時に、選んだ施設（目的地）の詳細を下に（イベントへGo！と同じ形）。ルートは画面の上に
+  let FAC_OBS = null;
+  function showFacDetail(){
+    if(!PREVIEW() || COURSE.event || isFree() || typeof app.showFacilityDetail !== 'function') return;
+    const goal = COURSE.cps[COURSE.cps.length - 1]; if(!goal) return;
+    const m = g('facility-modal'), em = g('edo-ev-modal');
+    try{ app.showFacilityDetail({ name:goal.name, lat:goal.lat, lng:goal.lng, emoji:goal.emoji }, { heading:'🎯 目的地' }); }catch(e){ return; }
+    // その施設でイベントがあるとき（1件）は、イベントの詳細が出ます
+    if(em && em.classList.contains('show') && (!m || m.classList.contains('hidden'))){
+      em.classList.add('jump', 'sp-from');
+      const ft = em.querySelector('.ft');
+      if(ft && !ft.querySelector('.sp-evclose')){ const b = document.createElement('button'); b.type = 'button'; b.className = 'sp-evclose'; b.textContent = '閉じる'; ft.appendChild(b); }
+      const done = () => { em.classList.remove('show'); setTimeout(() => { if(PREVIEW()) drawCourse(true); }, 50); };
+      const ec = em.querySelector('.sp-evclose'); if(ec) ec.onclick = done;
+      const cl = em.querySelector('.cl'); if(cl) cl.onclick = done;
+      setTimeout(() => { try{ const h = em.querySelector('.bx').getBoundingClientRect().height; if(PREVIEW()) drawCourse(true, h + 30); }catch(e){} }, 120);
+      return;
+    }
+    if(!m || m.classList.contains('hidden')) return;
+    m.classList.add('sp-from');
+    if(!FAC_OBS && window.MutationObserver){
+      FAC_OBS = new MutationObserver(() => { if(m.classList.contains('hidden') && m.classList.contains('sp-from')){ m.classList.remove('sp-from'); setTimeout(() => { if(PREVIEW()) drawCourse(true); }, 50); } });
+      FAC_OBS.observe(m, { attributes:true, attributeFilter:['class'] });
+    }
+    setTimeout(() => { try{ const h = m.firstElementChild.getBoundingClientRect().height; if(PREVIEW()) drawCourse(true, h + 30); }catch(e){} }, 160);
+  }
+  function hideFacDetail(){
+    const m = g('facility-modal');
+    if(m && m.classList.contains('sp-from')){ try{ app.closeFacilityModal ? app.closeFacilityModal() : m.classList.add('hidden'); }catch(e){ m.classList.add('hidden'); } m.classList.remove('sp-from'); }
+    hideEventDetail();
+  }
 
   // ---------- 【ver1.7.0】おでかけフリー探索：まわり約1km（700m〜1.3km）の施設を、方角を分けて6か所。スタンプをもらうと、その先約1kmにまた1か所 ----------
   function freePick(from, n, avoid){
@@ -3024,7 +3057,7 @@ try{
     const first = await routeFoot([start, dest]);
     const N = mode.cps;
     const pool = facilities().filter(f => !(f.name === dest.name && dist(f, dest) < 30) && dist(f, start) > 40 && dist(f, dest) > 40);
-    let buf = mode.ev ? Math.min(260, 110 + mode.km * 15) : ({ 1:110, 3:160, 5:200, 10:260 }[mode.k] || 160), cand = [];
+    let buf = mode.ev || mode.q ? Math.min(260, 110 + mode.km * 15) : ({ 1:110, 3:160, 5:200, 10:260 }[mode.k] || 160), cand = [];
     for(let tries = 0; tries < 3; tries++){
       cand = pool.map(f => Object.assign({ pr:project(first.line, f) }, f)).filter(f => f.pr.off <= buf);
       if(cand.length >= N * 1.5) break;
@@ -3045,7 +3078,7 @@ try{
     const pts = [start].concat(picked, [dest]);
     const full = pts.length > 2 ? await routeFoot(pts) : first;
     const angle = () => { let a = 0; while(a === 0) a = Math.floor(Math.random() * 25) - 12; return a; };
-    COURSE = { id:'c' + Date.now(), preview:true, order:true, pet:!!PET.has, picks:0, pickN:mode.ev ? Math.max(1, Math.round(mode.km)) : mode.k, dest:dest.name, event:dest.event || null, mode:mode.k, at:Date.now(), start, km:Math.round(full.m / 100) / 10, road:full.road, walked:0, line:full.line,
+    COURSE = { id:'c' + Date.now(), preview:true, order:true, pet:!!PET.has, picks:0, pickN:mode.ev || mode.q ? Math.max(1, Math.round(mode.km)) : mode.k, dest:dest.name, event:dest.event || null, mode:mode.k, at:Date.now(), start, km:Math.round(full.m / 100) / 10, road:full.road, walked:0, line:full.line,
                cps:picked.map(f => ({ name:f.name, lat:f.lat, lng:f.lng, emoji:f.emoji, got:0, angle:angle() }))
                  .concat([{ name:dest.name, lat:dest.lat, lng:dest.lng, emoji:dest.emoji, got:0, angle:angle(), goal:true }]) };
     addSnaps(); addAt();
@@ -3069,9 +3102,10 @@ try{
     drawCourse(true);
     g('edo-sampo-pv')?.classList.add('show');
     if(COURSE.event) setTimeout(showEventDetail, 300);   // イベントへGo！：お知らせのかわりにイベントの詳細
+    else if(!isFree()) setTimeout(showFacDetail, 300);   // 【v1.8.1】1・3・5・10km・施設へGo！：選んだ施設（目的地）の詳細を下に
     if(isFree()) toast('🧭 まわりのチェックポイント' + COURSE.cps.length + 'か所。どこからでもスタンプがもらえます（ゴールはありません）', 4200);
     else if(COURSE.__fewer) toast('ℹ️ ルートの近くに施設が少ないため、チェックポイントは' + COURSE.__fewer + 'か所です', 4000);
-    else if(!isFree()) toast((COURSE.event ? '🎪 ' : '🗺️ ') + '約' + COURSE.km + 'km・スタンプ' + COURSE.cps.length + '個のコースです', 3200);
+    else if(!isFree() && COURSE.event) toast('🎪 約' + COURSE.km + 'km・スタンプ' + COURSE.cps.length + '個のコースです', 3200);
     paintDock();
   }
   function previewBack(){
@@ -3080,7 +3114,8 @@ try{
     const mode = MODES.find(m => m.k === (COURSE && COURSE.mode)) || CUR_MODE;
     COURSE = null; drawCourse(); paintFoot(); paintDock();
     setFollow(true); center(true);
-    hideEventDetail();
+    hideEventDetail(); hideFacDetail();
+    if(mode && mode.q){ CUR_MODE = null; close(); return; }   // 【v1.8.1】施設へGo！：トップページ（さがした結果の一覧）へ
     if(mode && mode.ev) pickEvent(); else if(mode && !mode.free) pickMode(mode); else paintPanel();
   }
   async function previewGo(){
@@ -3091,7 +3126,7 @@ try{
       MY_EV = null;
       if(old){ try{ mgClearAll(); }catch(e){} }
     }
-    g('edo-sampo-pv')?.classList.remove('show'); g('edo-sampo-toast')?.classList.remove('show'); hideEventDetail();
+    g('edo-sampo-pv')?.classList.remove('show'); g('edo-sampo-toast')?.classList.remove('show'); hideEventDetail(); hideFacDetail();
     delete COURSE.preview; delete COURSE.__fewer; COURSE.at = Date.now(); COURSE.walked = 0; COURSE.mgN = 0; MG_WALK = 0;
     saveCourse(); saveBook();
     paintCourse(); paintTitle();
@@ -3689,7 +3724,7 @@ try{
   const luckyOn = () => { try{ return !!(app.fortuneLuckyThemeOn && app.fortuneLuckyThemeOn()); }catch(e){ return false; } };
   const mgMult = () => luckyOn() ? 3 : 1;
   let MG_WALK = 0, MG_MARKS = [], MG_PLAY = null;
-  const mgCount = () => COURSE.mode === 'free' ? 150 : COURSE.mode === 'ev' ? Math.max(5, Math.round(COURSE.km * EV_MG_PER_KM)) : (MG_COUNT[COURSE.mode] || 15);
+  const mgCount = () => COURSE.mode === 'free' ? 150 : COURSE.mode === 'ev' || COURSE.mode === 'q' ? Math.max(5, Math.round(COURSE.km * EV_MG_PER_KM)) : (MG_COUNT[COURSE.mode] || 15);
   function mgEvery(){ return Math.max(25, (COURSE.len || COURSE.km * 1000) / mgCount()); }
   function mgTick(){
     if(!COURSE || PREVIEW() || !MAP || !POS || MG_PLAY || !window.maplibregl) return;
@@ -4333,7 +4368,7 @@ try{
     try{ mpLeave(); MP.want = null; }catch(e){}
     const el = g('edo-sampo'); if(el) el.classList.remove('show');
     document.body.classList.remove('edo-sampo-on'); stopWatch(); keepAwake(false); hideInfo();
-    g('edo-sampo-back')?.classList.remove('show'); document.body.classList.remove('edo-sampo-paused'); g('edo-sampo-menu')?.classList.remove('show'); closePost(); hideEventDetail();
+    g('edo-sampo-back')?.classList.remove('show'); document.body.classList.remove('edo-sampo-paused'); g('edo-sampo-menu')?.classList.remove('show'); closePost(); hideEventDetail(); hideFacDetail();
     ['edo-sampo-stamp', 'edo-sampo-book'].forEach(id => g(id)?.classList.remove('show'));
     // 開く前が全画面でなければ、全画面を終わります
     try{ if(!FS_BEFORE && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); }catch(e){}
@@ -5367,7 +5402,168 @@ try{
   // 【v1.8.1】画面が変わったときだけ調べます（0.35秒ごとの見張りをやめました）
   EdoU.onDom(pinFooters, 250, 5000);
   addEventListener('resize', () => setTimeout(pinFooters, 60));
-  window.__EDOGAWA_SAMPO_TEST = { spUnlockTurn, spUnlockCheck, karaokeOpen, spSelect, spLaunch, spToGame, spTop:() => SP_TOP, spRelease, showStamp, mp:() => MP, mpStart, mpJoin, mpHost, mpLeave, mpRooms, talkOpen, talkSend, devGps:v => { DEV_GPS = v !== false; DEV_ANCHOR = null; DEV_TOLD = false; }, pos:() => POS, clockText, pinFooters, openDiaryDetail, map:() => MAP, mg:{ spawn:mgSpawn, marks:() => MG_MARKS, play:() => MG_PLAY, every:() => COURSE ? mgEvery() : 0, count:MG_COUNT, finish:mgFinish, games:MG_GAMES }, openKinen, gameRoll, rewards:() => ld(REWARD_KEY, []), tryPick, pet:() => PET, rollFind, inWard, flushItems, pending:() => ld(PEND_KEY, {}), open, close, onPos, pickMode, makeCourse, facilities, setFacilities:l => { FAC_OVERRIDE = l; }, course:() => COURSE, stats:() => STATS, MODES, project, dist, pickEvent, goEvent, askPost, closePost, openTapRanking, pause:pauseSampo, resume:resumeSampo, modeMenu:openModeMenu, postHere };
+  // ---------- 【v1.8.1】施設をさがす：トップページ「江戸川さんぽ」の右の🔍 ----------
+  //   ・見出しの上に、横いっぱいの入力欄。右はしの「≡」でカテゴリ（ゴール達成一覧と同じ：全・飲食・買い物・公園・駅・公共・学校/寺社・宿泊・病院）
+  //   ・あいまい検索：ひらがな/カタカナ・全角/半角を区別しない。「耳鼻科」→「耳鼻咽喉科」「耳鼻いんこう科」のような言いかえ、
+  //     文字が順に入っているもの（耳…鼻…科）も見つけます。施設名のほか、詳細の説明（診療科目・百景の説明・住所など）もさがします
+  //   ・結果は現在地から近い順。タップすると、散歩モードと同じく その施設までのコースと、施設の詳細
+  const Q_CATS = [{ k:'all', ic:'全', t:'すべて' }, { k:'食', ic:'🍽️', t:'飲食店' }, { k:'買', ic:'🛒', t:'お買い物' }, { k:'園', ic:'🌳', t:'公園' }, { k:'駅', ic:'🚉', t:'駅・バス停' },
+    { k:'公', ic:'🏛', t:'公共施設' }, { k:'学', ic:'🏫', t:'学校・寺社' }, { k:'宿', ic:'🛏️', t:'宿泊' }, { k:'病', ic:'🏥', t:'病院・医療' }];
+  const Q_EMW = { '🏥':'病院 医院 クリニック 診療所', '🦷':'歯科 歯医者 デンタル', '💊':'薬局 薬屋 ドラッグストア', '🤱':'助産所 助産院 お産', '🩺':'保健所 健康', '⛲️':'公園', '🛝':'公園 遊び場 児童遊園',
+    '🚉':'駅', '🚏':'バス停', '⛩️':'神社 寺 寺院', '🚨':'交番 警察', '🏫':'学校', '🏣':'郵便局 ATM', '📚':'図書館', '🏟':'スポーツ 体育館', '♨️':'銭湯 お風呂', '🏪':'コンビニ', '🛒':'スーパー 買い物',
+    '🍽':'飲食店 レストラン ごはん', '☕️':'カフェ 喫茶', '🛏️':'ホテル 宿泊', '🏨':'ホテル', '👶':'子育て', '🧘':'熟年 シニア', '🏢':'公共施設', '🎭':'文化 ホール', '🌿':'緑道 散歩道', '💦':'じゃぶじゃぶ池 水遊び',
+    '🥕':'野菜 直売', '🌸':'花', '🧡':'オレンジ協力隊 認知症', '🏞️':'えどがわ百景 景色 名所', '🎓':'高校', '🎒':'教育', '🎡':'レクリエーション', '🏛':'区役所 事務所 公共施設', '🚤':'船' };
+  // 言いかえ（どれかで入力すると、ほかの言い方でもさがします）
+  const Q_SYN = [['耳鼻科', '耳鼻咽喉科', '耳鼻いんこう科', '耳鼻'], ['咽喉', 'いんこう'], ['歯医者', '歯科', 'デンタル'], ['目医者', '眼医者', '眼科'], ['皮膚科', 'ひふ科'], ['産婦人科', '産科', '婦人科'],
+    ['整形', '整形外科'], ['小児科', 'こども', '子ども', '小児'], ['薬屋', '薬局', 'ドラッグ'], ['コンビニ', 'コンビニエンス'], ['風呂', '銭湯', '温泉'], ['交番', '警察'], ['ホテル', '宿泊', '旅館'],
+    ['医者', '病院', '医院', 'クリニック', '診療所'], ['お寺', '寺'], ['ごはん', '飲食', 'レストラン', '食堂'], ['喫茶', 'カフェ'], ['スーパー', 'マーケット'], ['保育', '保育園', '保育所'], ['精神科', '心療内科', 'メンタル']];
+  const qNorm = t => String(t || '').normalize('NFKC').toLowerCase().replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/[\s　・、。,.\-－（）()「」『』]/g, '');
+  const Q_SYN_N = Q_SYN.map(g => g.map(qNorm));
+  let Q_IDX = null, Q_IDX_N = -1;
+  const Q_SKIPK = { url:1, photo:1, roomImage:1, wiki:1, lat:1, lng:1, w:1, '時間':1, '一部':1, '詳細':1, '公式':1, tel:1 };
+  function qText(o, depth){
+    if(o == null || depth > 3) return '';
+    if(typeof o === 'string') return o;
+    if(typeof o === 'number' || typeof o === 'boolean') return '';
+    if(Array.isArray(o)) return o.map(x => qText(x, depth + 1)).join(' ');
+    return Object.keys(o).filter(k => !Q_SKIPK[k]).map(k => qText(o[k], depth + 1)).join(' ');
+  }
+  function qIndex(){
+    let groups = []; try{ groups = app._mapPoiGroups ? app._mapPoiGroups() : []; }catch(e){}
+    const n = groups.reduce((a, x) => a + ((x && x[0]) || []).length, 0);
+    if(Q_IDX && n === Q_IDX_N) return Q_IDX;
+    const out = [], seen = new Set(), catOf = app.__goalListCat && app.__goalListCat.catOf;
+    groups.forEach(([list, emoji]) => (list || []).forEach(l => {
+      if(!l || !l.name || !isFinite(+l.lat) || !isFinite(+l.lng)) return;
+      const key = l.name + '@' + (+l.lat).toFixed(4) + ',' + (+l.lng).toFixed(4);
+      if(seen.has(key)) return; seen.add(key);
+      const em = emoji || l.emoji || l.type || '📍';
+      let cat = '他'; try{ cat = catOf ? catOf({ name:l.name, emoji:em, category:l.category }) : '他'; }catch(e){}
+      if(/🦷|💊|🤱|🩺/.test(em)) cat = '病';
+      const med = l.med || null;
+      out.push({ name:String(l.name), lat:+l.lat, lng:+l.lng, emoji:em, cat, nn:qNorm(l.name), tx:qNorm(l.name + ' ' + (Q_EMW[em] || '') + ' ' + qText(l, 0)),
+        sub:med ? [med['区分'], med['科目']].filter(Boolean).join('・') : (l.address || '') });
+    }));
+    Q_IDX = out; Q_IDX_N = n; return out;
+  }
+  // 1語のあてはまり：そのまま（3）・言いかえ（2.5）・順に入っている（1）・2文字ずつの半分以上（0.5）
+  function qVariants(t){
+    const v = [t];
+    Q_SYN_N.forEach(g => g.forEach(w => { if(w && t.indexOf(w) >= 0) g.forEach(o => { if(o !== w){ const x = t.replace(w, o); if(!v.includes(x)) v.push(x); } }); }));
+    return v;
+  }
+  function qSubseq(t, tx){
+    const L = t.length; if(L < 2) return false;
+    for(let s = tx.indexOf(t[0]); s >= 0; s = tx.indexOf(t[0], s + 1)){
+      let p = s, ok = true;
+      for(let i = 1; i < L; i++){ p = tx.indexOf(t[i], p + 1); if(p < 0 || p - s > L * 3 + 2){ ok = false; break; } }
+      if(ok) return true;
+    }
+    return false;
+  }
+  function qScore(terms, f){
+    let sc = 0;
+    for(const t of terms){
+      const vs = qVariants(t);
+      let best = 0;
+      vs.forEach((v, i) => { if(f.tx.indexOf(v) >= 0) best = Math.max(best, (i ? 2.5 : 3) + (f.nn.indexOf(v) >= 0 ? 2 : 0)); });
+      if(!best && vs.some(v => qSubseq(v, f.tx))) best = 1;
+      if(!best && t.length >= 3){ let h = 0; for(let i = 0; i < t.length - 1; i++) if(f.tx.indexOf(t.substr(i, 2)) >= 0) h++; if(h / (t.length - 1) >= 0.5) best = 0.5; }
+      if(!best) return 0;
+      sc += best;
+    }
+    return sc;
+  }
+  const Q = { cat:'all', text:'', pos:null, res:[], open:false };
+  function qSearch(text, cat, from){
+    const terms = String(text || '').split(/[\s　]+/).map(qNorm).filter(Boolean);
+    const c = cat || 'all';
+    if(!terms.length && c === 'all') return [];
+    const p = from || Q.pos || { lat:35.7068, lng:139.8683 };
+    return qIndex().filter(f => c === 'all' || f.cat === c).map(f => ({ f, s:terms.length ? qScore(terms, f) : 1 })).filter(x => x.s > 0)
+      .map(x => Object.assign({ d:dist(p, x.f), s:x.s }, x.f))
+      // あてはまりのよいもの（そのまま・言いかえ）を先に、その中は近い順。あいまいなもの（順に入っている）は、そのあと
+      .sort((a, b) => ((b.s >= 2.5) - (a.s >= 2.5)) || (a.d - b.d)).slice(0, 100);
+  }
+  function qBox(){
+    const head = g('edo-sp-h-sampo'); if(!head) return null;
+    let m = g('edo-sp-q');
+    if(!m){
+      m = document.createElement('div'); m.id = 'edo-sp-q'; m.setAttribute('data-edo-norc', '1');
+      m.innerHTML = '<form class="spq-bar" autocomplete="off"><span class="spq-chip" hidden></span><input type="search" class="spq-in" placeholder="施設をさがす（例：耳鼻科・公園）" enterkeyhint="search" aria-label="施設をさがす">' +
+        '<button type="button" class="spq-cat" aria-label="カテゴリ">≡</button></form><div class="spq-cats" hidden></div><div class="spq-res"></div>';
+      head.insertAdjacentElement('beforebegin', m);
+      const inp = m.querySelector('.spq-in');
+      m.querySelector('form').onsubmit = ev => { ev.preventDefault(); try{ inp.blur(); }catch(e){} qRun(); };
+      let tm = null; inp.oninput = () => { clearTimeout(tm); tm = setTimeout(qRun, 450); };
+      m.querySelector('.spq-cat').onclick = () => { const cs = m.querySelector('.spq-cats'); cs.hidden = !cs.hidden; qPaintCats(); };
+      m.querySelector('.spq-chip').onclick = () => { Q.cat = 'all'; qPaintCats(); qRun(); };
+    }
+    return m;
+  }
+  function qPaintCats(){
+    const m = g('edo-sp-q'); if(!m) return;
+    const cs = m.querySelector('.spq-cats');
+    cs.innerHTML = Q_CATS.map(c => '<button type="button" class="spq-c' + (Q.cat === c.k ? ' on' : '') + '" data-c="' + c.k + '"><span>' + c.ic + '</span>' + esc(c.t) + '</button>').join('');
+    cs.querySelectorAll('.spq-c').forEach(b => b.onclick = () => { Q.cat = b.dataset.c; cs.hidden = true; qPaintCats(); qRun(); });
+    const c = Q_CATS.find(x => x.k === Q.cat), chip = m.querySelector('.spq-chip');
+    chip.hidden = !c || c.k === 'all'; chip.textContent = c && c.k !== 'all' ? c.ic + ' ' + c.t + ' ✕' : '';
+  }
+  function qToggle(on){
+    const m = qBox(); if(!m) return;
+    Q.open = on == null ? !Q.open : !!on;
+    m.classList.toggle('show', Q.open);
+    document.body.classList.toggle('edo-spq-on', Q.open);
+    if(Q.open){ qPaintCats(); setTimeout(() => { try{ m.querySelector('.spq-in').focus(); }catch(e){} }, 60); }
+  }
+  let Q_SEQ = 0;
+  async function qRun(){
+    const m = g('edo-sp-q'); if(!m) return;
+    const text = m.querySelector('.spq-in').value.trim(), res = m.querySelector('.spq-res');
+    Q.text = text;
+    if(!text && Q.cat === 'all'){ res.innerHTML = ''; Q.res = []; return; }
+    const my = ++Q_SEQ;
+    if(!Q.pos){ res.innerHTML = '<div class="spq-wait">📍 現在地を確認しています…</div>'; const p = await getPosOnce(); if(my !== Q_SEQ) return; Q.pos = p || null; }
+    const list = qSearch(text, Q.cat, Q.pos);
+    Q.res = list;
+    const c = Q_CATS.find(x => x.k === Q.cat);
+    res.innerHTML = '<div class="spq-h">' + (list.length ? (Q.pos ? '現在地から近い順' : '江戸川区役所から近い順（現在地がわかりません）') + '・' + list.length + (list.length >= 100 ? '件以上' : '件') : '見つかりませんでした') +
+      '<button type="button" class="spq-x" aria-label="閉じる">✕</button></div>' +
+      (list.length ? '<div class="spq-list">' + list.map((f, i) => '<button type="button" class="spq-r" data-i="' + i + '"><span class="ic">' + esc(f.emoji) + '</span><span class="nm"><b>' + esc(f.name) + '</b><small>' + esc(f.sub || '') + '</small></span><span class="d">' + fmtM(f.d) + '</span></button>').join('') + '</div>'
+        : '<div class="spq-wait">ちがう言葉や、' + (c && c.k !== 'all' ? '「≡」でほかのカテゴリ' : '「≡」でカテゴリ') + 'でもさがしてみてください</div>');
+    res.querySelector('.spq-x').onclick = () => { m.querySelector('.spq-in').value = ''; Q.cat = 'all'; qPaintCats(); res.innerHTML = ''; Q.res = []; qToggle(false); };
+    res.querySelectorAll('.spq-r').forEach(b => b.onclick = () => qGo(Q.res[+b.dataset.i]));
+  }
+  // さがした施設へ：散歩の画面で、その施設までのコース（確認）と施設の詳細
+  async function qGo(f){
+    if(!f) return;
+    const p = await getPosOnce();
+    if(!p || !inWard(p)){ showOutWard(); return; }
+    Q.pos = p;
+    if(COURSE && !COURSE.preview && COURSE.cps && COURSE.cps.some(c => !c.got)){
+      if(!(await ask('コースを変更しますか？', 'いま歩いているコースを中止して、「' + f.name + '」へのコースにします（もらったスタンプと宝くじは、そのまま残ります）。', '変更する', 'もどる'))) return;
+      try{ saveBook(); }catch(e){}
+      COURSE = null; saveCourse(); try{ mgClearAll(); }catch(e){}
+    }
+    open();
+    onPos({ lat:p.lat, lng:p.lng, acc:p.acc || 30 });
+    const qm = MODES.find(x => x.q);
+    CUR_MODE = qm; paintTitle();
+    const km = Math.max(0.1, dist(p, f) / STRAIGHT / 1000);
+    const mode = Object.assign({}, qm, { km:Math.round(km * 10) / 10, cps:Math.round(km * EV_CP_PER_KM) });   // すぐ近く（約150m未満）なら、寄り道なしで まっすぐ
+    makeCourse(mode, { name:f.name, lat:f.lat, lng:f.lng, emoji:f.emoji });
+  }
+  // 見出し「江戸川さんぽ」の右はしに🔍
+  function qButton(){
+    const head = g('edo-sp-h-sampo'); if(!head || head.querySelector('.spq-btn')) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'spq-btn'; b.setAttribute('aria-label', '施設をさがす'); b.textContent = '🔍';
+    b.onclick = ev => { ev.stopPropagation(); qToggle(); };
+    head.appendChild(b);
+  }
+  setInterval(() => { try{ if(SP_TOP) qButton(); }catch(e){} }, 1000);
+  try{ if(SP_TOP) qButton(); }catch(e){}
+
+  window.__EDOGAWA_SAMPO_TEST = { spUnlockTurn, spUnlockCheck, karaokeOpen, spSelect, spLaunch, spToGame, spTop:() => SP_TOP, spRelease, showStamp, mp:() => MP, mpStart, mpJoin, mpHost, mpLeave, mpRooms, talkOpen, talkSend, devGps:v => { DEV_GPS = v !== false; DEV_ANCHOR = null; DEV_TOLD = false; }, pos:() => POS, clockText, pinFooters, openDiaryDetail, map:() => MAP, mg:{ spawn:mgSpawn, marks:() => MG_MARKS, play:() => MG_PLAY, every:() => COURSE ? mgEvery() : 0, count:MG_COUNT, finish:mgFinish, games:MG_GAMES }, openKinen, gameRoll, rewards:() => ld(REWARD_KEY, []), tryPick, pet:() => PET, rollFind, inWard, flushItems, pending:() => ld(PEND_KEY, {}), open, close, onPos, pickMode, makeCourse, facilities, setFacilities:l => { FAC_OVERRIDE = l; }, course:() => COURSE, stats:() => STATS, MODES, project, dist, pickEvent, goEvent, askPost, closePost, openTapRanking, pause:pauseSampo, resume:resumeSampo, modeMenu:openModeMenu, postHere, qSearch, qIndex, qToggle, qRun, qGo, Q:() => Q, showFacDetail };
 })();
 
 }catch(e){setTimeout(function(){throw e},0)}
@@ -5778,6 +5974,7 @@ try{
        ① 人間より先に進んでいるときは、サイコロが小さい目になりやすい
        ② ゴールに届く目が出ても（乗り物・ロケットなどでも）、ゴールの2マス手前で止まる
      のどちらかで、人間より先にゴールしません（人間がゴールすれば、その目的地は終わりです）
+     ※【v1.8.1】CPUがすでに残り1〜2マスのときは止めず、ゴールさせます
    ・回数は端末に記録します（このしくみを入れたときから数えます） */
 (function(){
   'use strict';
@@ -5836,7 +6033,8 @@ try{
       try{
         if(isCpu(player) && totalSteps > 0 && humanWins()){
           const avail = remain(player);
-          if(Number.isFinite(avail) && totalSteps >= avail){
+          // 【v1.8.1】すでに残り2マス以内なら止めません（1マス手前でずっと進まないように見えるため。そのままゴールさせます）
+          if(Number.isFinite(avail) && avail > KEEP && totalSteps >= avail){
             const capped = Math.max(0, avail - KEEP);
             if(capped !== totalSteps){
               const k = legKey();   // ログは目的地ごとに1回だけ
