@@ -4714,9 +4714,12 @@
     const theta = window.__gmTheta != null ? window.__gmTheta : -.85, phi = window.__gmPhi != null ? window.__gmPhi : 1.0;   // レコードを裏返すところが ホーンに隠れないように、少し右・上から
     camera.position.set(radius * Math.sin(phi) * Math.sin(theta), radius * Math.cos(phi) + 1.8, radius * Math.sin(phi) * Math.cos(theta)); camera.lookAt(0, 2.0, 0);
     let renderer;
-    try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (e) { running = false; wrap.style.display = 'none'; done(); return; }
-    renderer.setSize(W(), H()); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // 低スペックの端末（CPUのコアが少ない・メモリが少ない）では、影なし・画素を減らして軽く動かします
+    const low = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 2;
+    try { renderer = new THREE.WebGLRenderer({ antialias: !low, powerPreference: 'low-power' }); } catch (e) { running = false; wrap.style.display = 'none'; done(); return; }
+    if (!renderer.getContext()) { running = false; wrap.style.display = 'none'; done(); return; }
+    renderer.setSize(W(), H()); renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = !low; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
     wrap.insertBefore(renderer.domElement, wrap.firstChild);
     scene.add(new THREE.HemisphereLight(0xfff5e4, 0x3b2f2f, .85));
@@ -4768,35 +4771,59 @@
     const setArm = k => { tone.rotation.y = lerp(.55, 0, k); tone.rotation.x = lerp(-.18, 0, k); };
     setArm(1);   // いまの面を再生中のところから
     const sbRest = V(-1.35, 1.98, .05), sbPlay = V(-.72, 1.94, 0);
-    const SEQ = 4.6, PLAY = 1.6;   // 裏返す（秒）・新しい面を回して見せる（秒）
+    const SEQ = 5.6, PLAY = 1.4;   // 裏返す（秒）・新しい面を回して見せる（秒）
+    // 【v1.8.1】レコード盤を蓄音機から引き抜き、手前（ホーンや台にぶつからないところ）で裏返してから、もどして置きます
+    const OUT_X = -2.4, OUT_Z = 2.2, OUT_Y = 3.1, RIM = 1.36;   // 手前＝カメラの方向（左ななめ前）
+    const io = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    const seg = (p, a, b) => Math.min(1, Math.max(0, (p - a) / (b - a)));
     let t0 = performance.now(), raf = 0, finished = false;
-    const label = p => p < .22 ? '片手でサウンドボックスを外しています…' : p < .42 ? 'レコード盤を持ち上げています…' : p < .72 ? '両手でゆっくり裏返しています…' : p < 1 ? 'サウンドボックスを置いています…' : OTHER + '面「' + TITLE[OTHER] + '」';
+    const label = p => p < .16 ? 'サウンドボックスを外しています…' : p < .40 ? 'レコード盤を引き抜いています…' : p < .60 ? '手前で裏返しています…' : p < .80 ? '蓄音機にもどして置いています…' : p < 1 ? 'サウンドボックスを置いています…' : OTHER + '面「' + TITLE[OTHER] + '」';
+    const holdRec = (y, d, rx) => { const x = OUT_X * d, z = OUT_Z * d; rec.position.set(x, y, z); rec.rotation.x = rx; L.position.set(x - RIM, y, z); R.position.set(x + RIM, y, z); L.rotation.set(rx, 0, 0); R.rotation.set(rx, 0, 0); };
+    // 動きの重い端末：はじめの1秒がカクカクなら、とばして次の面へ
+    let slowN = 0, slowT = 0, lastNow = 0;
     function frame(now) {
+      if (lastNow) { const dt = now - lastNow; if (now - t0 < 1500) { slowN++; slowT += dt; } else if (slowN && slowT / slowN > 90) { finish(); return; } }
+      lastNow = now;
       const el = (now - t0) / 1000, p = Math.min(1, el / SEQ);
       if (st.textContent !== label(p)) st.textContent = label(p);
-      if (p < .22) {
-        L.visible = true; R.visible = false; const t = p / .22;
+      if (p < .16) {
+        // 片手でサウンドボックスを外す
+        L.visible = true; R.visible = false; const t = p / .16;
         if (t < .35) { const k = t / .35; L.position.lerpVectors(V(-3.4, 2.2, .4), sbPlay, 1 - Math.pow(1 - k, 3)); L.rotation.set(0, .2, 0); }
-        else if (t < .75) { const k = (t - .35) / .4, e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; setArm(1 - e); L.position.lerpVectors(sbPlay, sbRest, e); L.position.y += Math.sin(k * Math.PI) * .12; }
+        else if (t < .75) { const k = (t - .35) / .4, e = io(k); setArm(1 - e); L.position.lerpVectors(sbPlay, sbRest, e); L.position.y += Math.sin(k * Math.PI) * .12; }
         else { setArm(0); L.position.lerpVectors(sbRest, V(-2.6, 2.4, .2), (t - .75) / .25); }
         rec.rotation.y += .02;
-      } else if (p < .42) {
-        L.visible = R.visible = true; const t = (p - .22) / .2;
-        if (t < .4) { const k = t / .4; R.position.lerpVectors(V(3.6, 1.85, .2), V(1.35, 1.75, 0), 1 - Math.pow(1 - k, 3)); R.rotation.set(0, 0, 0); }
-        else { const k = (t - .4) / .6, y = lerp(1.75, 2.95, Math.sin(k * Math.PI / 2)); rec.position.y = y; R.position.set(1.35, y, 0); rec.rotation.z = Math.sin(k * Math.PI) * .08; L.position.lerpVectors(V(-2.6, 2.4, .2), V(-1.35, y, 0), k); }
-      } else if (p < .72) {
-        L.visible = R.visible = true; const t = (p - .42) / .3;
-        if (t < .6) { const k = t / .6, e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; rec.rotation.z = e * Math.PI; rec.position.y = 2.95; L.position.set(-1.35, 2.95, 0); R.position.set(1.35, 2.95, 0); L.rotation.x = R.rotation.x = Math.sin(k * Math.PI) * .9; }
-        else if (t < .85) { const k = (t - .6) / .25, y = lerp(2.95, 1.75, k * k); rec.rotation.z = Math.PI; rec.position.y = y; L.position.set(-1.35, y, 0); R.position.set(1.35, y, 0); L.rotation.x = R.rotation.x = 0; }
-        else { const k = (t - .85) / .15; R.position.x = lerp(1.35, 3.8, k); L.position.lerpVectors(V(-1.35, 1.75, 0), V(-2.1, 2.25, .1), k); }
+      } else if (p < .24) {
+        // 両手でレコード盤のふちを持つ
+        L.visible = R.visible = true; setArm(0); const k = 1 - Math.pow(1 - seg(p, .16, .24), 3);
+        L.position.lerpVectors(V(-2.6, 2.4, .2), V(-RIM, 1.75, 0), k); R.position.lerpVectors(V(3.6, 1.95, .3), V(RIM, 1.75, 0), k); L.rotation.set(0, 0, 0); R.rotation.set(0, 0, 0);
+      } else if (p < .40) {
+        // 少し持ち上げてから、手前へ引き抜く
+        const t = seg(p, .24, .40);
+        if (t < .3) holdRec(lerp(1.75, 2.1, io(t / .3)), 0, 0);
+        else { const k = io((t - .3) / .7); holdRec(lerp(2.1, OUT_Y, k), k, 0); }
+      } else if (p < .60) {
+        // 蓄音機の手前で、ふちを持ったまま くるっと裏返す
+        const k = io(seg(p, .40, .60)); holdRec(OUT_Y + Math.sin(k * Math.PI) * .25, 1, k * Math.PI);
+      } else if (p < .78) {
+        // 蓄音機の上へもどして、そっと置く
+        const t = seg(p, .60, .78);
+        if (t < .7) { const k = io(t / .7); holdRec(lerp(OUT_Y, 2.1, k), 1 - k, Math.PI); }
+        else holdRec(lerp(2.1, 1.75, io((t - .7) / .3)), 0, Math.PI);
+      } else if (p < .84) {
+        // 手をはなす
+        const k = seg(p, .78, .84); rec.position.set(0, 1.75, 0); rec.rotation.x = Math.PI;
+        L.rotation.set(0, 0, 0); R.rotation.set(0, 0, 0);
+        R.position.lerpVectors(V(RIM, 1.75, 0), V(3.8, 2.0, .3), k); L.position.lerpVectors(V(-RIM, 1.75, 0), V(-2.1, 2.25, .1), k);
       } else if (p < 1) {
-        L.visible = true; R.visible = false; const t = (p - .72) / .28;
+        // サウンドボックスをレコード盤の上へ
+        L.visible = true; R.visible = false; const t = seg(p, .84, 1);
         if (t < .3) L.position.lerpVectors(V(-2.1, 2.25, .1), sbRest, t / .3);
-        else if (t < .75) { const k = (t - .3) / .45, e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; setArm(e); L.position.lerpVectors(sbRest, sbPlay, e); L.position.y += Math.sin(k * Math.PI) * .1; }
+        else if (t < .75) { const k = (t - .3) / .45, e = io(k); setArm(e); L.position.lerpVectors(sbRest, sbPlay, e); L.position.y += Math.sin(k * Math.PI) * .1; }
         else L.position.lerpVectors(sbPlay, V(-3.6, 2.2, .3), (t - .75) / .25);
       } else {
         // 新しい面を回して見せてから、その面のページへ
-        L.visible = R.visible = false; setArm(1); rec.position.y = 1.75; rec.rotation.z = Math.PI;
+        L.visible = R.visible = false; setArm(1); rec.position.set(0, 1.75, 0); rec.rotation.x = Math.PI;
         rec.rotation.y += .032; crank.rotation.x -= .045;
         if (el > SEQ + PLAY) { finish(); return; }
       }
