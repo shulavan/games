@@ -3127,6 +3127,7 @@ try{
       if(old){ try{ mgClearAll(); }catch(e){} }
     }
     g('edo-sampo-pv')?.classList.remove('show'); g('edo-sampo-toast')?.classList.remove('show'); hideEventDetail(); hideFacDetail();
+    if(COURSE.mode === 'q'){ try{ qToggle(false); }catch(e){} }   // 【v1.8.1】施設へGo！で歩きはじめたら、さがす画面は閉じます
     delete COURSE.preview; delete COURSE.__fewer; COURSE.at = Date.now(); COURSE.walked = 0; COURSE.mgN = 0; MG_WALK = 0;
     saveCourse(); saveBook();
     paintCourse(); paintTitle();
@@ -5485,19 +5486,22 @@ try{
       // あてはまりのよいもの（そのまま・言いかえ）を先に、その中は近い順。あいまいなもの（順に入っている）は、そのあと
       .sort((a, b) => ((b.s >= 2.5) - (a.s >= 2.5)) || (a.d - b.d)).slice(0, 100);
   }
+  // 【v1.8.1】画面いっぱいのモーダル：上（ヘッダー）に題名・✕・入力欄・≡を固定。結果の一覧だけを縦にスクロール
   function qBox(){
-    const head = g('edo-sp-h-sampo'); if(!head) return null;
     let m = g('edo-sp-q');
     if(!m){
-      m = document.createElement('div'); m.id = 'edo-sp-q'; m.setAttribute('data-edo-norc', '1');
-      m.innerHTML = '<form class="spq-bar" autocomplete="off"><span class="spq-chip" hidden></span><input type="search" class="spq-in" placeholder="施設をさがす（例：耳鼻科・公園）" enterkeyhint="search" aria-label="施設をさがす">' +
-        '<button type="button" class="spq-cat" aria-label="カテゴリ">≡</button></form><div class="spq-cats" hidden></div><div class="spq-res"></div>';
-      head.insertAdjacentElement('beforebegin', m);
+      m = document.createElement('div'); m.id = 'edo-sp-q'; m.setAttribute('data-edo-norc', '1'); m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
+      m.innerHTML = '<div class="spq-top"><div class="spq-tt"><b>🔍 施設をさがす</b><button type="button" class="spq-close" aria-label="閉じる">✕</button></div>' +
+        '<form class="spq-bar" autocomplete="off"><span class="spq-chip" hidden></span><input type="search" class="spq-in" placeholder="施設名・診療科目など（例：耳鼻科）" enterkeyhint="search" aria-label="施設をさがす">' +
+        '<button type="button" class="spq-cat" aria-label="カテゴリ">≡</button></form><div class="spq-cats" hidden></div><div class="spq-h"></div></div><div class="spq-res"></div>';
+      document.body.appendChild(m);
       const inp = m.querySelector('.spq-in');
       m.querySelector('form').onsubmit = ev => { ev.preventDefault(); try{ inp.blur(); }catch(e){} qRun(); };
       let tm = null; inp.oninput = () => { clearTimeout(tm); tm = setTimeout(qRun, 450); };
       m.querySelector('.spq-cat').onclick = () => { const cs = m.querySelector('.spq-cats'); cs.hidden = !cs.hidden; qPaintCats(); };
       m.querySelector('.spq-chip').onclick = () => { Q.cat = 'all'; qPaintCats(); qRun(); };
+      m.querySelector('.spq-close').onclick = () => qToggle(false);
+      qPaintRes();
     }
     return m;
   }
@@ -5514,25 +5518,31 @@ try{
     Q.open = on == null ? !Q.open : !!on;
     m.classList.toggle('show', Q.open);
     document.body.classList.toggle('edo-spq-on', Q.open);
-    if(Q.open){ qPaintCats(); setTimeout(() => { try{ m.querySelector('.spq-in').focus(); }catch(e){} }, 60); }
+    if(Q.open){ qPaintCats(); if(!Q.res.length) setTimeout(() => { try{ m.querySelector('.spq-in').focus(); }catch(e){} }, 60); }
   }
   let Q_SEQ = 0;
+  // 結果の件数（ヘッダーの下）と一覧
+  function qPaintRes(msg){
+    const m = g('edo-sp-q'); if(!m) return;
+    const res = m.querySelector('.spq-res'), hd = m.querySelector('.spq-h'), list = Q.res;
+    const c = Q_CATS.find(x => x.k === Q.cat);
+    if(msg){ hd.textContent = ''; res.innerHTML = '<div class="spq-wait">' + esc(msg) + '</div>'; return; }
+    if(!Q.text && Q.cat === 'all'){ hd.textContent = ''; res.innerHTML = '<div class="spq-wait">施設名のほか、診療科目や説明の言葉でもさがせます<br>（例：耳鼻科・歯医者・公園・銭湯）<br>「≡」でカテゴリをえらべます</div>'; return; }
+    hd.textContent = list.length ? (Q.pos ? '現在地から近い順' : '江戸川区役所から近い順（現在地がわかりません）') + '・' + list.length + (list.length >= 100 ? '件以上' : '件') : '見つかりませんでした';
+    res.innerHTML = list.length ? '<div class="spq-list">' + list.map((f, i) => '<button type="button" class="spq-r" data-i="' + i + '"><span class="ic">' + esc(f.emoji) + '</span><span class="nm"><b>' + esc(f.name) + '</b><small>' + esc(f.sub || '') + '</small></span><span class="d">' + fmtM(f.d) + '</span></button>').join('') + '</div>'
+      : '<div class="spq-wait">ちがう言葉や、' + (c && c.k !== 'all' ? '「≡」でほかのカテゴリ' : '「≡」でカテゴリ') + 'でもさがしてみてください</div>';
+    res.scrollTop = 0;
+    res.querySelectorAll('.spq-r').forEach(b => b.onclick = () => qGo(Q.res[+b.dataset.i]));
+  }
   async function qRun(){
     const m = g('edo-sp-q'); if(!m) return;
-    const text = m.querySelector('.spq-in').value.trim(), res = m.querySelector('.spq-res');
+    const text = m.querySelector('.spq-in').value.trim();
     Q.text = text;
-    if(!text && Q.cat === 'all'){ res.innerHTML = ''; Q.res = []; return; }
+    if(!text && Q.cat === 'all'){ Q.res = []; qPaintRes(); return; }
     const my = ++Q_SEQ;
-    if(!Q.pos){ res.innerHTML = '<div class="spq-wait">📍 現在地を確認しています…</div>'; const p = await getPosOnce(); if(my !== Q_SEQ) return; Q.pos = p || null; }
-    const list = qSearch(text, Q.cat, Q.pos);
-    Q.res = list;
-    const c = Q_CATS.find(x => x.k === Q.cat);
-    res.innerHTML = '<div class="spq-h">' + (list.length ? (Q.pos ? '現在地から近い順' : '江戸川区役所から近い順（現在地がわかりません）') + '・' + list.length + (list.length >= 100 ? '件以上' : '件') : '見つかりませんでした') +
-      '<button type="button" class="spq-x" aria-label="閉じる">✕</button></div>' +
-      (list.length ? '<div class="spq-list">' + list.map((f, i) => '<button type="button" class="spq-r" data-i="' + i + '"><span class="ic">' + esc(f.emoji) + '</span><span class="nm"><b>' + esc(f.name) + '</b><small>' + esc(f.sub || '') + '</small></span><span class="d">' + fmtM(f.d) + '</span></button>').join('') + '</div>'
-        : '<div class="spq-wait">ちがう言葉や、' + (c && c.k !== 'all' ? '「≡」でほかのカテゴリ' : '「≡」でカテゴリ') + 'でもさがしてみてください</div>');
-    res.querySelector('.spq-x').onclick = () => { m.querySelector('.spq-in').value = ''; Q.cat = 'all'; qPaintCats(); res.innerHTML = ''; Q.res = []; qToggle(false); };
-    res.querySelectorAll('.spq-r').forEach(b => b.onclick = () => qGo(Q.res[+b.dataset.i]));
+    if(!Q.pos){ qPaintRes('📍 現在地を確認しています…'); const p = await getPosOnce(); if(my !== Q_SEQ) return; Q.pos = p || null; }
+    Q.res = qSearch(text, Q.cat, Q.pos);
+    qPaintRes();
   }
   // さがした施設へ：散歩の画面で、その施設までのコース（確認）と施設の詳細
   async function qGo(f){
@@ -5553,12 +5563,14 @@ try{
     const mode = Object.assign({}, qm, { km:Math.round(km * 10) / 10, cps:Math.round(km * EV_CP_PER_KM) });   // すぐ近く（約150m未満）なら、寄り道なしで まっすぐ
     makeCourse(mode, { name:f.name, lat:f.lat, lng:f.lng, emoji:f.emoji });
   }
-  // 見出し「江戸川さんぽ」の右はしに🔍
+  // トップページの「江戸川双六 v1.8.1」の右横：ヘッダーの「≡」の真下に🔍
   function qButton(){
-    const head = g('edo-sp-h-sampo'); if(!head || head.querySelector('.spq-btn')) return;
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'spq-btn'; b.setAttribute('aria-label', '施設をさがす'); b.textContent = '🔍';
-    b.onclick = ev => { ev.stopPropagation(); qToggle(); };
-    head.appendChild(b);
+    const mb = g('lobby-menu-btn'); if(!mb || g('edo-spq-btn')) return;
+    const wrap = mb.parentElement; if(!wrap) return;
+    wrap.classList.add('spq-anchor');
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'edo-spq-btn'; b.className = 'spq-btn'; b.setAttribute('aria-label', '施設をさがす'); b.textContent = '🔍';
+    b.onclick = ev => { ev.stopPropagation(); qToggle(true); };
+    wrap.appendChild(b);
   }
   setInterval(() => { try{ if(SP_TOP) qButton(); }catch(e){} }, 1000);
   try{ if(SP_TOP) qButton(); }catch(e){}
