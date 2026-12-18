@@ -5411,13 +5411,13 @@ try{
   const Q_CATS = [{ k:'all', ic:'全', t:'すべて' }, { k:'食', ic:'🍽️', t:'飲食店' }, { k:'買', ic:'🛒', t:'お買い物' }, { k:'園', ic:'🌳', t:'公園' }, { k:'駅', ic:'🚉', t:'駅・バス停' },
     { k:'公', ic:'🏛', t:'公共施設' }, { k:'学', ic:'🏫', t:'学校・寺社' }, { k:'宿', ic:'🛏️', t:'宿泊' }, { k:'病', ic:'🏥', t:'病院・医療' }];
   const Q_EMW = { '🏥':'病院 医院 クリニック 診療所', '🦷':'歯科 歯医者 デンタル', '💊':'薬局 薬屋 ドラッグストア', '🤱':'助産所 助産院 お産', '🩺':'保健所 健康', '⛲️':'公園', '🛝':'公園 遊び場 児童遊園',
-    '🚉':'駅', '🚏':'バス停', '⛩️':'神社 寺 寺院', '🚨':'交番 警察', '🏫':'学校', '🏣':'郵便局 ATM', '📚':'図書館', '🏟':'スポーツ 体育館', '♨️':'銭湯 お風呂', '🏪':'コンビニ', '🛒':'スーパー 買い物',
+    '🚉':'駅', '🚏':'バス停 停留所 バス乗り場 都営バス', '⛩️':'神社 寺 寺院', '🚨':'交番 警察', '🏫':'学校', '🏣':'郵便局 ATM', '📚':'図書館', '🏟':'スポーツ 体育館', '♨️':'銭湯 お風呂', '🏪':'コンビニ', '🛒':'スーパー 買い物',
     '🍽':'飲食店 レストラン ごはん', '☕️':'カフェ 喫茶', '🛏️':'ホテル 宿泊', '🏨':'ホテル', '👶':'子育て', '🧘':'熟年 シニア', '🏢':'公共施設', '🎭':'文化 ホール', '🌿':'緑道 散歩道', '💦':'じゃぶじゃぶ池 水遊び',
     '🥕':'野菜 直売', '🌸':'花', '🧡':'オレンジ協力隊 認知症', '🏞️':'えどがわ百景 景色 名所', '🎓':'高校', '🎒':'教育', '🎡':'レクリエーション', '🏛':'区役所 事務所 公共施設', '🚤':'船' };
   // 言いかえ（どれかで入力すると、ほかの言い方でもさがします）
   const Q_SYN = [['耳鼻科', '耳鼻咽喉科', '耳鼻いんこう科', '耳鼻'], ['咽喉', 'いんこう'], ['歯医者', '歯科', 'デンタル'], ['目医者', '眼医者', '眼科'], ['皮膚科', 'ひふ科'], ['産婦人科', '産科', '婦人科'],
     ['整形', '整形外科'], ['小児科', 'こども', '子ども', '小児'], ['薬屋', '薬局', 'ドラッグ'], ['コンビニ', 'コンビニエンス'], ['風呂', '銭湯', '温泉'], ['交番', '警察'], ['ホテル', '宿泊', '旅館'],
-    ['医者', '病院', '医院', 'クリニック', '診療所'], ['お寺', '寺'], ['ごはん', '飲食', 'レストラン', '食堂'], ['喫茶', 'カフェ'], ['スーパー', 'マーケット'], ['保育', '保育園', '保育所'], ['精神科', '心療内科', 'メンタル']];
+    ['医者', '病院', '医院', 'クリニック', '診療所'], ['お寺', '寺'], ['ごはん', '飲食', 'レストラン', '食堂'], ['喫茶', 'カフェ'], ['スーパー', 'マーケット'], ['保育', '保育園', '保育所'], ['精神科', '心療内科', 'メンタル'], ['バス停', '停留所', 'バス乗り場']];
   const qNorm = t => String(t || '').normalize('NFKC').toLowerCase().replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/[\s　・、。,.\-－（）()「」『』]/g, '');
   const Q_SYN_N = Q_SYN.map(g => g.map(qNorm));
   let Q_IDX = null, Q_IDX_N = -1;
@@ -5431,6 +5431,7 @@ try{
   }
   function qIndex(){
     let groups = []; try{ groups = app._mapPoiGroups ? app._mapPoiGroups() : []; }catch(e){}
+    try{ if(app.__edoSearchExtra) groups = groups.concat(app.__edoSearchExtra()); }catch(e){}   // 【v1.8.1】都営バスのバス停（busstop.js）
     const n = groups.reduce((a, x) => a + ((x && x[0]) || []).length, 0);
     if(Q_IDX && n === Q_IDX_N) return Q_IDX;
     const out = [], seen = new Set(), catOf = app.__goalListCat && app.__goalListCat.catOf;
@@ -5443,7 +5444,7 @@ try{
       if(/🦷|💊|🤱|🩺/.test(em)) cat = '病';
       const med = l.med || null;
       out.push({ name:String(l.name), lat:+l.lat, lng:+l.lng, emoji:em, cat, nn:qNorm(l.name), tx:qNorm(l.name + ' ' + (Q_EMW[em] || '') + ' ' + qText(l, 0)),
-        sub:med ? [med['区分'], med['科目']].filter(Boolean).join('・') : (l.address || '') });
+        sub:med ? [med['区分'], med['科目']].filter(Boolean).join('・') : l.bus ? (l.bus.op || 'バス') + '・' + (l.bus.kei || []).join('・') : (l.address || '') });
     }));
     Q_IDX = out; Q_IDX_N = n; return out;
   }
@@ -5469,7 +5470,7 @@ try{
       let best = 0;
       vs.forEach((v, i) => { if(f.tx.indexOf(v) >= 0) best = Math.max(best, (i ? 2.5 : 3) + (f.nn.indexOf(v) >= 0 ? 2 : 0)); });
       if(!best && vs.some(v => qSubseq(v, f.tx))) best = 1;
-      if(!best && t.length >= 3){ let h = 0; for(let i = 0; i < t.length - 1; i++) if(f.tx.indexOf(t.substr(i, 2)) >= 0) h++; if(h / (t.length - 1) >= 0.5) best = 0.5; }
+      if(!best && t.length >= 3){ let h = 0, n = 0; for(let i = 0; i < t.length - 1; i++){ const bg = t.substr(i, 2); if(/[0-9a-z]/.test(bg)) continue; n++; if(f.tx.indexOf(bg) >= 0) h++; } if(n && h / n >= 0.5) best = 0.5; }   // 数字・英字の2文字（番地の「25」など）は数えません
       if(!best) return 0;
       sc += best;
     }
@@ -5481,7 +5482,9 @@ try{
     const c = cat || 'all';
     if(!terms.length && c === 'all') return [];
     const p = from || Q.pos || { lat:35.7068, lng:139.8683 };
-    return qIndex().filter(f => c === 'all' || f.cat === c).map(f => ({ f, s:terms.length ? qScore(terms, f) : 1 })).filter(x => x.s > 0)
+    let hits = qIndex().filter(f => c === 'all' || f.cat === c).map(f => ({ f, s:terms.length ? qScore(terms, f) : 1 })).filter(x => x.s > 0);
+    if(hits.filter(x => x.s >= 2.5).length >= 5) hits = hits.filter(x => x.s >= 2.5);   // そのまま・言いかえで5件以上あれば、あいまいなものは出しません
+    return hits
       .map(x => Object.assign({ d:dist(p, x.f), s:x.s }, x.f))
       // あてはまりのよいもの（そのまま・言いかえ）を先に、その中は近い順。あいまいなもの（順に入っている）は、そのあと
       .sort((a, b) => ((b.s >= 2.5) - (a.s >= 2.5)) || (a.d - b.d)).slice(0, 100);
@@ -5518,7 +5521,8 @@ try{
     Q.open = on == null ? !Q.open : !!on;
     m.classList.toggle('show', Q.open);
     document.body.classList.toggle('edo-spq-on', Q.open);
-    if(Q.open){ qPaintCats(); if(!Q.res.length) setTimeout(() => { try{ m.querySelector('.spq-in').focus(); }catch(e){} }, 60); }
+    if(Q.open){ try{ app.loadBusStopData && app.loadBusStopData().then(ok => { if(ok && Q.open && (Q.text || Q.cat !== 'all')) qRun(); }); }catch(e){}
+      qPaintCats(); if(!Q.res.length) setTimeout(() => { try{ m.querySelector('.spq-in').focus(); }catch(e){} }, 60); }
   }
   let Q_SEQ = 0;
   // 結果の件数（ヘッダーの下）と一覧
@@ -6419,6 +6423,80 @@ try{
     '.edo-hk-t{margin-top:6px;font-size:15px;font-weight:800;color:#f1f5f9;line-height:1.5}' +
     '.edo-hk-d{margin-top:4px;font-size:13px;line-height:1.75;color:#cbd5e1}' +
     '.edo-hk-btn{margin-top:10px;width:100%;min-height:44px;border-radius:12px;border:1px solid rgba(16,185,129,.7);background:rgba(4,120,87,.35);color:#d1fae5;font-weight:800;font-size:14px}';
+  document.head.appendChild(st);
+})();
+
+}catch(e){setTimeout(function(){throw e},0)}
+/* ==== edogawa-busstop ==== */
+try{
+
+/* 【v1.8.1】都営バスのバス停（東京都交通局・公共交通オープンデータセンター）
+   ・場所マスタの toeibus の記録（江戸川区の中の196か所）を、「施設をさがす」（トップページの🔍）で さがせるようにします（🚏・カテゴリは駅・バス停）
+   ・ゲームにもとからあるバス停（同じ場所）には、都営バスの情報だけを付けます（重ねて出しません）
+   ・地図には出しません（数が多く、地図が見づらくなるため。これまでのバス停はこれまでどおり）
+   ・施設の詳細に、都営バスの系統（錦25 など）・行先・のりばの数を出します
+   ・データは「施設をさがす」を開いたときに読みこみます（トップページの起動を重くしないため） */
+(function(){
+  'use strict';
+  const app = window.EdogawaSugoroku; if(!app) return;
+  const FILE = 'edogawa-busstops.json';
+  const CREDIT = '出典：東京都交通局・公共交通オープンデータ協議会';
+  const nk = s => String(s || '').normalize('NFKC').replace(/[\s　・()（）]/g, '');
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  const LIST = [], byName = new Map();
+  let loaded = null;
+  function gameStops(){ try{ const g = app._mapPoiGroups().find(x => x[1] === '🚏'); return g && Array.isArray(g[0]) ? g[0] : []; }catch(e){ return []; } }
+  app.loadBusStopData = function(){
+    if(loaded) return loaded;
+    loaded = (async () => {
+      let data = null;
+      try{ data = await app.fetchDataFile(FILE); }catch(e){ data = null; }
+      const items = data && data.items;
+      if(!Array.isArray(items)){ loaded = null; console.info('都営バスのバス停は読み込めませんでした'); return false; }
+      const gs = gameStops();
+      let merged = 0;
+      items.forEach(r => {
+        const lat = +r.lat, lng = +r.lng; if(!r.name || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        const bus = { stop:r.name, kana:r.kana || '', kei:r['系統'] || [], dest:r['行先'] || [], poles:r['のりば'] || 1, op:'都営バス' };
+        const hit = gs.find(x => x && nk(x.name) === nk(r.placeName));
+        if(hit){ hit.bus = bus; byName.set(nk(hit.name), bus); merged++; return; }
+        const it = { name:r.placeName || r.name + ' バス停', lat, lng, emoji:'🚏', type:'🚏', w:.9, bus, fromToeiBus:true };
+        LIST.push(it); byName.set(nk(it.name), bus);
+      });
+      console.info(`都営バスのバス停を読み込みました：${LIST.length}件・もとからあるバス停に情報 ${merged}件`);
+      return true;
+    })();
+    return loaded;
+  };
+  // 「施設をさがす」が いっしょにさがすリスト
+  app.__edoSearchExtra = () => [[LIST, '🚏']];
+  const busOf = info => info && (info.bus || byName.get(nk(info.name))) || null;
+  app.__edoBusOf = busOf;
+  function paint(info){
+    const rowsEl = document.getElementById('facility-rows'); if(!rowsEl) return;
+    let box = document.getElementById('facility-bus');
+    const b = busOf(info);
+    if(!b){ if(box) box.remove(); return; }
+    if(!box){ box = document.createElement('div'); box.id = 'facility-bus'; rowsEl.parentNode.insertBefore(box, rowsEl.nextSibling); }
+    let s = '<div class="edo-bus-k"><b>🚏 都営バス</b><span>' + esc(b.stop) + (b.kana ? '（' + esc(b.kana) + '）' : '') + (b.poles > 1 ? '・のりば ' + b.poles + 'か所' : '') + '</span></div>';
+    if(b.kei.length) s += '<div class="edo-bus-r"><span class="edo-bus-l">系統</span><span class="edo-bus-c">' + b.kei.map(k => '<i>' + esc(k) + '</i>').join('') + '</span></div>';
+    if(b.dest.length) s += '<div class="edo-bus-r"><span class="edo-bus-l">行先</span><span class="edo-bus-d">' + b.dest.slice(0, 10).map(esc).join('・') + (b.dest.length > 10 ? ' ほか' : '') + '</span></div>';
+    s += '<div class="edo-bus-n">時刻・運行のようすは、都営バスの時刻表・運行情報でご確認ください。</div>';
+    box.innerHTML = s;
+    const credit = document.getElementById('facility-credit');
+    if(credit){ const c = credit.classList.contains('hidden') ? '' : credit.textContent; if(!c.includes('東京都交通局')){ credit.textContent = c ? c + ' ／ ' + CREDIT : CREDIT; credit.classList.remove('hidden'); } }
+  }
+  const prev = app.__paintFacilityFoot;
+  app.__paintFacilityFoot = function(info, opts, place){
+    try{ prev && prev.apply(this, arguments); }catch(e){ console.warn('[busstop]', e); }
+    try{ paint(info && busOf(info) ? info : place || info); }catch(e){ console.warn('[busstop]', e); }
+  };
+  const st = document.createElement('style');
+  st.textContent = '#facility-bus{margin-top:10px;padding:10px 12px;border-radius:14px;background:rgba(14,165,233,.10);border:1px solid rgba(14,165,233,.45)}' +
+    '.edo-bus-k{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.edo-bus-k b{font-size:12px;background:#0369a1;color:#fff;border-radius:999px;padding:2px 10px}.edo-bus-k span{font-size:12.5px;color:#cbd5e1}' +
+    '.edo-bus-r{display:flex;gap:8px;margin-top:8px;align-items:flex-start}.edo-bus-l{flex:none;font-size:12px;color:#94a3b8;padding-top:3px;width:30px}' +
+    '.edo-bus-c{display:flex;flex-wrap:wrap;gap:5px}.edo-bus-c i{font-style:normal;font-size:13px;font-weight:800;color:#e0f2fe;background:rgba(3,105,161,.55);border:1px solid rgba(125,211,252,.5);border-radius:8px;padding:2px 8px}' +
+    '.edo-bus-d{font-size:13px;line-height:1.6;color:#e2e8f0}.edo-bus-n{margin-top:8px;font-size:11.5px;color:#94a3b8}';
   document.head.appendChild(st);
 })();
 
