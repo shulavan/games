@@ -344,6 +344,7 @@
   #sideBtn { grid-column: 1 / -1; width: 100%; box-sizing: border-box; margin: 0; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 11px 14px; border-radius: 14px;
     background: linear-gradient(145deg, #3b2413, #1c1209); border: 1px solid #d4af37; color: #f3d87a; font-weight: 900; font-size: 16px; letter-spacing: .5px; box-shadow: 0 6px 18px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.12); }
   #sideBtn .sd-rec { font-size: 22px; line-height: 1; }
+  #sideBtn > span, #sideBtn small { white-space: nowrap; } #sideBtn small { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #sideBtn { gap: 8px; padding-left: 10px; padding-right: 10px; } #sideBtn small { font-size: 11px; }   /* 結果画面（ボタンの枠がせまい）でも1行に */
   @media (max-height: 560px) {
     #menuGrid.grid #sideBtn { grid-column: 3 / span 2; grid-row: 2; padding: 4px 10px; white-space: nowrap; font-size: 15px; }
     #menuGrid.grid #sideBtn .sd-rec { font-size: 18px; }
@@ -915,7 +916,7 @@
     show(readBtn, true);
     // 「江戸川双六」「友達にシェア」：単独で開いたトップページだけ（双六の中から・結果画面では出しません）
     if (state === 'start' && !EMBED && !isLineBrowser) for (const el of [sugorokuLink, shareBtn]) el.classList.add('show');
-    show(sideBtn, state === 'start' && !isLineBrowser);
+    show(sideBtn, (state === 'start' || state === 'finish') && !isLineBrowser);   // 【v1.8.1】FINISH! の画面にも
     show(installRow, installOffered());
     show(backBtn, EMBED); backBtn.textContent = '江戸川双六にもどる';
   }
@@ -1117,7 +1118,7 @@
     { start: 157.6, end: 165.5, text: '水飛沫 熱い涙を 拭ってく' },
     { start: 165.5, end: 168.5, text: '♪ 終奏前奏' },
     { start: 168.5, end: 179.5, text: 'あゝ 葛西の夜が更けてゆく' },
-    { start: 179.5, end: 185.0, text: '♪ 江戸川歩けば / M.Tsuda' }
+    { start: 179.5, end: 185.0, text: '' }   // 曲の終わり：曲名は出しません
   ];
   // B面：歌の入りは、歌あり／曲だけの2つのMP3の差（歌の声だけ）から求めました
   // B面：歌の入り（start）と歌い終わり（v）は、歌あり／曲だけの2つのMP3の差（歌の声だけ）から求めました。
@@ -1146,7 +1147,7 @@
     { start: 160.5, end: 165.5, s: 160.6, m: 163.0, v: 165.5, text: 'ラッタッターで 鹿骨街道まっしぐら' },
     { start: 165.5, end: 171.0, s: 165.6, m: 168.85, v: 171.0, text: '今では抹香漂う 界隈さ by 婆' },
     { start: 171.0, end: 176.3, s: 171.1, m: 173.5, v: 175.9, text: 'トレードマークは着飾るシャポー' },
-    { start: 176.3, end: 185.0, text: '♪ Edogawa Woman Blues / なぎさ瑞江' }
+    { start: 176.3, end: 185.0, text: '' }   // 曲の終わり：曲名は出しません
   ];
   const LYRICS = SIDE_B ? LYRICS_B : LYRICS_A;
 
@@ -3150,7 +3151,7 @@
     const rows = twoLines(cur.text) || [cur.text];
     lyric2Cur.innerHTML = rows.map(r => '<div class="l2row"><span class="b">' + lyricHTML(r) + '</span><span class="f">' + lyricHTML(r) + '</span></div>').join('');
     l2Rows = [...lyric2Cur.querySelectorAll('.l2row .f')].map((f, k) => ({ f, n: Math.max(1, rows[k].replace(/\s/g, '').length) }));
-    const nrows = next ? (twoLines(next.text) || [next.text]) : ['♪ 完奏間近'];
+    const nrows = next && next.text ? (twoLines(next.text) || [next.text]) : ['♪ 完奏間近'];
     lyric2Next.innerHTML = nrows.map(r => '<div class="l2row">' + lyricHTML(r) + '</div>').join('');
   }
   window.addEventListener('resize', resize);
@@ -4344,7 +4345,7 @@
   (function () {
     if (new URLSearchParams(location.search).get('sync') !== '1') return;
     const KEY = 'edo_karaoke_sync_' + SONG.side;
-    const sing = LYRICS.map((l, i) => i).filter(i => !/^♪/.test(LYRICS[i].text));
+    const sing = LYRICS.map((l, i) => i).filter(i => LYRICS[i].text && !/^♪/.test(LYRICS[i].text));
     function apply(times) {
       sing.forEach((li, k) => { if (typeof times[k] === 'number') { LYRICS[li].start = times[k]; delete LYRICS[li].v; delete LYRICS[li].s; delete LYRICS[li].m; } });
       for (let i = 1; i < LYRICS.length; i++) if (LYRICS[i].start < LYRICS[i - 1].start + 0.3) LYRICS[i].start = LYRICS[i - 1].start + 0.3;
@@ -4417,7 +4418,7 @@
       lyricWrap.style.fontSize = (LYRIC_SIZES[idx] || LYRIC_COMMON).toFixed(2) + 'px';
       lyricBase.innerHTML = lyricHTML(cur.text);
       lyricFill.innerHTML = lyricHTML(cur.text);
-      lyricNext.innerHTML = next ? lyricHTML(next.text) : '♪ 完奏間近';
+      lyricNext.innerHTML = next && next.text ? lyricHTML(next.text) : '♪ 完奏間近';
     }
 
     const span = Math.max(0.1, (cur.v || cur.end) - (cur.s || cur.start));
