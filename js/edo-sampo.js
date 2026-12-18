@@ -546,7 +546,8 @@ try{
     try{ const c = getComputedStyle(bx).backgroundColor.match(/\d+(\.\d+)?/g).map(Number); const lum = (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000; return lum > 150 ? SHARE_IMG.black : SHARE_IMG.white; }catch(e){ return SHARE_IMG.white; }
   }
   function evKey(e){ return String(e.uid || e.summary || '').split('@')[0].replace(/[^0-9A-Za-z_-]/g, '').slice(0, 40); }
-  function shareUrl(e){ return location.origin + location.pathname + '?ev=' + encodeURIComponent(evKey(e)); }
+  // 【v1.8.1】短いURL（サイトの /s/ の入口ページ → sugoroku.html?ev=…）
+  function shareUrl(e){ const s = app.__edoShortBase && app.__edoShortBase(); return s ? s + '?e=' + encodeURIComponent(evKey(e)) : location.origin + location.pathname + '?ev=' + encodeURIComponent(evKey(e)); }
   function shareText(e){
     const t = String(e.summary || '').replace(/\s*\[[^\]]*\]\s*$/, '');
     return '📅 ' + t + '\n🕘 ' + fmtRange(e) + (e.location ? '\n📍 ' + e.location : '') + '\n江戸川双六でイベントを見る👇';
@@ -1560,10 +1561,36 @@ try{
   function paint(b, box){ const im = b.querySelector('img'); const u = iconFor(box); if(im && im.getAttribute('src') !== u) im.src = u; }
   const num = v => Number(v);
   const r6 = v => Math.round(num(v) * 1e6) / 1e6;
+  // 【v1.8.1】短いシェアURL：サイトの /s/ の入口ページ（s/index.html）から、ふつうのURLへ移ります。外部の短縮サービスは使いません
+  //   ・施設 … /s/?f=場所ID（場所マスタの ep_xxxxxxxx の ep_ のあと）。マスタの別名（refs）で出ている施設は「-番号」を付けます（例：/s/?f=702cd222-3）
+  //   ・イベント … /s/?e=イベントのキー　・日記 … /s/?d=投稿ID　・緑道 … /s/?g=名前　・マルチプレイ散歩 … /s/?m=番号
+  //   マスタに無い施設（見つからないとき）は、これまでどおりの長いURL
+  const shortBase = () => { try{ return new URL('../s/', location.href).href; }catch(e){ return null; } };
+  app.__edoShortBase = shortBase;
+  const nk = s => String(s || '').normalize('NFKC').replace(/\s+/g, '');
+  let NIDX = null;
+  function buildIdx(m){
+    const idx = new Map();
+    const add = (n, p, r) => { const k = nk(n); if(!k) return; let a = idx.get(k); if(!a) idx.set(k, a = []); if(!a.some(x => x.p === p)) a.push({ p, r }); };
+    (m.places || []).forEach(p => { if(!p || !p.id || p.same_as || !/^ep_[0-9a-z]{6,10}$/.test(p.id)) return; add(p.name, p, -1); (p.aliases || []).forEach(a => add(a, p, -1)); (p.refs || []).forEach((r, i) => { if(r && r.name && nk(r.name) !== nk(p.name)) add(r.name, p, i); }); });
+    NIDX = idx;
+  }
+  try{ window.__EDO_PLACES && window.__EDO_PLACES.master().then(m => { if(m) buildIdx(m); }).catch(() => {}); }catch(e){}
+  const dM = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.sqrt(x * x + y * y) * 6371000; };
+  function facShort(t){
+    const sb = shortBase(); if(!sb || !NIDX) return null;
+    const c = NIDX.get(nk(t.name)); if(!c) return null;
+    const has = isFinite(num(t.lat)) && isFinite(num(t.lng));
+    let best = null;
+    c.forEach(x => { const d = has && x.p.lat != null ? dM({ lat:num(t.lat), lng:num(t.lng) }, x.p) : 0; if(d <= 400 && (!best || d < best.d)) best = { x, d }; });
+    if(!best) return null;
+    return sb + '?f=' + best.x.p.id.slice(3) + (best.x.r >= 0 ? '-' + best.x.r : '');
+  }
+  app.__edoFacShort = facShort;
 
   // ---------- 施設情報モーダル ----------
   function facInfo(){ const t = app._facilityModalTarget; return t && t.name ? t : null; }
-  function facUrl(t){ let u = base() + '?fac=' + encodeURIComponent(t.name); if(isFinite(num(t.lat)) && isFinite(num(t.lng))) u += '&ll=' + r6(t.lat) + ',' + r6(t.lng); return u; }
+  function facUrl(t){ const su = facShort(t); if(su) return su; let u = base() + '?fac=' + encodeURIComponent(t.name); if(isFinite(num(t.lat)) && isFinite(num(t.lng))) u += '&ll=' + r6(t.lat) + ',' + r6(t.lng); return u; }
   function facText(t){
     const addr = (g('facility-address') && !g('facility-address-row').classList.contains('hidden')) ? g('facility-address').textContent.trim() : (t.address || t.addr || '');
     const ic = t.emoji || t.type || '📍';
@@ -1596,7 +1623,7 @@ try{
     if(!b){
       b = makeBtn('post'); const wrap = document.createElement('div'); wrap.className = 'edo-shr-hd';
       x.parentNode.insertBefore(wrap, x); wrap.appendChild(b); wrap.appendChild(x);
-      b.onclick = ev => { ev.stopPropagation(); const e = CUR_POST; if(e && e.id != null) share('江戸川双六の日記', postText(e), base() + '?post=' + encodeURIComponent(e.id)); };
+      b.onclick = ev => { ev.stopPropagation(); const e = CUR_POST; if(e && e.id != null) share('江戸川双六の日記', postText(e), (shortBase() ? shortBase() + '?d=' : base() + '?post=') + encodeURIComponent(e.id)); };
     }
     paint(b, m.querySelector('.visited-pin-box') || m);
   }
@@ -1619,7 +1646,7 @@ try{
     const gw = GW().find(e => e.n === name.trim()); if(!gw) return;
     let b = head.querySelector('.edo-shr-btn');
     if(!b){ b = makeBtn('gw'); const wrap = document.createElement('div'); wrap.className = 'edo-shr-hd'; x.parentNode.insertBefore(wrap, x); wrap.appendChild(b); wrap.appendChild(x); }
-    b.onclick = ev => { ev.stopPropagation(); share(gw.n, '🌿 ' + gw.n + (gw.a ? '\n📍 ' + gw.a : '') + '\n江戸川双六でこの場所を見る👇', base() + '?gw=' + encodeURIComponent(gw.n)); };
+    b.onclick = ev => { ev.stopPropagation(); share(gw.n, '🌿 ' + gw.n + (gw.a ? '\n📍 ' + gw.a : '') + '\n江戸川双六でこの場所を見る👇', (shortBase() ? shortBase() + '?g=' : base() + '?gw=') + encodeURIComponent(gw.n)); };
     paint(b, m.querySelector('.edo-gw-box') || m);
   }
   new MutationObserver(() => { try{ setupGw(); }catch(e){} }).observe(document.body, { childList:true, subtree:true });
@@ -1627,14 +1654,26 @@ try{
   // ---------- 共有URLで開いたとき ----------
   (function(){
     let q; try{ q = new URLSearchParams(location.search); }catch(e){ return; }
-    const fac = q.get('fac'), post = q.get('post'), gw = q.get('gw'), ll = q.get('ll');
-    if(!fac && !post && !gw) return;
-    try{ const u = new URL(location.href); ['fac', 'post', 'gw', 'll'].forEach(k => u.searchParams.delete(k)); history.replaceState(null, '', u.toString()); }catch(e){}
+    let fac = q.get('fac'), ll = q.get('ll');
+    const post = q.get('post'), gw = q.get('gw'), fid = q.get('f');   // 【v1.8.1】f＝短いURLの場所ID（/s/?f=…）
+    if(!fac && !post && !gw && !fid) return;
+    try{ const u = new URL(location.href); ['fac', 'post', 'gw', 'll', 'f'].forEach(k => u.searchParams.delete(k)); history.replaceState(null, '', u.toString()); }catch(e){}
+    let fidWait = null;
+    if(fid && !fac){
+      const m = /^([0-9a-z]{6,10})(?:-(\d+))?$/.exec(fid);
+      fidWait = (m && window.__EDO_PLACES ? window.__EDO_PLACES.loadIds() : Promise.resolve(null)).then(() => {
+        const p = m && window.__EDO_PLACES.byId('ep_' + m[1]);
+        if(!p){ toast('📍 この場所は見つかりませんでした'); return; }
+        const r = m[2] != null ? (p.refs || [])[+m[2]] : null;
+        fac = (r && r.name) || p.name; if(p.lat != null) ll = p.lat + ',' + p.lng;
+      }).catch(() => {});
+    }
     const t0 = Date.now();
     const ready = () => { const lob = g('lobby-screen'); return lob && !lob.classList.contains('hidden') && app.__edoOpenMapAt; };
     const go = () => {
       if(Date.now() - t0 > 60000) return;
       if(!ready()){ setTimeout(go, 500); return; }
+      if(fidWait){ const w = fidWait; fidWait = null; w.then(() => setTimeout(go, 0)); return; }
       if(fac){
         const p = (ll || '').split(',').map(Number); const lat = p[0], lng = p[1];
         app.__edoOpenMapAt(lat, lng, () => { try{ app.showFacilityDetail(Object.assign({ name:fac }, isFinite(lat) && isFinite(lng) ? { lat, lng } : {})); }catch(e){ console.warn('[v215]', e); } });
@@ -4725,7 +4764,8 @@ try{
     paintMp();
   }
   function mpShare(){
-    const url = location.origin + location.pathname + '?sampo=' + MP.room;
+    const sb = app.__edoShortBase && app.__edoShortBase();   // 【v1.8.1】短いURL（/s/?m=番号）
+    const url = sb ? sb + '?m=' + MP.room : location.origin + location.pathname + '?sampo=' + MP.room;
     const text = '江戸川さんぽスタンプラリーを、いっしょに歩こう！👣 散歩 ' + MP.room + (COURSE ? '（目的地：' + COURSE.dest + '）' : '') + 'に参加できます。';
     try{ if(navigator.share){ navigator.share({ title:'江戸川さんぽスタンプラリー（マルチプレイ）', text, url }).catch(() => {}); return; } }catch(e){}
     try{ navigator.clipboard.writeText(text + '\n' + url); toast('🔗 参加用のURLをコピーしました。LINEなどに貼りつけて送ってください', 3600); }catch(e){ toast('🔗 ' + url, 5000); }
