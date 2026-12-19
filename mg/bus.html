@@ -1880,7 +1880,7 @@ window.__EDOGAWA_COMMON_START_SENT=false;
   try { embedded = !!(window.parent && window.parent !== window); } catch (e) { embedded = false; }
 
   var lastCancel = 0, unlocked = false, trying = false, tries = 0;
-  var seq = 0, waiting = {}, relayOk = embedded;
+  var seq = 0, waiting = {}, relayOk = embedded, fails = 0;
 
   // ── 自分で読み上げる場合の鍵あけ（親に頼めなかったときの保険）──
   function markUnlocked(){ unlocked = true; trying = false; }
@@ -1904,8 +1904,10 @@ window.__EDOGAWA_COMMON_START_SENT=false;
     } catch (e) { trying = false; }
   }
 
+  function diag(k){ if (!embedded) return; try { window.parent.postMessage({ type: 'EDOGAWA_SPEAK_DIAG', k: k }, '*'); } catch (e) {} }   // 【v1.8.1】双六のエラーログに読み上げの記録を残すため
   function localSpeak(u){
-    unlock();
+    unlock(); diag('local');
+    try { u.addEventListener('start', function(){ diag('lstart'); }); u.addEventListener('error', function(ev){ diag('lerr_' + ((ev && ev.error) || '?')); }); } catch (e) {}
     try { u.addEventListener('start', function(){ u.__edoStarted = true; markUnlocked(); }); } catch (e) {}
     // addEventListener が使えない作りでも「始まった」と分かるようにします
     try {
@@ -1949,13 +1951,16 @@ window.__EDOGAWA_COMMON_START_SENT=false;
     delete waiting[id];
     if (w.ackTimer) clearTimeout(w.ackTimer);
     if (w.safeTimer) clearTimeout(w.safeTimer);
-    relayOk = false;
+    // 【v1.8.1】返事が1回おくれただけで、ずっと自分で読む（iframe の中は画面をさわっていないので、Android の Chrome などでは読まれない）にならないよう、3回続いたときだけ
+    diag('giveup');
+    if (++fails >= 3) { relayOk = false; diag('relayoff'); }
     localSpeak(w.u);
   }
   window.addEventListener('message', function(e){
     var d = e.data; if (!d || typeof d !== 'object') return;
     var w = d.id ? waiting[d.id] : null;
     if (d.type === 'EDOGAWA_SPEAK_ACK') {
+      fails = 0; relayOk = embedded;   // 親が返事をくれたら、また親に頼みます
       if (w) { w.acked = true; if (w.ackTimer) { clearTimeout(w.ackTimer); w.ackTimer = null; } }
     } else if (d.type === 'EDOGAWA_SPEAK_START') {
       if (w && !w.started) { w.started = true; fire(w.u, 'start'); }
@@ -1973,7 +1978,7 @@ window.__EDOGAWA_COMMON_START_SENT=false;
     var w = { u: u, acked: false, started: false, ended: false };
     waiting[id] = w;
     // 親から返事がないときは、これまでどおり自分で読み上げます
-    w.ackTimer = setTimeout(function(){ if (!w.acked && !w.ended) giveUp(id); }, 500);
+    w.ackTimer = setTimeout(function(){ if (!w.acked && !w.ended) giveUp(id); }, 2500);   // 【v1.8.1】双六の画面が重いとき（Android など）に、返事が0.5秒より遅れることがあるため
     // 合図が返ってこない事故にそなえた安全弁
     var len = String(u.text || '').length;
     var ms = Math.round(len / 5 * 1000 / Math.max(0.5, Number(u.rate) || 1)) + 12000;
