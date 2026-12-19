@@ -2018,7 +2018,7 @@
         }
 
         function speakText(text, onEnd) {
-            let called = false;
+            let called = false, started = false;
             const done = () => {
                 if (!called) {
                     called = true;
@@ -2042,18 +2042,24 @@
                 uttr.pitch = 1.12;
                 if (femaleVoice) uttr.voice = femaleVoice;
 
-                uttr.onstart = () => setCasterMouth(true);
+                uttr.onstart = () => { started = true; setCasterMouth(true); };
                 uttr.onend = done;
                 uttr.onerror = done;
 
                 synth.speak(uttr);
             } catch(e) {}
-            
-            setTimeout(done, durationMs);
+
+            // 【江戸川双六 v1.8.1】目安の時間で次へ進むのは、声が出ていないときだけ。
+            //   読み始めていたら、読み終わり（onend）を待ちます（Android などで、しゃべり終わりが切れて次の文が始まっていたため）
+            setTimeout(() => {
+                if (called) return;
+                if (started) { setTimeout(done, Math.max(4000, text.length * 300)); return; }
+                done();
+            }, durationMs + 1500);
         }
 
         function speakTextWithKaraoke(text, onProgress, onEnd) {
-            let called = false;
+            let called = false, started = false;
             const cleanText = text.replace(/[\s　]+/g, '');
             const estDuration = Math.max(1500, cleanText.length * 200);
             let animTimer = null;
@@ -2068,10 +2074,11 @@
                 }
             };
 
-            const startTime = Date.now();
+            // 【江戸川双六 v1.8.1】文字の色づけは、声が出はじめたときから数え、読み終わるまでは 100% にしません
+            let startTime = Date.now();
             animTimer = setInterval(() => {
                 const elapsed = Date.now() - startTime;
-                const prog = Math.min(100, (elapsed / estDuration) * 100);
+                const prog = Math.min(started || !synth ? 97 : 30, (elapsed / estDuration) * 100);
                 if (onProgress) onProgress(prog);
             }, 40);
 
@@ -2087,14 +2094,19 @@
                 uttr.rate = 1.05;
                 if (femaleVoice) uttr.voice = femaleVoice;
 
-                uttr.onstart = () => setCasterMouth(true);
+                uttr.onstart = () => { if (!started) { started = true; startTime = Date.now(); } setCasterMouth(true); };
                 uttr.onend = done;
                 uttr.onerror = done;
 
                 synth.speak(uttr);
             } catch(e) {}
 
-            setTimeout(done, estDuration + 300);
+            // 声が出ていないときだけ、目安の時間で次へ進みます（読み始めていたら読み終わりを待つ）
+            setTimeout(() => {
+                if (called) return;
+                if (started) { setTimeout(done, Math.max(4000, cleanText.length * 300)); return; }
+                done();
+            }, estDuration + 1800);
         }
 
         function showFinalResultModal() {
