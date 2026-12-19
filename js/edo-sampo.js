@@ -5617,6 +5617,9 @@ try{
     wrap.appendChild(b);
   }
   setInterval(() => { try{ if(SP_TOP) qButton(); }catch(e){} }, 1000);
+  // 【v1.8.1】双六の地図の「👤 マイページ」：テーマを切りかえたときに前のテーマの文字色（白など）が残って見えなくなることがあったので、
+  //   自動の色づけの対象から外し、色は CSS（テーマの色）で決めます
+  setInterval(() => { try{ const b = g('edo-game-menu-tool'); if(b && !b.hasAttribute('data-edo-norc')){ b.setAttribute('data-edo-norc', '1'); b.style.removeProperty('color'); b.style.removeProperty('background-color'); b.style.removeProperty('border-color'); } }catch(e){} }, 1000);
   try{ if(SP_TOP) qButton(); }catch(e){}
 
   window.__EDOGAWA_SAMPO_TEST = { spUnlockTurn, spUnlockCheck, karaokeOpen, spSelect, spLaunch, spToGame, spTop:() => SP_TOP, spRelease, showStamp, mp:() => MP, mpStart, mpJoin, mpHost, mpLeave, mpRooms, talkOpen, talkSend, devGps:v => { DEV_GPS = v !== false; DEV_ANCHOR = null; DEV_TOLD = false; }, pos:() => POS, clockText, pinFooters, openDiaryDetail, map:() => MAP, mg:{ spawn:mgSpawn, marks:() => MG_MARKS, play:() => MG_PLAY, every:() => COURSE ? mgEvery() : 0, count:MG_COUNT, finish:mgFinish, games:MG_GAMES }, openKinen, gameRoll, rewards:() => ld(REWARD_KEY, []), tryPick, pet:() => PET, rollFind, inWard, flushItems, pending:() => ld(PEND_KEY, {}), open, close, onPos, pickMode, makeCourse, facilities, setFacilities:l => { FAC_OVERRIDE = l; }, course:() => COURSE, stats:() => STATS, MODES, project, dist, pickEvent, goEvent, askPost, closePost, openTapRanking, pause:pauseSampo, resume:resumeSampo, modeMenu:openModeMenu, postHere, qSearch, qIndex, qToggle, qRun, qGo, Q:() => Q, showFacDetail };
