@@ -11,7 +11,7 @@
  * アプリを更新した時は、下の CACHE_VERSION の数字を1つ上げてアップロードしてください。
  * 次回起動時に古いキャッシュを破棄して新しいHTMLを取り込みます。
  */
-const CACHE_VERSION = 'v9-387e8adc';   // ver1.8.1（軽さへの配慮：HTML・CSS・JS とミニゲームを、ファイルごとに分けた版）
+const CACHE_VERSION = 'v9-d5e2fbc0';   // ver1.8.1（軽さへの配慮：HTML・CSS・JS とミニゲームを、ファイルごとに分けた版）
 const CACHE_NAME = `edogawa-sugoroku-${CACHE_VERSION}`;
 
 // 【ver1.8.1】画面の骨組み（HTML）と、見た目（CSS）・動き（JS）を分けました。JS・CSS は名前に版（?v=）を付けているので、
@@ -22,8 +22,8 @@ const PRECACHE_URLS = [
   './manifest.json',
   './js/vendor/leaflet-1.9.4.js',
   './css/edo.css?v=1.8.1.629ff593',
-  './js/edo-core.js?v=1.8.1.73f85725',
-  './js/edo-ui.js?v=1.8.1.edb6ca20',
+  './js/edo-core.js?v=1.8.1.bbeb055f',
+  './js/edo-ui.js?v=1.8.1.85afbc59',
   './js/edo-sampo.js?v=1.8.1.474e593d',
   './mg/mg-common.css?v=1.8.1.0cdc3b30',
   './mg/mg-common.js?v=1.8.1.6b9f0f31',
