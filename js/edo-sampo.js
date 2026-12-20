@@ -6686,100 +6686,176 @@ try{
 /* ==== edogawa-dice-split ==== */
 try{
 
-/* 【ver1.8.1】のりもの・ロケットなどでサイコロの目が何倍にもなるとき、出た目のサイコロが細胞分裂するように倍の数だけ増えるアニメーション
-   ・例：⚅ が10倍 → ⚅ が2つ → 4つ → 8つ → 10こ（1列5こ・中央そろえ）
-   ・画面にさわれないようにはしません（見るだけ）。コマはそのまま進みはじめます
-   ・21倍以上は20こまで並べて、下の「6 × 100 = 600マス」で本当の倍数を出します */
+/* 【ver1.8.2】のりもの・ロケットなどでサイコロが何倍にもなるとき
+   1) 出た目のサイコロが細胞分裂するように、倍の数だけ増えます（1 → 2 → 4 → 8 → 10こ。1列5こ・中央そろえ）
+   2) 増えたサイコロを全部振りなおし、バラバラに出た目の合計だけマスを進みます（例：10倍 → 10こ振って合計）
+   3) 今日のラッキーナンバー（占い）の目が出たサイコロ1こにつき ＋￥50,000（⚄ が2こなら ＋￥100,000）
+   ・振っているあいだ（3〜4秒）、コマは待ちます。画面が見えていないときは、すぐに合計して進みます
+   ・並べるのは50こまで（それより多いときは、ほかのぶんも合計に入れて「ほか◯こ」と出します） */
 (function(){
   'use strict';
   const app = window.EdogawaSugoroku; if(!app) return;
   const PIPS = { 1:[4], 2:[2,6], 3:[2,4,6], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8] };
-  const MAX = 20, COLS = 5, WAVE = 300;
+  const SHOW_MAX = 50, WAVE = 300;
+  const FACE = n => String.fromCodePoint(9855 + n);
   function css(){
     if(document.getElementById('edo-ds-style')) return;
     const st = document.createElement('style'); st.id = 'edo-ds-style';
     st.textContent = '#edo-dice-split{position:fixed;inset:0;z-index:2147483200;pointer-events:none;overflow:hidden}'
       + '#edo-dice-split .ds-die{position:absolute;left:0;top:0;box-sizing:border-box;border-radius:18%;background:#fff;border:3px solid #1e293b;'
       + 'box-shadow:0 8px 18px rgba(0,0,0,.35);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));min-width:0;min-height:0;max-width:none;margin:0;overflow:hidden;'
-      + 'transition:transform .3s cubic-bezier(.3,1.4,.5,1),opacity .3s;will-change:transform}'
+      + 'transition:transform .3s cubic-bezier(.3,1.4,.5,1),opacity .3s,box-shadow .3s,border-color .3s;will-change:transform}'
       + '#edo-dice-split .ds-die i,#edo-dice-split .ds-die span{display:block;min-width:0;min-height:0;padding:0;font-size:0;line-height:0}'
       + '#edo-dice-split .ds-die i{margin:auto;width:62%;height:62%;border-radius:50%;background:#1e293b}'
       + '#edo-dice-split .ds-die.n1 i{background:#e11d48;width:80%;height:80%}'
-      + '#edo-dice-split .ds-lb{position:absolute;left:50%;transform:translate(-50%,8px);opacity:0;transition:opacity .3s,transform .3s;white-space:nowrap;'
-      + 'padding:8px 18px;border-radius:999px;background:rgba(15,23,42,.88);color:#fde047;font:900 20px/1.2 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;box-shadow:0 8px 20px rgba(0,0,0,.35)}'
+      + '#edo-dice-split .ds-die.lucky{border-color:#f59e0b;box-shadow:0 0 0 4px #fde047,0 0 22px 6px rgba(253,224,71,.85)}'
+      + '#edo-dice-split .ds-lb{position:absolute;left:50%;transform:translate(-50%,8px);opacity:0;transition:opacity .3s,transform .3s;white-space:nowrap;text-align:center;'
+      + 'padding:8px 18px;border-radius:18px;background:rgba(15,23,42,.9);color:#fde047;font:900 20px/1.3 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;box-shadow:0 8px 20px rgba(0,0,0,.35)}'
+      + '#edo-dice-split .ds-lb small{display:block;font-size:14px;color:#fef3c7}'
       + '#edo-dice-split .ds-lb.on{opacity:1;transform:translate(-50%,0)}'
       + '#edo-dice-split.out{opacity:0;transition:opacity .45s}';
     document.head.appendChild(st);
   }
-  function die(n, size){
-    const d = document.createElement('div'); d.className = 'ds-die n' + n;
-    d.style.width = d.style.height = size + 'px'; d.style.padding = Math.round(size * 0.12) + 'px';
+  function pips(d, n){
+    d.className = d.className.replace(/\bn\d\b/, '').trim() + ' n' + n;
     let h = ''; for(let k = 0; k < 9; k++) h += PIPS[n].indexOf(k) >= 0 ? '<i></i>' : '<span></span>';
-    d.innerHTML = h; return d;
+    d.innerHTML = h; d.__n = n;
   }
-  // count 個を、1列 COLS 個で中央そろえに並べたときの、それぞれの左上の位置
-  function layout(count, size, gap, cx, cy){
-    const rows = Math.ceil(count / COLS), out = [];
+  function die(n, size){
+    const d = document.createElement('div'); d.className = 'ds-die';
+    d.style.width = d.style.height = size + 'px'; d.style.padding = Math.round(size * 0.12) + 'px';
+    pips(d, n); return d;
+  }
+  // count 個を、1列 cols 個で中央そろえに並べたときの、それぞれの左上の位置
+  function layout(count, size, gap, cx, cy, cols){
+    cols = cols || 5;
+    const rows = Math.ceil(count / cols), out = [];
     const h = rows * size + (rows - 1) * gap;
     for(let i = 0; i < count; i++){
-      const r = Math.floor(i / COLS), inRow = Math.min(COLS, count - r * COLS), c = i % COLS;
+      const r = Math.floor(i / cols), inRow = Math.min(cols, count - r * cols), c = i % cols;
       const w = inRow * size + (inRow - 1) * gap;
       out.push({ x: cx - w / 2 + c * (size + gap), y: cy - h / 2 + r * (size + gap) });
     }
     return out;
   }
-  const put = (el, p, s) => { el.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)' + (s != null ? ' scale(' + s + ')' : ''); };
+  const put = (el, p, s, rot) => { el.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)' + (rot ? ' rotate(' + rot + 'deg)' : '') + (s != null ? ' scale(' + s + ')' : ''); };
+  const rnd6 = () => Math.floor(Math.random() * 6) + 1;
+  function luckyNum(cp){ try{ return app.__edoLuckyNum ? app.__edoLuckyNum(cp) : null; }catch(e){ return null; } }
+
   let busy = null;
-  app.__edoDiceSplit = function(n, mult){
-    try{
-      n = Math.round(Number(n)); mult = Math.round(Number(mult));
-      if(!(n >= 1 && n <= 6) || !(mult >= 2) || document.hidden) return false;
-      css();
-      if(busy){ try{ busy(); }catch(e){} }
-      const W = window.innerWidth, H = window.innerHeight;
-      const show = Math.min(MAX, mult), cols = Math.min(COLS, show);
-      const gap = 10, size = Math.max(34, Math.min(72, Math.floor((Math.min(W, 520) - 32 - gap * (cols - 1)) / cols)));
-      const cx = W / 2, cy = H * 0.44;
-      const ov = document.createElement('div'); ov.id = 'edo-dice-split'; ov.setAttribute('data-edo-norc', '1');
-      document.body.appendChild(ov);
-      // はじまり：画面のサイコロの位置から、真ん中へ
-      let from = { x: cx - size / 2, y: cy - size / 2 };
-      try{ const c = document.getElementById('dice-cube'); const r = c && c.getBoundingClientRect(); if(r && r.width) from = { x: r.left + r.width / 2 - size / 2, y: r.top + r.height / 2 - size / 2 }; }catch(e){}
-      const els = [die(n, size)]; ov.appendChild(els[0]); put(els[0], from, 0.6);
-      const timers = []; const later = (f, ms) => timers.push(setTimeout(f, ms));
-      let pos = [{ x: cx - size / 2, y: cy - size / 2 }];
-      later(() => put(els[0], pos[0], 1), 30);
-      // 分裂：1 → 2 → 4 → 8 → …（最後は show 個ちょうど）
-      let count = 1, t = 360;
-      while(count < show){
-        const next = Math.min(show, count * 2), c0 = count;
-        later(() => {
-          const L = layout(next, size, gap, cx, cy);
-          for(let i = c0; i < next; i++){
-            const parent = pos[i - c0] || pos[0];
-            const d = die(n, size); ov.appendChild(d); put(d, parent, 1); els.push(d);
-          }
-          requestAnimationFrame(() => { els.forEach((d, i) => put(d, L[i], 1)); });
-          pos = L;
-        }, t);
-        count = next; t += WAVE;
-      }
-      const lb = document.createElement('div'); lb.className = 'ds-lb';
-      lb.textContent = n + ' × ' + mult + ' ＝ ' + (n * mult) + 'マス';
-      ov.appendChild(lb);
+  // n：出た目　mult：何倍か　opts.roll：増えたあと全部振りなおす（faces を決めて done(合計, faces, ラッキーの数) を呼ぶ）
+  function play(n, mult, opts){
+    opts = opts || {};
+    const done = typeof opts.done === 'function' ? opts.done : null;
+    const faces = []; for(let i = 0; i < mult; i++) faces.push(opts.roll ? rnd6() : n);
+    const sum = faces.reduce((a, b) => a + b, 0);
+    const lucky = opts.lucky >= 1 && opts.lucky <= 6 ? opts.lucky : null;
+    const luckyCnt = lucky ? faces.filter(f => f === lucky).length : 0;
+    let fired = false;
+    const finish = () => { if(fired) return; fired = true; if(done) try{ done(sum, faces, luckyCnt); }catch(e){ console.warn('[dice-split]', e); } };
+    if(document.hidden || opts.noAnim){ finish(); return { sum, faces, luckyCnt }; }
+    css();
+    if(busy){ try{ busy(); }catch(e){} }
+    const W = window.innerWidth, H = window.innerHeight;
+    const show = Math.min(SHOW_MAX, mult), cols = show > 20 ? 10 : Math.min(5, show);
+    const gap = show > 20 ? 6 : 10;
+    const size = Math.max(show > 20 ? 26 : 34, Math.min(72, Math.floor((Math.min(W, 520) - 32 - gap * (cols - 1)) / cols)));
+    const cx = W / 2, cy = H * 0.42;
+    const ov = document.createElement('div'); ov.id = 'edo-dice-split'; ov.setAttribute('data-edo-norc', '1');
+    document.body.appendChild(ov);
+    const timers = []; const later = (f, ms) => timers.push(setTimeout(f, ms));
+    let tick = null;
+    const end = () => { timers.forEach(clearTimeout); clearInterval(tick); try{ ov.remove(); }catch(e){} if(busy === end) busy = null; finish(); };
+    busy = end;
+    // はじまり：画面のサイコロの位置から、真ん中へ
+    let from = { x: cx - size / 2, y: cy - size / 2 };
+    try{ const c = document.getElementById('dice-cube'); const r = c && c.getBoundingClientRect(); if(r && r.width) from = { x: r.left + r.width / 2 - size / 2, y: r.top + r.height / 2 - size / 2 }; }catch(e){}
+    const els = [die(n, size)]; ov.appendChild(els[0]); put(els[0], from, 0.6);
+    let pos = [{ x: cx - size / 2, y: cy - size / 2 }];
+    later(() => put(els[0], pos[0], 1), 30);
+    // 分裂：1 → 2 → 4 → 8 → …（最後は show 個ちょうど）
+    let count = 1, t = 360;
+    while(count < show){
+      const next = Math.min(show, count * 2), c0 = count;
       later(() => {
-        const rows = Math.ceil(show / COLS);
-        lb.style.top = Math.round(cy + (rows * size + (rows - 1) * gap) / 2 + 14) + 'px';
-        lb.classList.add('on');
+        const L = layout(next, size, gap, cx, cy, cols);
+        for(let i = c0; i < next; i++){
+          const parent = pos[i - c0] || pos[0];
+          const d = die(n, size); ov.appendChild(d); put(d, parent, 1); els.push(d);
+        }
+        requestAnimationFrame(() => { els.forEach((d, i) => put(d, L[i], 1)); });
+        pos = L;
       }, t);
-      const end = () => { timers.forEach(clearTimeout); try{ ov.remove(); }catch(e){} if(busy === end) busy = null; };
-      busy = end;
+      count = next; t += WAVE;
+    }
+    const rows = Math.ceil(show / cols);
+    const lb = document.createElement('div'); lb.className = 'ds-lb';
+    lb.style.top = Math.round(cy + (rows * size + (rows - 1) * gap) / 2 + 14) + 'px';
+    ov.appendChild(lb);
+    const more = mult - show;
+    if(!opts.roll){
+      lb.textContent = n + ' × ' + mult + ' ＝ ' + (n * mult) + 'マス';
+      later(() => lb.classList.add('on'), t);
       later(() => ov.classList.add('out'), t + 1300);
       later(end, t + 1800);
-      return true;
+      return { sum, faces, luckyCnt };
+    }
+    // 振る：全部のサイコロがくるくる回って、1こずつ止まります
+    const ROLL = 900, STEP = Math.max(25, Math.min(60, Math.round(700 / show)));
+    later(() => {
+      lb.textContent = '🎲 ' + mult + 'こ 振ります！'; lb.classList.add('on');
+      try{ if(typeof sound !== 'undefined' && sound.playDiceRoll) sound.playDiceRoll(); }catch(e){}
+      const stopAt = els.map((d, i) => Date.now() + ROLL + i * STEP);
+      tick = setInterval(() => {
+        const now = Date.now(); let moving = false;
+        els.forEach((d, i) => {
+          if(d.__stopped) return;
+          if(now >= stopAt[i]){ d.__stopped = true; pips(d, faces[i]); put(d, pos[i], 1, 0); if(lucky && faces[i] === lucky) d.classList.add('lucky'); return; }
+          moving = true; pips(d, rnd6()); put(d, pos[i], 1.06, (Math.random() * 40 - 20));
+        });
+        if(!moving){
+          clearInterval(tick); tick = null;
+          let h = '合計 ' + sum + 'マス';
+          if(more > 0) h += '<small>（ほか' + more + 'こも合計に入っています）</small>';
+          if(luckyCnt) h += '<small>🔯 ラッキーナンバー ' + FACE(lucky) + ' が' + luckyCnt + 'こ ＋￥' + (50000 * luckyCnt).toLocaleString('ja-JP') + '</small>';
+          lb.innerHTML = h;
+          later(() => ov.classList.add('out'), 1500 + (luckyCnt ? 500 : 0));
+          later(end, 1950 + (luckyCnt ? 500 : 0));
+        }
+      }, 80);
+    }, t + 250);
+    // 何かあっても、コマが止まったままにならないように
+    later(end, t + 250 + ROLL + show * STEP + 4500);
+    return { sum, faces, luckyCnt };
+  }
+  // 見るだけ（倍の数だけ増える）
+  app.__edoDiceSplit = function(n, mult){
+    n = Math.round(Number(n)); mult = Math.round(Number(mult));
+    if(!(n >= 1 && n <= 6) || !(mult >= 2)) return false;
+    try{ play(n, mult, {}); return true; }catch(e){ return false; }
+  };
+  // 増えたサイコロを全部振って、合計で進む（ラッキーナンバーの目1こにつき ＋￥50,000）
+  app.__edoDiceMulti = function(cp, n, mult, done){
+    n = Math.round(Number(n)); mult = Math.round(Number(mult));
+    const lucky = luckyNum(cp);
+    let called = false;
+    const cb = (sum, faces, cnt) => {
+      if(called) return; called = true;
+      try{ if(cnt > 0 && app.__edoLuckyPay) app.__edoLuckyPay(cp, cnt, faces.length); }catch(e){}
+      done && done(sum, faces, cnt);
+    };
+    try{ play(n, mult, { roll: true, lucky: lucky, done: cb, noAnim: !!app.__edoDiceNoAnim }); }
+    catch(e){ let s = 0; const f = []; for(let i = 0; i < mult; i++){ const v = rnd6(); f.push(v); s += v; } cb(s, f, lucky ? f.filter(x => x === lucky).length : 0); }
+  };
+  // 倍になるかどうか（サイコロを振る前の状態から）：ラッキーナンバーを2回払わないように使います
+  app.__edoWillMulti = function(cp){
+    try{
+      if(!cp) return false;
+      if(cp.isFlying || cp.dice10) return true;
+      return Number(cp.wheelchairTurns || 0) === 0 && !!(cp.vehicle || cp.rocketBoost);
     }catch(e){ return false; }
   };
-  window.__EDOGAWA_DICE_SPLIT_TEST = { layout: layout };
+  window.__EDOGAWA_DICE_SPLIT_TEST = { layout: layout, play: play };
 })();
 
 }catch(e){setTimeout(function(){throw e},0)}
