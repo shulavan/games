@@ -2775,7 +2775,10 @@ try{
     placeMe(); if(FOLLOW && !PREVIEW()) center(!!prev);
     checkStamp(); paintStat(); paintFoot(); mgTick(); paintHere(); paintDock(); paintSmallFac(false);
     const nowIn = inWard(POS);
-    if(!COURSE && (!prev || prev.cached || nowIn !== WAS_IN)) paintPanel();
+    // 【v1.8.2】イベント一覧・目的地の一覧などを開いているときは、くわしい位置が届いても「どのくらい歩く？」に戻しません
+    //   （トップページの「イベントへGo！」で一覧を出したあと、数秒して 1・3・5・10km の選択に変わってしまっていたため）
+    //   江戸川区の外に出たときだけは、知らせるために戻します
+    if(!COURSE && (!CUR_MODE || (WAS_IN === true && !nowIn)) && (!prev || prev.cached || nowIn !== WAS_IN)) paintPanel();
     if(COURSE && WAS_IN === true && !nowIn) toast('📍 江戸川区の外に出ました。江戸川区内の場所でご利用ください', 4000);
     WAS_IN = nowIn;
     tryPick();
@@ -6702,13 +6705,14 @@ try{
     if(document.getElementById('edo-ds-style')) return;
     const st = document.createElement('style'); st.id = 'edo-ds-style';
     st.textContent = '#edo-dice-split{position:fixed;inset:0;z-index:2147483200;pointer-events:none;overflow:hidden}'
-      + '#edo-dice-split .ds-die{position:absolute;left:0;top:0;box-sizing:border-box;border-radius:18%;background:#fff;border:3px solid #1e293b;'
-      + 'box-shadow:0 8px 18px rgba(0,0,0,.35);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));min-width:0;min-height:0;max-width:none;margin:0;overflow:hidden;'
-      + 'transition:transform .3s cubic-bezier(.3,1.4,.5,1),opacity .3s,box-shadow .3s,border-color .3s;will-change:transform}'
-      + '#edo-dice-split .ds-die i,#edo-dice-split .ds-die span{display:block;min-width:0;min-height:0;padding:0;font-size:0;line-height:0}'
-      + '#edo-dice-split .ds-die i{margin:auto;width:62%;height:62%;border-radius:50%;background:#1e293b}'
-      + '#edo-dice-split .ds-die.n1 i{background:#e11d48;width:80%;height:80%}'
-      + '#edo-dice-split .ds-die.lucky{border-color:#f59e0b;box-shadow:0 0 0 4px #fde047,0 0 22px 6px rgba(253,224,71,.85)}'
+      + '#edo-dice-split .ds-die{position:absolute;left:0;top:0;perspective:600px;will-change:transform}'
+      + '#edo-dice-split .ds-cube{position:relative;width:100%;height:100%;transform-style:preserve-3d}'
+      + '#edo-dice-split .ds-f{position:absolute;left:0;top:0;width:100%;height:100%;box-sizing:border-box;border-radius:18%;background:#fff;border:3px solid #1e293b;backface-visibility:hidden;-webkit-backface-visibility:hidden;'
+      + 'box-shadow:inset 0 0 8px rgba(0,0,0,.08);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));min-width:0;min-height:0;max-width:none;margin:0;overflow:hidden;transition:box-shadow .3s,border-color .3s}'
+      + '#edo-dice-split .ds-f i,#edo-dice-split .ds-f span{display:block;min-width:0;min-height:0;padding:0;font-size:0;line-height:0}'
+      + '#edo-dice-split .ds-f i{margin:auto;width:62%;height:62%;border-radius:50%;background:#1e293b}'
+      + '#edo-dice-split .ds-f.n1 i{background:#e11d48;width:80%;height:80%}'
+      + '#edo-dice-split .ds-die.lucky .ds-f{border-color:#f59e0b;box-shadow:0 0 0 4px #fde047,0 0 22px 6px rgba(253,224,71,.85)}'
       + '#edo-dice-split .ds-lb{position:absolute;left:50%;transform:translate(-50%,8px);opacity:0;transition:opacity .3s,transform .3s;white-space:nowrap;text-align:center;'
       + 'padding:8px 18px;border-radius:18px;background:rgba(15,23,42,.9);color:#fde047;font:900 20px/1.3 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;box-shadow:0 8px 20px rgba(0,0,0,.35)}'
       + '#edo-dice-split .ds-lb small{display:block;font-size:14px;color:#fef3c7}'
@@ -6717,16 +6721,24 @@ try{
       + '#dice-footer-container.edo-ds-hide{visibility:hidden!important}';
     document.head.appendChild(st);
   }
-  function pips(d, n){
-    d.className = d.className.replace(/\bn\d\b/, '').trim() + ' n' + n;
-    let h = ''; for(let k = 0; k < 9; k++) h += PIPS[n].indexOf(k) >= 0 ? '<i></i>' : '<span></span>';
-    d.innerHTML = h; d.__n = n;
-  }
+  // 6つの面のある3Dのサイコロ（フッターのサイコロと同じ並び：1が手前・2が奥・3が左・4が右・5が上・6が下）
+  const FACE_TF = { 1:'', 2:'rotateY(180deg) ', 3:'rotateY(-90deg) ', 4:'rotateY(90deg) ', 5:'rotateX(90deg) ', 6:'rotateX(-90deg) ' };
+  // その目を手前に向けるための回しかた（フッターのサイコロの DICE_ROTATIONS と同じ）
+  const SHOW_ROT = { 1:[0,0], 2:[0,180], 3:[0,90], 4:[0,-90], 5:[-90,0], 6:[90,0] };
+  function faceHtml(n){ let h = ''; for(let k = 0; k < 9; k++) h += PIPS[n].indexOf(k) >= 0 ? '<i></i>' : '<span></span>'; return h; }
   function die(n, size){
     const d = document.createElement('div'); d.className = 'ds-die';
-    d.style.width = d.style.height = size + 'px'; d.style.padding = Math.round(size * 0.12) + 'px';
-    pips(d, n); return d;
+    d.style.width = d.style.height = size + 'px';
+    const c = document.createElement('div'); c.className = 'ds-cube'; d.appendChild(c);
+    const pad = Math.round(size * 0.12) + 'px', z = (size / 2) + 'px';
+    for(let k = 1; k <= 6; k++){
+      const f = document.createElement('div'); f.className = 'ds-f n' + k; f.style.padding = pad;
+      f.style.transform = FACE_TF[k] + 'translateZ(' + z + ')'; f.innerHTML = faceHtml(k); c.appendChild(f);
+    }
+    d.__cube = c; setFace(d, n, false); return d;
   }
+  function rotOf(n, turnsX, turnsY){ const r = SHOW_ROT[n] || [0, 0]; return 'rotateX(' + (r[0] + 360 * (turnsX || 0)) + 'deg) rotateY(' + (r[1] + 360 * (turnsY || 0)) + 'deg)'; }
+  function setFace(d, n){ d.dataset.face = String(n); d.__cube.style.transform = rotOf(n); }
   // count 個を、1列 cols 個で中央そろえに並べたときの、それぞれの左上の位置
   function layout(count, size, gap, cx, cy, cols){
     cols = cols || 5;
@@ -6739,13 +6751,13 @@ try{
     }
     return out;
   }
-  const put = (el, p, s, rot) => { el.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)' + (rot ? ' rotate(' + rot + 'deg)' : '') + (s != null ? ' scale(' + s + ')' : ''); };
+  const put = (el, p, s) => { el.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)' + (s != null ? ' scale(' + s + ')' : ''); };
   const rnd6 = () => Math.floor(Math.random() * 6) + 1;
   function luckyNum(cp){ try{ return app.__edoLuckyNum ? app.__edoLuckyNum(cp) : null; }catch(e){ return null; } }
 
   let busy = null;
   // n：出た目　mult：何倍か　opts.roll：全部振る（faces を決めて done(合計, faces, ラッキーの数) を呼ぶ）
-  // 【v1.8.2】フッターのサイコロ（タップしたところ）から、サイコロが分裂して ↖↑↗ と転がり出て、上に並んで目が出ます
+  // 【v1.8.2】フッターのサイコロ（タップしたところ）から、サイコロが分裂して ↖↑↗ と3Dで転がり出て（ふだんのサイコロと同じ転がり方）、上に並んで目が出ます
   //   ① タップしたサイコロ　② そこから 1 → 2 → 4 → 8 …と分裂して転がる　③ 並んだところで、倍の数ぶんの目が出る
   function play(n, mult, opts){
     opts = opts || {};
@@ -6767,30 +6779,44 @@ try{
     const ov = document.createElement('div'); ov.id = 'edo-dice-split'; ov.setAttribute('data-edo-norc', '1');
     document.body.appendChild(ov);
     const timers = []; const later = (f, ms) => timers.push(setTimeout(f, ms));
-    let tick = null;
-    const end = () => { timers.forEach(clearTimeout); clearInterval(tick); try{ ov.remove(); }catch(e){} if(busy === end) busy = null; finish(); };
+    const end = () => { timers.forEach(clearTimeout); try{ ov.remove(); }catch(e){} if(busy === end) busy = null; finish(); };
     busy = end;
     // ① はじまり：フッターのサイコロ（タップしたところ）
     let from = { x: cx - size / 2, y: H - size * 2.5 };
     try{ const c = document.getElementById('dice-cube'); const r = c && c.getBoundingClientRect(); if(r && r.width) from = { x: r.left + r.width / 2 - size / 2, y: r.top + r.height / 2 - size / 2 }; }catch(e){}
     const L = layout(show, size, gap, cx, cy, cols);
-    const FLY = 760, SPLIT = 200;
+    const FLY = 1150, SPLIT = 200;
     const els = [];
-    // ② 分裂：1 → 2 → 4 → 8 …（同じ時に出るぶん）。それぞれ転がりながら（回りながら・目がくるくる変わりながら）並ぶ場所へ
+    // ② 分裂：1 → 2 → 4 → 8 …（同じ時に出るぶん）。それぞれ、ふだんのサイコロのように3Dでくるくる転がりながら、はねて並ぶ場所へ
+    const land = (d, i) => { if(d.__stopped) return; d.__stopped = true; if(lucky && faces[i] === lucky) d.classList.add('lucky'); };
     let count = 0, wave = 0, t = 40;
     while(count < show){
       const next = count === 0 ? 1 : Math.min(show, count * 2), c0 = count;
       later(() => {
         for(let i = c0; i < next; i++){
-          const d = die(n, size); d.style.transition = 'none'; ov.appendChild(d); put(d, from, 0.55, 0); els[i] = d;
-          d.__spin = (Math.random() < 0.5 ? -1 : 1) * (360 + Math.floor(Math.random() * 3) * 180);
-          d.__landAt = Date.now() + FLY;
-          requestAnimationFrame(() => requestAnimationFrame(() => {
-            d.style.transition = 'transform ' + FLY + 'ms cubic-bezier(.2,.75,.3,1.08)';
-            put(d, L[i], 1, d.__spin);
-          }));
+          const d = die(n, size); ov.appendChild(d); els[i] = d; put(d, from, 0.55);
+          const to = L[i], apexY = Math.min(from.y, to.y) - size * (0.9 + Math.random() * 0.6);
+          const ax = from.x + (to.x - from.x) * 0.55;
+          const sgn = () => (Math.random() < 0.5 ? -1 : 1);
+          const tx = sgn() * (2 + Math.floor(Math.random() * 2)), ty = sgn() * (1 + Math.floor(Math.random() * 2));
+          d.dataset.face = String(faces[i]);
+          try{
+            d.animate([
+              { transform: 'translate(' + from.x + 'px,' + from.y + 'px) scale(.55)' },
+              { transform: 'translate(' + ax + 'px,' + apexY + 'px) scale(1.08)', offset: .42 },
+              { transform: 'translate(' + to.x + 'px,' + to.y + 'px) scale(1)', offset: .72 },
+              { transform: 'translate(' + to.x + 'px,' + (to.y - size * 0.22) + 'px) scale(1)', offset: .84 },
+              { transform: 'translate(' + to.x + 'px,' + to.y + 'px) scale(1)' }
+            ], { duration: FLY, easing: 'ease-in-out', fill: 'forwards' });
+            d.__cube.animate([
+              { transform: 'rotateX(0deg) rotateY(0deg)' },
+              { transform: rotOf(faces[i], tx, ty) }
+            ], { duration: FLY, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+          }catch(e){ put(d, to, 1); }
+          d.__cube.style.transform = rotOf(faces[i]);
+          later(() => land(d, i), FLY);
         }
-        if(wave === 0){ try{ if(typeof sound !== 'undefined' && sound.playDiceRoll) sound.playDiceRoll(); }catch(e){} }
+        try{ if(typeof sound !== 'undefined' && sound.playDiceRoll) sound.playDiceRoll(); }catch(e){}
       }, t);
       count = next; wave++; t += SPLIT;
     }
@@ -6799,24 +6825,10 @@ try{
     lb.style.top = Math.round(cy + (rows * size + (rows - 1) * gap) / 2 + 14) + 'px';
     ov.appendChild(lb);
     const more = mult - show;
-    // 転がっているあいだは目がくるくる変わり、並んだら ③ そのサイコロの目が出ます
-    tick = setInterval(() => {
-      const now = Date.now();
-      els.forEach((d, i) => {
-        if(!d || d.__stopped) return;
-        if(now >= d.__landAt){
-          d.__stopped = true; d.style.transition = 'transform .22s cubic-bezier(.3,1.6,.5,1)';
-          pips(d, faces[i]); put(d, L[i], 1, 0);
-          if(lucky && faces[i] === lucky) d.classList.add('lucky');
-          return;
-        }
-        if(opts.roll) pips(d, rnd6());
-      });
-    }, 80);
-    const landAll = t - SPLIT + FLY + 300;
+    // ③ 全部止まったら、合計を出します
+    const landAll = t - SPLIT + FLY + 250;
     later(() => {
-      clearInterval(tick); tick = null;
-      els.forEach((d, i) => { if(d && !d.__stopped){ d.__stopped = true; pips(d, faces[i]); put(d, L[i], 1, 0); if(lucky && faces[i] === lucky) d.classList.add('lucky'); } });
+      els.forEach((d, i) => { if(d) land(d, i); });
       if(!opts.roll) lb.textContent = n + ' × ' + mult + ' ＝ ' + (n * mult) + 'マス';
       else {
         let h = '合計 ' + sum + 'マス';
