@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head><base href="../"><script>window.__EDO_MG={game:"delivery",d2:true};</script><script src="mg/mg-common.js?v=1.8.1.6b9f0f31"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=true;window.__EDOGAWA_2D=true;</script>
+<head><base href="../"><script>window.__EDO_MG={game:"delivery",d2:true};</script><script src="mg/mg-common.js?v=1.8.2.cde942a2"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=true;window.__EDOGAWA_2D=true;</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0, viewport-fit=cover">
     <title>江戸川出前ライダー - 3D配達アクションゲーム</title>
     <!-- Tailwind CSS -->
-    <link rel="stylesheet" href="mg/mg-common.css?v=1.8.1.0cdc3b30">
+    <link rel="stylesheet" href="mg/mg-common.css?v=1.8.2.0352430a">
     <!-- Three.js r128 -->
     <script>/* ============================================================================
    【2D版ミニゲーム用】Three.js の代わりの「かるい入れ物」（three2d-shim）
@@ -5542,12 +5542,14 @@ window.__EDOGAWA_COMMON_START_SENT=false;
   try { embedded = !!(window.parent && window.parent !== window); } catch (e) { embedded = false; }
 
   var lastCancel = 0, unlocked = false, trying = false, tries = 0;
-  var seq = 0, waiting = {}, relayOk = embedded, fails = 0;
+  var seq = 0, waiting = {}, relayOk = embedded, fails = 0, localUsed = false;
 
   // ── 自分で読み上げる場合の鍵あけ（親に頼めなかったときの保険）──
   function markUnlocked(){ unlocked = true; trying = false; }
   function unlock(){
     if (unlocked || trying || tries > 8) return;
+    // 【v1.8.1】双六の画面に読んでもらっているあいだは、この画面では読み上げを使いません（同じ読み上げの順番待ちに、むだな「空の読み上げ」を入れないため）
+    if (embedded && relayOk && !localUsed) return;
     try {
       var u = new SpeechSynthesisUtterance(' ');
       u.volume = 0; u.lang = 'ja-JP';
@@ -5568,7 +5570,7 @@ window.__EDOGAWA_COMMON_START_SENT=false;
 
   function diag(k){ if (!embedded) return; try { window.parent.postMessage({ type: 'EDOGAWA_SPEAK_DIAG', k: k }, '*'); } catch (e) {} }   // 【v1.8.1】双六のエラーログに読み上げの記録を残すため
   function localSpeak(u){
-    unlock(); diag('local');
+    localUsed = true; unlock(); diag('local');
     try { u.addEventListener('start', function(){ diag('lstart'); }); u.addEventListener('error', function(ev){ diag('lerr_' + ((ev && ev.error) || '?')); }); } catch (e) {}
     try { u.addEventListener('start', function(){ u.__edoStarted = true; markUnlocked(); }); } catch (e) {}
     // addEventListener が使えない作りでも「始まった」と分かるようにします
@@ -5664,7 +5666,7 @@ window.__EDOGAWA_COMMON_START_SENT=false;
     if (embedded && relayOk) {
       try { window.parent.postMessage({ type: 'EDOGAWA_SPEAK_CANCEL' }, '*'); } catch (e) {}
     }
-    try { origCancel(); } catch (e) {}
+    if (!(embedded && relayOk) || localUsed) { try { origCancel(); } catch (e) {} }
     // 止めたぶんは「終わった」ことにして、ゲームの進行が止まらないようにします
     for (var i = 0; i < ids.length; i++) endOf(ids[i]);
   };
