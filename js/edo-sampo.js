@@ -1,4 +1,4 @@
-/* 江戸川双六 ver1.8.1：js/edo-sampo.js（tools/split.py で sugoroku.html から作りました） */
+/* 江戸川双六 ver1.8.2：js/edo-sampo.js（tools/split.py で sugoroku.html から作りました） */
 /* ==== edogawa-v213 ==== */
 try{
 
@@ -6680,6 +6680,106 @@ try{
     return true;
   }
   if(!hook()){ const t = setInterval(() => { if(hook()) clearInterval(t); }, 500); setTimeout(() => clearInterval(t), 60000); }
+})();
+
+}catch(e){setTimeout(function(){throw e},0)}
+/* ==== edogawa-dice-split ==== */
+try{
+
+/* 【ver1.8.1】のりもの・ロケットなどでサイコロの目が何倍にもなるとき、出た目のサイコロが細胞分裂するように倍の数だけ増えるアニメーション
+   ・例：⚅ が10倍 → ⚅ が2つ → 4つ → 8つ → 10こ（1列5こ・中央そろえ）
+   ・画面にさわれないようにはしません（見るだけ）。コマはそのまま進みはじめます
+   ・21倍以上は20こまで並べて、下の「6 × 100 = 600マス」で本当の倍数を出します */
+(function(){
+  'use strict';
+  const app = window.EdogawaSugoroku; if(!app) return;
+  const PIPS = { 1:[4], 2:[2,6], 3:[2,4,6], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8] };
+  const MAX = 20, COLS = 5, WAVE = 300;
+  function css(){
+    if(document.getElementById('edo-ds-style')) return;
+    const st = document.createElement('style'); st.id = 'edo-ds-style';
+    st.textContent = '#edo-dice-split{position:fixed;inset:0;z-index:2147483200;pointer-events:none;overflow:hidden}'
+      + '#edo-dice-split .ds-die{position:absolute;left:0;top:0;box-sizing:border-box;border-radius:18%;background:#fff;border:3px solid #1e293b;'
+      + 'box-shadow:0 8px 18px rgba(0,0,0,.35);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));min-width:0;min-height:0;max-width:none;margin:0;overflow:hidden;'
+      + 'transition:transform .3s cubic-bezier(.3,1.4,.5,1),opacity .3s;will-change:transform}'
+      + '#edo-dice-split .ds-die i,#edo-dice-split .ds-die span{display:block;min-width:0;min-height:0;padding:0;font-size:0;line-height:0}'
+      + '#edo-dice-split .ds-die i{margin:auto;width:62%;height:62%;border-radius:50%;background:#1e293b}'
+      + '#edo-dice-split .ds-die.n1 i{background:#e11d48;width:80%;height:80%}'
+      + '#edo-dice-split .ds-lb{position:absolute;left:50%;transform:translate(-50%,8px);opacity:0;transition:opacity .3s,transform .3s;white-space:nowrap;'
+      + 'padding:8px 18px;border-radius:999px;background:rgba(15,23,42,.88);color:#fde047;font:900 20px/1.2 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;box-shadow:0 8px 20px rgba(0,0,0,.35)}'
+      + '#edo-dice-split .ds-lb.on{opacity:1;transform:translate(-50%,0)}'
+      + '#edo-dice-split.out{opacity:0;transition:opacity .45s}';
+    document.head.appendChild(st);
+  }
+  function die(n, size){
+    const d = document.createElement('div'); d.className = 'ds-die n' + n;
+    d.style.width = d.style.height = size + 'px'; d.style.padding = Math.round(size * 0.12) + 'px';
+    let h = ''; for(let k = 0; k < 9; k++) h += PIPS[n].indexOf(k) >= 0 ? '<i></i>' : '<span></span>';
+    d.innerHTML = h; return d;
+  }
+  // count 個を、1列 COLS 個で中央そろえに並べたときの、それぞれの左上の位置
+  function layout(count, size, gap, cx, cy){
+    const rows = Math.ceil(count / COLS), out = [];
+    const h = rows * size + (rows - 1) * gap;
+    for(let i = 0; i < count; i++){
+      const r = Math.floor(i / COLS), inRow = Math.min(COLS, count - r * COLS), c = i % COLS;
+      const w = inRow * size + (inRow - 1) * gap;
+      out.push({ x: cx - w / 2 + c * (size + gap), y: cy - h / 2 + r * (size + gap) });
+    }
+    return out;
+  }
+  const put = (el, p, s) => { el.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)' + (s != null ? ' scale(' + s + ')' : ''); };
+  let busy = null;
+  app.__edoDiceSplit = function(n, mult){
+    try{
+      n = Math.round(Number(n)); mult = Math.round(Number(mult));
+      if(!(n >= 1 && n <= 6) || !(mult >= 2) || document.hidden) return false;
+      css();
+      if(busy){ try{ busy(); }catch(e){} }
+      const W = window.innerWidth, H = window.innerHeight;
+      const show = Math.min(MAX, mult), cols = Math.min(COLS, show);
+      const gap = 10, size = Math.max(34, Math.min(72, Math.floor((Math.min(W, 520) - 32 - gap * (cols - 1)) / cols)));
+      const cx = W / 2, cy = H * 0.44;
+      const ov = document.createElement('div'); ov.id = 'edo-dice-split'; ov.setAttribute('data-edo-norc', '1');
+      document.body.appendChild(ov);
+      // はじまり：画面のサイコロの位置から、真ん中へ
+      let from = { x: cx - size / 2, y: cy - size / 2 };
+      try{ const c = document.getElementById('dice-cube'); const r = c && c.getBoundingClientRect(); if(r && r.width) from = { x: r.left + r.width / 2 - size / 2, y: r.top + r.height / 2 - size / 2 }; }catch(e){}
+      const els = [die(n, size)]; ov.appendChild(els[0]); put(els[0], from, 0.6);
+      const timers = []; const later = (f, ms) => timers.push(setTimeout(f, ms));
+      let pos = [{ x: cx - size / 2, y: cy - size / 2 }];
+      later(() => put(els[0], pos[0], 1), 30);
+      // 分裂：1 → 2 → 4 → 8 → …（最後は show 個ちょうど）
+      let count = 1, t = 360;
+      while(count < show){
+        const next = Math.min(show, count * 2), c0 = count;
+        later(() => {
+          const L = layout(next, size, gap, cx, cy);
+          for(let i = c0; i < next; i++){
+            const parent = pos[i - c0] || pos[0];
+            const d = die(n, size); ov.appendChild(d); put(d, parent, 1); els.push(d);
+          }
+          requestAnimationFrame(() => { els.forEach((d, i) => put(d, L[i], 1)); });
+          pos = L;
+        }, t);
+        count = next; t += WAVE;
+      }
+      const lb = document.createElement('div'); lb.className = 'ds-lb';
+      lb.textContent = n + ' × ' + mult + ' ＝ ' + (n * mult) + 'マス';
+      ov.appendChild(lb);
+      later(() => {
+        const rows = Math.ceil(show / COLS);
+        lb.style.top = Math.round(cy + (rows * size + (rows - 1) * gap) / 2 + 14) + 'px';
+        lb.classList.add('on');
+      }, t);
+      const end = () => { timers.forEach(clearTimeout); try{ ov.remove(); }catch(e){} if(busy === end) busy = null; };
+      busy = end;
+      later(() => ov.classList.add('out'), t + 1300);
+      later(end, t + 1800);
+      return true;
+    }catch(e){ return false; }
+  };
+  window.__EDOGAWA_DICE_SPLIT_TEST = { layout: layout };
 })();
 
 }catch(e){setTimeout(function(){throw e},0)}
