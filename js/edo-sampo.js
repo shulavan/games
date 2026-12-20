@@ -6872,6 +6872,35 @@ try{
       return Number(cp.wheelchairTurns || 0) === 0 && !!(cp.vehicle || cp.rocketBoost);
     }catch(e){ return false; }
   };
+  // 【v1.8.2】フッターのサイコロ（ふだんのサイコロ）も、のりもののときに転がるサイコロと同じ見た目に（白・黒いふち・黒い目・1だけ赤い大きな目）
+  function cubeCss(){
+    if(document.getElementById('edo-ds-cube-style')) return;
+    const st = document.createElement('style'); st.id = 'edo-ds-cube-style';
+    st.textContent = '#dice-cube .dice-face.ds-pips{box-sizing:border-box;background:#fff!important;border:3px solid #1e293b!important;border-radius:18%!important;'
+      + 'display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));padding:9px;font-size:0!important;line-height:0;'
+      + 'box-shadow:0 6px 14px rgba(0,0,0,.3)!important}'
+      + '#dice-cube .dice-face.ds-pips i,#dice-cube .dice-face.ds-pips span{display:block;min-width:0;min-height:0;padding:0;font-size:0;line-height:0}'
+      + '#dice-cube .dice-face.ds-pips i{margin:auto;width:62%;height:62%;border-radius:50%;background:#1e293b}'
+      + '#dice-cube .dice-face.ds-pips.n1 i{background:#e11d48;width:80%;height:80%}';
+    document.head.appendChild(st);
+  }
+  function paintCube(){
+    try{
+      const cube = document.getElementById('dice-cube'); if(!cube) return false;
+      cubeCss();
+      const box = document.getElementById('dice-footer-container'); if(box) box.setAttribute('data-edo-norc', '1');
+      cube.querySelectorAll('.dice-face').forEach(f => {
+        if(f.classList.contains('ds-pips')) return;
+        const m = /face-(\d)/.exec(f.className); const n = m ? Number(m[1]) : 0; if(!(n >= 1 && n <= 6)) return;
+        let h = ''; for(let k = 0; k < 9; k++) h += PIPS[n].indexOf(k) >= 0 ? '<i></i>' : '<span></span>';
+        f.innerHTML = h; f.classList.add('ds-pips', 'n' + n); f.setAttribute('aria-label', String(n));
+      });
+      return true;
+    }catch(e){ return false; }
+  }
+  app.__edoPaintDiceCube = paintCube;
+  paintCube();
+  { let k = 0; const t = setInterval(() => { paintCube(); if(++k >= 20) clearInterval(t); }, 1500); }
   window.__EDOGAWA_DICE_SPLIT_TEST = { layout: layout, play: play };
 })();
 
