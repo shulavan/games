@@ -1,9 +1,216 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head><base href="../"><script>window.__EDO_MG={game:"boat",d2:false};</script><script src="mg/mg-common.js?v=1.8.1.6b9f0f31"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=(window.parent!==window);</script>
+<head><base href="../"><script>window.__EDO_MG={game:"boat",d2:false};</script><script src="mg/mg-common.js?v=1.8.2.cde942a2"></script><script>window.__EDOGAWA_PARENT_CONTROLLED=(window.parent!==window);</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>江戸川競艇</title>
+<script id="edogawa-speech-bridge">
+(function(){
+  'use strict';
+  var S = window.speechSynthesis;
+  if (!S) return;
+
+  // ──────────────────────────────────────────────────────────
+  //  ver1.0.4：読み上げは、双六（親の画面）に代わりに出してもらいます
+  //
+  //  iPhoneは「最初の読み上げは、その画面をさわった操作の中から始めないと
+  //  無視する」決まりです。ミニゲームは別画面（iframe）で動くため、
+  //  開いた直後はまだ一度もさわられておらず、最初のアナウンスが
+  //  鳴らないままでした（出前バイク・宝くじ売り場・宝くじ抽選会）。
+  //
+  //  双六の画面はサイコロなどで何度もさわられていて鍵があいているので、
+  //  「この文を読んで」とお願いし、読み終わったら合図を返してもらいます。
+  //  合図を onend として流すので、ゲームの進行はこれまでどおりです。
+  //  親が古い版などで受け取れないときは、これまでどおり自分で読み上げます。
+  // ──────────────────────────────────────────────────────────
+  var origSpeak = S.speak.bind(S), origCancel = S.cancel.bind(S);
+  var embedded = false;
+  try { embedded = !!(window.parent && window.parent !== window); } catch (e) { embedded = false; }
+
+  var lastCancel = 0, unlocked = false, trying = false, tries = 0;
+  var seq = 0, waiting = {}, relayOk = embedded, fails = 0, localUsed = false;
+
+  // ── 自分で読み上げる場合の鍵あけ（親に頼めなかったときの保険）──
+  function markUnlocked(){ unlocked = true; trying = false; }
+  function unlock(){
+    if (unlocked || trying || tries > 8) return;
+    // 【v1.8.1】双六の画面に読んでもらっているあいだは、この画面では読み上げを使いません（同じ読み上げの順番待ちに、むだな「空の読み上げ」を入れないため）
+    if (embedded && relayOk && !localUsed) return;
+    try {
+      var u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0; u.lang = 'ja-JP';
+      // 本当に始まったときだけ「鍵があいた」とみなします
+      u.onstart = markUnlocked;
+      try { u.addEventListener('start', markUnlocked); } catch (e) {}
+      u.onend = function(){ trying = false; };
+      u.onerror = function(){ trying = false; };
+      trying = true; tries++;
+      origSpeak(u);
+      try { S.resume(); } catch (e) {}
+      setTimeout(function(){
+        trying = false;
+        try { if (!unlocked && (S.speaking || S.pending)) markUnlocked(); } catch (e) {}
+      }, 450);
+    } catch (e) { trying = false; }
+  }
+
+  function diag(k){ if (!embedded) return; try { window.parent.postMessage({ type: 'EDOGAWA_SPEAK_DIAG', k: k }, '*'); } catch (e) {} }   // 【v1.8.1】双六のエラーログに読み上げの記録を残すため
+  function localSpeak(u){
+    localUsed = true; unlock(); diag('local');
+    try { u.addEventListener('start', function(){ diag('lstart'); }); u.addEventListener('error', function(ev){ diag('lerr_' + ((ev && ev.error) || '?')); }); } catch (e) {}
+    try { u.addEventListener('start', function(){ u.__edoStarted = true; markUnlocked(); }); } catch (e) {}
+    // addEventListener が使えない作りでも「始まった」と分かるようにします
+    try {
+      var prevStart = u.onstart;
+      u.onstart = function(e){
+        u.__edoStarted = true; markUnlocked();
+        if (typeof prevStart === 'function') { try { prevStart.call(u, e); } catch (err) {} }
+      };
+    } catch (e) {}
+    var go = function(){
+      try { origSpeak(u); } catch (e) { return; }
+      try { S.resume(); } catch (e) {}
+      setTimeout(function(){
+        try {
+          if (!u.__edoStarted && !u.__edoRetried && !S.speaking && !S.pending) {
+            u.__edoRetried = true; origSpeak(u); S.resume();
+          }
+        } catch (e) {}
+      }, 280);
+    };
+    if (Date.now() - lastCancel < 80) setTimeout(go, 90); else go();
+  }
+
+  // ── 親に代わりに読んでもらう ──
+  function fire(u, type){
+    var ev;
+    try { ev = new Event(type); } catch (e) { ev = { type: type }; }
+    var ok = false;
+    try { u.dispatchEvent(ev); ok = true; } catch (e) {}
+    if (!ok) { try { var h = u['on' + type]; if (typeof h === 'function') h.call(u, ev); } catch (e) {} }
+  }
+  function endOf(id){
+    var w = waiting[id]; if (!w) return;
+    delete waiting[id];
+    if (w.ackTimer) clearTimeout(w.ackTimer);
+    if (w.safeTimer) clearTimeout(w.safeTimer);
+    if (!w.ended) { w.ended = true; fire(w.u, 'end'); }
+  }
+  function giveUp(id){
+    var w = waiting[id]; if (!w) return;
+    delete waiting[id];
+    if (w.ackTimer) clearTimeout(w.ackTimer);
+    if (w.safeTimer) clearTimeout(w.safeTimer);
+    // 【v1.8.1】返事が1回おくれただけで、ずっと自分で読む（iframe の中は画面をさわっていないので、Android の Chrome などでは読まれない）にならないよう、3回続いたときだけ
+    diag('giveup');
+    if (++fails >= 3) { relayOk = false; diag('relayoff'); }
+    localSpeak(w.u);
+  }
+  window.addEventListener('message', function(e){
+    var d = e.data; if (!d || typeof d !== 'object') return;
+    var w = d.id ? waiting[d.id] : null;
+    if (d.type === 'EDOGAWA_SPEAK_ACK') {
+      fails = 0; relayOk = embedded;   // 親が返事をくれたら、また親に頼みます
+      if (w) { w.acked = true; if (w.ackTimer) { clearTimeout(w.ackTimer); w.ackTimer = null; } }
+    } else if (d.type === 'EDOGAWA_SPEAK_START') {
+      if (w && !w.started) { w.started = true; fire(w.u, 'start'); }
+    } else if (d.type === 'EDOGAWA_SPEAK_END') {
+      endOf(d.id);
+    } else if (d.type === 'EDOGAWA_SPEAK_NG') {
+      giveUp(d.id);
+    } else if (d.type === 'EDOGAWA_COMMON_MINIGAME_START' || d.type === 'EDOGAWA_AUTO_START') {
+      unlock();
+    }
+  });
+
+  function relay(u){
+    var id = 'mg' + (++seq);
+    var w = { u: u, acked: false, started: false, ended: false };
+    waiting[id] = w;
+    // 親から返事がないときは、これまでどおり自分で読み上げます
+    w.ackTimer = setTimeout(function(){ if (!w.acked && !w.ended) giveUp(id); }, 2500);   // 【v1.8.1】双六の画面が重いとき（Android など）に、返事が0.5秒より遅れることがあるため
+    // 合図が返ってこない事故にそなえた安全弁
+    var len = String(u.text || '').length;
+    var ms = Math.round(len / 5 * 1000 / Math.max(0.5, Number(u.rate) || 1)) + 12000;
+    w.safeTimer = setTimeout(function(){ endOf(id); }, ms);
+    try {
+      window.parent.postMessage({
+        type: 'EDOGAWA_SPEAK', id: id,
+        text:   String(u.text == null ? '' : u.text),
+        lang:   u.lang || 'ja-JP',
+        rate:   Number(u.rate) || 1,
+        pitch:  (u.pitch  == null) ? 1 : Number(u.pitch),
+        volume: (u.volume == null) ? 1 : Number(u.volume),
+        voiceName: (u.voice && u.voice.name) || null
+      }, '*');
+    } catch (err) { giveUp(id); }
+  }
+
+  S.cancel = function(){
+    lastCancel = Date.now();
+    var ids = Object.keys(waiting);
+    if (embedded && relayOk) {
+      try { window.parent.postMessage({ type: 'EDOGAWA_SPEAK_CANCEL' }, '*'); } catch (e) {}
+    }
+    if (!(embedded && relayOk) || localUsed) { try { origCancel(); } catch (e) {} }
+    // 止めたぶんは「終わった」ことにして、ゲームの進行が止まらないようにします
+    for (var i = 0; i < ids.length; i++) endOf(ids[i]);
+  };
+
+  S.speak = function(u){
+    if (!u) return;
+    if (embedded && relayOk) { relay(u); return; }
+    localSpeak(u);
+  };
+
+  try { S.getVoices(); } catch (e) {}
+  ['pointerdown','touchstart','touchend','mousedown','click','keydown'].forEach(function(t){
+    try { document.addEventListener(t, unlock, { capture: true, passive: true }); }
+    catch (e) { document.addEventListener(t, unlock, true); }
+  });
+
+  // ── ゲーム側から見た「いましゃべっている／順番待ち」の状態 ──
+  //    親に代わりに読んでもらうと、この画面の speechSynthesis.speaking は
+  //    ずっと false のままになります。
+  //    出前バイクのように「しゃべり終わるまで待つ」つくりのゲームが
+  //    待たずに先へ進んでしまうため、代わりの答えを返すようにします。
+  //   もとの speaking / pending は、この画面のつくりによって
+  //   本体にあったり、おおもと（prototype）にあったりします。
+  //   上書きする前に、どこにあるかを見つけて覚えておきます。
+  function findDesc(key){
+    var o = S;
+    while(o){
+      try{ var d = Object.getOwnPropertyDescriptor(o, key); if(d) return d; }catch(e){}
+      o = Object.getPrototypeOf(o);
+    }
+    return null;
+  }
+  var ORIG_DESC = { speaking: findDesc('speaking'), pending: findDesc('pending') };
+  function nativeFlag(key){
+    var d = ORIG_DESC[key];
+    if(!d) return false;
+    try{ return d.get ? !!d.get.call(S) : !!d.value; }catch(e){ return false; }
+  }
+  function relayCount(onlyStarted){
+    var n = 0;
+    for (var k in waiting){
+      if (!Object.prototype.hasOwnProperty.call(waiting, k)) continue;
+      if (onlyStarted ? waiting[k].started : !waiting[k].started) n++;
+    }
+    return n;
+  }
+  try{
+    Object.defineProperty(S, 'speaking', { configurable: true,
+      get: function(){ return relayCount(true) > 0 || nativeFlag('speaking'); } });
+    Object.defineProperty(S, 'pending', { configurable: true,
+      get: function(){ return relayCount(false) > 0 || nativeFlag('pending'); } });
+  }catch(e){}
+
+  window.__EDOGAWA_SPEECH_BRIDGE = function(){
+    return { 親にお願い: embedded && relayOk, 待っている数: Object.keys(waiting).length, 鍵: unlocked };
+  };
+})();
+</script>
 <!--
   【ver1.6.2】江戸川競艇（双六記念杯）。これまで sugoroku.html の中にあったものを、ミニゲーム（minigames.html?game=boat）に移しました。
    ・1着と2着を当てる2連単。30秒の締切までに1人3点まで舟券を買います（予想屋は￥100）
@@ -15,7 +222,7 @@
        ここ→親：EDOGAWA_BOAT_STATE（状態）、EDOGAWA_BOAT_MONEY（所持金の増減とログ）、EDOGAWA_BOAT_ACTION（view の操作）、
                EDOGAWA_MINIGAME_RESULT（払戻など）、EDOGAWA_MINIGAME_CLOSE（閉じる）
 -->
-<link rel="stylesheet" href="mg/mg-common.css?v=1.8.1.0cdc3b30">
+<link rel="stylesheet" href="mg/mg-common.css?v=1.8.2.0352430a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@700;800&display=swap" rel="stylesheet">
 <style>
@@ -291,17 +498,31 @@
   function iosRate(r){ r = Number(r) || 1; return IOS ? Math.max(0.5, Math.min(2, (1 + (r - 1) * 0.55) * 0.92)) : r; }
   var speechToken = 0, speaking = false;
   function estMs(text, rate){ return Math.round((String(text || '').length / (7.2 * iosRate(rate || RATE_CALM))) * 1000) + 350; }
+  // 【江戸川双六 v1.8.1】前の実況を読んでいる途中なら、読み終わるまで（長くても4秒）待ってから次を読みます（実況の最後が切れないように）
+  var speakCur = 0;
   function speak(text, rate, onDone){
-    var tok = speechToken, done = false;
-    var fin = function(){ if(done) return; done = true; speaking = false; if(tok !== speechToken) return; onDone && onDone(); };
+    var tok = speechToken;
+    if(speaking && !(CFG.muted || CFG.speech === false)){
+      var w0 = Date.now(), wt = setInterval(function(){
+        if(tok !== speechToken){ clearInterval(wt); return; }
+        if(!speaking || Date.now() - w0 > 4000){ clearInterval(wt); speakNow(text, rate, onDone, tok); }
+      }, 100);
+      return;
+    }
+    speakNow(text, rate, onDone, tok);
+  }
+  function speakNow(text, rate, onDone, tok){
+    var done = false, started = false, me = ++speakCur;
+    var fin = function(){ if(done) return; done = true; if(me === speakCur) speaking = false; if(tok !== speechToken) return; onDone && onDone(); };
     if(CFG.muted || CFG.speech === false || !('speechSynthesis' in window)){ setTimeout(fin, 0); return; }
     try{
       speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text); u.lang = 'ja-JP'; u.rate = iosRate(rate || RATE_CALM); u.pitch = 0.8;   // 男性アナウンサー寄り
       var vs = speechSynthesis.getVoices() || [], ja = vs.filter(function(v){ return /ja/i.test(v.lang || ''); });
       var v = ja.filter(function(x){ return /(otoya|hattori|ichiro|naoki|male|男性)/i.test(x.name || ''); })[0] || ja[0]; if(v) u.voice = v;
-      u.onend = fin; u.onerror = fin; speaking = true;
-      setTimeout(fin, estMs(text, rate || RATE_CALM) + 1500);   // 読み終わりの合図が来ない端末の保険
+      u.onend = fin; u.onerror = fin; u.onstart = function(){ started = true; }; speaking = true;
+      // 読み終わりの合図が来ない端末の保険（読み始めていたら、もう少し待ちます）
+      setTimeout(function(){ if(done) return; if(started){ setTimeout(fin, Math.max(4000, estMs(text, rate || RATE_CALM))); return; } fin(); }, estMs(text, rate || RATE_CALM) + 1500);
       speechSynthesis.speak(u);
     }catch(e){ fin(); }
   }
@@ -1028,7 +1249,7 @@
   if(window.parent === window){ later(function(){ if(!started){ defaults(); startAsHost(); } }, 300); }
   try{ post({ type:'EDOGAWA_MINIGAME_RENDERED' }); }catch(e){}
   window.__EDOGAWA_BOAT_TEST = function(){ return { CFG:CFG, ST:ST, screen:screen, closing:closing, resultShown:resultShown }; };
-  window.__EDOGAWA_BOAT_DO = { race:function(){ if(isHost()) hostRace(); }, act:act, openBuy:openBuy, openYosao:openYosao, selectYosao:selectYosao, close:close };
+  window.__EDOGAWA_BOAT_DO = { speak:speak, race:function(){ if(isHost()) hostRace(); }, act:act, openBuy:openBuy, openYosao:openYosao, selectYosao:selectYosao, close:close };
 })();
 </script>
 </body>

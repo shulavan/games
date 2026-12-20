@@ -1,4 +1,4 @@
-/* 江戸川双六 ver1.8.1：ミニゲーム共通（mg/mg-common.js） tools/mgsplit.js で作りました
+/* 江戸川双六 ver1.8.2：ミニゲーム共通（mg/mg-common.js） tools/mgsplit.js で作りました
    ・ゲームのファイル（mg/◯◯.html・mg2d/◯◯.html）の <head> のいちばん最初で読みこみます
    ・これまで、全ゲーム入りの minigames.html がゲームを書き出す前にしていたことを、ここでします */
 (function(){
