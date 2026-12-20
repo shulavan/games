@@ -6685,6 +6685,32 @@ try{
   if(!hook()){ const t = setInterval(() => { if(hook()) clearInterval(t); }, 500); setTimeout(() => clearInterval(t), 60000); }
 })();
 
+/* 【v1.8.2】空の旅（🚁✈️）の途中のコマのルートにも、空の上の道の印（airN）をつけます
+   （v1.8.2 より前の版で空の旅を始めて、保存されていたルートは印がないため。地上のコマのルート探しに使われないように） */
+(function(){
+  'use strict';
+  const app = window.EdogawaSugoroku; if(!app) return;
+  const DONE = new WeakMap();
+  function markFlying(){
+    try{
+      const N = app.roadNetworkNodes || []; if(!N.length) return;
+      (app.players || []).forEach(p => {
+        if(!p || !p.isFlying || !Array.isArray(p.path) || DONE.get(p) === p.path) return;
+        const path = p.path;
+        for(let k = 1; k < path.length; k++){
+          const ia = path[k - 1], ib = path[k], a = N[ia], b = N[ib];
+          if(!a || !b || ia === ib) continue;
+          a.airN = a.airN || []; if(!a.airN.includes(ib)) a.airN.push(ib);
+          b.airN = b.airN || []; if(!b.airN.includes(ia)) b.airN.push(ia);
+        }
+        DONE.set(p, path);
+      });
+    }catch(e){}
+  }
+  app.__edoMarkFlying = markFlying;
+  try{ EdoU.every(markFlying, 3000); }catch(e){ setInterval(markFlying, 3000); }
+})();
+
 }catch(e){setTimeout(function(){throw e},0)}
 /* ==== edogawa-dice-split ==== */
 try{
