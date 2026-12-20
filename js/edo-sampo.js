@@ -6713,7 +6713,8 @@ try{
       + 'padding:8px 18px;border-radius:18px;background:rgba(15,23,42,.9);color:#fde047;font:900 20px/1.3 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;box-shadow:0 8px 20px rgba(0,0,0,.35)}'
       + '#edo-dice-split .ds-lb small{display:block;font-size:14px;color:#fef3c7}'
       + '#edo-dice-split .ds-lb.on{opacity:1;transform:translate(-50%,0)}'
-      + '#edo-dice-split.out{opacity:0;transition:opacity .45s}';
+      + '#edo-dice-split.out{opacity:0;transition:opacity .45s}'
+      + '#dice-footer-container.edo-ds-hide{visibility:hidden!important}';
     document.head.appendChild(st);
   }
   function pips(d, n){
@@ -6830,6 +6831,19 @@ try{
     later(end, landAll + hold + 450);
     return { sum, faces, luckyCnt };
   }
+  // 【v1.8.2】のりものなどで倍になるときは、フッターのサイコロを隠します（真ん中のサイコロと見まちがえないように）
+  //   サイコロをタップしたときに隠し、コマが進み終わったら（サイコロを振っている・進んでいるあいだが終わったら）また出します
+  let hideT = null, waitT = null;
+  function showCube(){ clearTimeout(hideT); clearInterval(waitT); hideT = waitT = null; const c = document.getElementById('dice-footer-container'); if(c) c.classList.remove('edo-ds-hide'); }
+  function showCubeWhenDone(){
+    clearInterval(waitT); const t0 = Date.now();
+    waitT = setInterval(() => { if((!app.isRolling && !app.moveInterval) || Date.now() - t0 > 60000) showCube(); }, 300);
+  }
+  app.__edoHideCube = function(){
+    try{ css(); const c = document.getElementById('dice-footer-container'); if(c) c.classList.add('edo-ds-hide'); clearTimeout(hideT); hideT = setTimeout(showCube, 90000); }catch(e){}
+    return true;
+  };
+  app.__edoShowCube = showCube;
   // 見るだけ（倍の数だけ増える）
   app.__edoDiceSplit = function(n, mult){
     n = Math.round(Number(n)); mult = Math.round(Number(mult));
@@ -6845,6 +6859,7 @@ try{
       if(called) return; called = true;
       try{ if(cnt > 0 && app.__edoLuckyPay) app.__edoLuckyPay(cp, cnt, faces.length); }catch(e){}
       done && done(sum, faces, cnt);
+      showCubeWhenDone();
     };
     try{ play(n, mult, { roll: true, lucky: lucky, done: cb, noAnim: !!app.__edoDiceNoAnim }); }
     catch(e){ let s = 0; const f = []; for(let i = 0; i < mult; i++){ const v = rnd6(); f.push(v); s += v; } cb(s, f, lucky ? f.filter(x => x === lucky).length : 0); }
