@@ -6687,8 +6687,8 @@ try{
 try{
 
 /* 【ver1.8.2】のりもの・ロケットなどでサイコロが何倍にもなるとき
-   1) 出た目のサイコロが細胞分裂するように、倍の数だけ増えます（1 → 2 → 4 → 8 → 10こ。1列5こ・中央そろえ）
-   2) 増えたサイコロを全部振りなおし、バラバラに出た目の合計だけマスを進みます（例：10倍 → 10こ振って合計）
+   1) フッターのサイコロ（タップしたところ）から、サイコロが分裂して（1 → 2 → 4 → 8 → 10こ）転がり出ます
+   2) 上に並んだところで（1列5こ・中央そろえ）、それぞれの目が出て、その合計だけマスを進みます（例：10倍 → 10こ振って合計）
    3) 今日のラッキーナンバー（占い）の目が出たサイコロ1こにつき ＋￥50,000（⚄ が2こなら ＋￥100,000）
    ・振っているあいだ（3〜4秒）、コマは待ちます。画面が見えていないときは、すぐに合計して進みます
    ・並べるのは50こまで（それより多いときは、ほかのぶんも合計に入れて「ほか◯こ」と出します） */
@@ -6696,7 +6696,7 @@ try{
   'use strict';
   const app = window.EdogawaSugoroku; if(!app) return;
   const PIPS = { 1:[4], 2:[2,6], 3:[2,4,6], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8] };
-  const SHOW_MAX = 50, WAVE = 300;
+  const SHOW_MAX = 50;
   const FACE = n => String.fromCodePoint(9855 + n);
   function css(){
     if(document.getElementById('edo-ds-style')) return;
@@ -6743,7 +6743,9 @@ try{
   function luckyNum(cp){ try{ return app.__edoLuckyNum ? app.__edoLuckyNum(cp) : null; }catch(e){ return null; } }
 
   let busy = null;
-  // n：出た目　mult：何倍か　opts.roll：増えたあと全部振りなおす（faces を決めて done(合計, faces, ラッキーの数) を呼ぶ）
+  // n：出た目　mult：何倍か　opts.roll：全部振る（faces を決めて done(合計, faces, ラッキーの数) を呼ぶ）
+  // 【v1.8.2】フッターのサイコロ（タップしたところ）から、サイコロが分裂して ↖↑↗ と転がり出て、上に並んで目が出ます
+  //   ① タップしたサイコロ　② そこから 1 → 2 → 4 → 8 …と分裂して転がる　③ 並んだところで、倍の数ぶんの目が出る
   function play(n, mult, opts){
     opts = opts || {};
     const done = typeof opts.done === 'function' ? opts.done : null;
@@ -6767,65 +6769,65 @@ try{
     let tick = null;
     const end = () => { timers.forEach(clearTimeout); clearInterval(tick); try{ ov.remove(); }catch(e){} if(busy === end) busy = null; finish(); };
     busy = end;
-    // はじまり：画面のサイコロの位置から、真ん中へ
-    let from = { x: cx - size / 2, y: cy - size / 2 };
+    // ① はじまり：フッターのサイコロ（タップしたところ）
+    let from = { x: cx - size / 2, y: H - size * 2.5 };
     try{ const c = document.getElementById('dice-cube'); const r = c && c.getBoundingClientRect(); if(r && r.width) from = { x: r.left + r.width / 2 - size / 2, y: r.top + r.height / 2 - size / 2 }; }catch(e){}
-    const els = [die(n, size)]; ov.appendChild(els[0]); put(els[0], from, 0.6);
-    let pos = [{ x: cx - size / 2, y: cy - size / 2 }];
-    later(() => put(els[0], pos[0], 1), 30);
-    // 分裂：1 → 2 → 4 → 8 → …（最後は show 個ちょうど）
-    let count = 1, t = 360;
+    const L = layout(show, size, gap, cx, cy, cols);
+    const FLY = 760, SPLIT = 200;
+    const els = [];
+    // ② 分裂：1 → 2 → 4 → 8 …（同じ時に出るぶん）。それぞれ転がりながら（回りながら・目がくるくる変わりながら）並ぶ場所へ
+    let count = 0, wave = 0, t = 40;
     while(count < show){
-      const next = Math.min(show, count * 2), c0 = count;
+      const next = count === 0 ? 1 : Math.min(show, count * 2), c0 = count;
       later(() => {
-        const L = layout(next, size, gap, cx, cy, cols);
         for(let i = c0; i < next; i++){
-          const parent = pos[i - c0] || pos[0];
-          const d = die(n, size); ov.appendChild(d); put(d, parent, 1); els.push(d);
+          const d = die(n, size); d.style.transition = 'none'; ov.appendChild(d); put(d, from, 0.55, 0); els[i] = d;
+          d.__spin = (Math.random() < 0.5 ? -1 : 1) * (360 + Math.floor(Math.random() * 3) * 180);
+          d.__landAt = Date.now() + FLY;
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            d.style.transition = 'transform ' + FLY + 'ms cubic-bezier(.2,.75,.3,1.08)';
+            put(d, L[i], 1, d.__spin);
+          }));
         }
-        requestAnimationFrame(() => { els.forEach((d, i) => put(d, L[i], 1)); });
-        pos = L;
+        if(wave === 0){ try{ if(typeof sound !== 'undefined' && sound.playDiceRoll) sound.playDiceRoll(); }catch(e){} }
       }, t);
-      count = next; t += WAVE;
+      count = next; wave++; t += SPLIT;
     }
     const rows = Math.ceil(show / cols);
     const lb = document.createElement('div'); lb.className = 'ds-lb';
     lb.style.top = Math.round(cy + (rows * size + (rows - 1) * gap) / 2 + 14) + 'px';
     ov.appendChild(lb);
     const more = mult - show;
-    if(!opts.roll){
-      lb.textContent = n + ' × ' + mult + ' ＝ ' + (n * mult) + 'マス';
-      later(() => lb.classList.add('on'), t);
-      later(() => ov.classList.add('out'), t + 1300);
-      later(end, t + 1800);
-      return { sum, faces, luckyCnt };
-    }
-    // 振る：全部のサイコロがくるくる回って、1こずつ止まります
-    const ROLL = 900, STEP = Math.max(25, Math.min(60, Math.round(700 / show)));
-    later(() => {
-      lb.textContent = '🎲 ' + mult + 'こ 振ります！'; lb.classList.add('on');
-      try{ if(typeof sound !== 'undefined' && sound.playDiceRoll) sound.playDiceRoll(); }catch(e){}
-      const stopAt = els.map((d, i) => Date.now() + ROLL + i * STEP);
-      tick = setInterval(() => {
-        const now = Date.now(); let moving = false;
-        els.forEach((d, i) => {
-          if(d.__stopped) return;
-          if(now >= stopAt[i]){ d.__stopped = true; pips(d, faces[i]); put(d, pos[i], 1, 0); if(lucky && faces[i] === lucky) d.classList.add('lucky'); return; }
-          moving = true; pips(d, rnd6()); put(d, pos[i], 1.06, (Math.random() * 40 - 20));
-        });
-        if(!moving){
-          clearInterval(tick); tick = null;
-          let h = '合計 ' + sum + 'マス';
-          if(more > 0) h += '<small>（ほか' + more + 'こも合計に入っています）</small>';
-          if(luckyCnt) h += '<small>🔯 ラッキーナンバー ' + FACE(lucky) + ' が' + luckyCnt + 'こ ＋￥' + (50000 * luckyCnt).toLocaleString('ja-JP') + '</small>';
-          lb.innerHTML = h;
-          later(() => ov.classList.add('out'), 1500 + (luckyCnt ? 500 : 0));
-          later(end, 1950 + (luckyCnt ? 500 : 0));
+    // 転がっているあいだは目がくるくる変わり、並んだら ③ そのサイコロの目が出ます
+    tick = setInterval(() => {
+      const now = Date.now();
+      els.forEach((d, i) => {
+        if(!d || d.__stopped) return;
+        if(now >= d.__landAt){
+          d.__stopped = true; d.style.transition = 'transform .22s cubic-bezier(.3,1.6,.5,1)';
+          pips(d, faces[i]); put(d, L[i], 1, 0);
+          if(lucky && faces[i] === lucky) d.classList.add('lucky');
+          return;
         }
-      }, 80);
-    }, t + 250);
-    // 何かあっても、コマが止まったままにならないように
-    later(end, t + 250 + ROLL + show * STEP + 4500);
+        if(opts.roll) pips(d, rnd6());
+      });
+    }, 80);
+    const landAll = t - SPLIT + FLY + 300;
+    later(() => {
+      clearInterval(tick); tick = null;
+      els.forEach((d, i) => { if(d && !d.__stopped){ d.__stopped = true; pips(d, faces[i]); put(d, L[i], 1, 0); if(lucky && faces[i] === lucky) d.classList.add('lucky'); } });
+      if(!opts.roll) lb.textContent = n + ' × ' + mult + ' ＝ ' + (n * mult) + 'マス';
+      else {
+        let h = '合計 ' + sum + 'マス';
+        if(more > 0) h += '<small>（ほか' + more + 'こも合計に入っています）</small>';
+        if(luckyCnt) h += '<small>🔯 ラッキーナンバー ' + FACE(lucky) + ' が' + luckyCnt + 'こ ＋￥' + (50000 * luckyCnt).toLocaleString('ja-JP') + '</small>';
+        lb.innerHTML = h;
+      }
+      lb.classList.add('on');
+    }, landAll);
+    const hold = opts.roll ? 1500 + (luckyCnt ? 500 : 0) : 1300;
+    later(() => ov.classList.add('out'), landAll + hold);
+    later(end, landAll + hold + 450);
     return { sum, faces, luckyCnt };
   }
   // 見るだけ（倍の数だけ増える）
