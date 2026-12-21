@@ -11,7 +11,7 @@
  * アプリを更新した時は、下の CACHE_VERSION の数字を1つ上げてアップロードしてください。
  * 次回起動時に古いキャッシュを破棄して新しいHTMLを取り込みます。
  */
-const CACHE_VERSION = 'v9-f3ba2090';   // ver1.8.1（軽さへの配慮：HTML・CSS・JS とミニゲームを、ファイルごとに分けた版）
+const CACHE_VERSION = 'v9-bdbf9a58';   // ver1.8.1（軽さへの配慮：HTML・CSS・JS とミニゲームを、ファイルごとに分けた版）
 const CACHE_NAME = `edogawa-sugoroku-${CACHE_VERSION}`;
 
 // 【ver1.8.1】画面の骨組み（HTML）と、見た目（CSS）・動き（JS）を分けました。JS・CSS は名前に版（?v=）を付けているので、
@@ -21,12 +21,12 @@ const PRECACHE_URLS = [
   './sugoroku.html',
   './manifest.json',
   './js/vendor/leaflet-1.9.4.js',
-  './css/edo.css?v=1.8.3.7625e4e8',
-  './js/edo-core.js?v=1.8.3.f5a61f6b',
-  './js/edo-ui.js?v=1.8.3.3a77ac8b',
-  './js/edo-sampo.js?v=1.8.3.aeff2a69',
-  './mg/mg-common.css?v=1.8.3.ebb41490',
-  './mg/mg-common.js?v=1.8.3.160c9f76',
+  './css/edo.css?v=1.8.4.7625e4e8',
+  './js/edo-core.js?v=1.8.4.4d340310',
+  './js/edo-ui.js?v=1.8.4.3e4bfea5',
+  './js/edo-sampo.js?v=1.8.4.dfa45224',
+  './mg/mg-common.css?v=1.8.4.5800d5b8',
+  './mg/mg-common.js?v=1.8.4.a5ecd265',
   // データは /data/ に、アイコンは /img/ に置いています
   '../data/sugoroku-data.json',
   '../data/edogawa-places-lite.json',
