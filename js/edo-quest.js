@@ -1,9 +1,12 @@
 /* 江戸川クエスト（試作・検証用メニューから開きます）ver1.8.6 2026-12-28
-   物語『水脈の記憶』の章の順番に、3Dの街を歩いて目的地へ向かいます。
-   ・サイコロで進む（徒歩／ヒロシの軽トラ🚚／親方の船🛥️）
-   ・道路標識のようなナビ（この先 右方向 ◯◯方面です）
+   物語『水脈の記憶』を縦書きの小説として読みながら、章の順番に3Dの街を歩いて目的地へ向かいます。
+   ・✜キーで進む（▲進む・▼戻る・◀▶見回す。押しているあいだ動く。キーボードの矢印キーも可）
+     徒歩／ヒロシの軽トラ🚚／親方の船🛥️。カメラは街の中を進む近さと角度（ピッチ78°）
+   ・道路標識のようなナビ（この先 100m 左方向 ◯◯方面です）
    ・通りすがりの人と話すと「認知度」（北・中央東部・南）が上がり、最後の区長選の票につながる
-   ・目的地で物語・謎解き・ミニゲーム（これまでのミニゲームを練習モードで）
+   ・章の始まりと到着で、data/edogawa.md の本文を縦書き（ルビ・太字つき）で読む → 最後のページで謎解き
+   ・主人公「アキラ」は、プロフィールのニックネームに置きかえます
+   ・ミニゲーム（これまでのミニゲームを練習モードで）
    ・章の順番どおりにしか進めない（ほかのエリアには行けない）
    進み具合は端末に保存（edogawa_quest_proto_v1）。 */
 (function(){
@@ -11,7 +14,6 @@
   const app = window.EdogawaSugoroku; if(!app) return;
   const KEY = 'edogawa_quest_proto_v1';
   const $ = id => document.getElementById(id);
-  const W = ms => new Promise(r => setTimeout(r, window.__EQ_FAST ? 1 : ms));   // 待ち時間（テストでは短く）
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const R = 6371000, rad = d => d * Math.PI / 180;
   function dist(a, b){ const x = rad(b.lng - a.lng) * Math.cos(rad((a.lat + b.lat) / 2)), y = rad(b.lat - a.lat); return Math.sqrt(x * x + y * y) * R; }
@@ -148,19 +150,159 @@
     ]
   };
 
+
   // ---------- 保存 ----------
   const fresh = () => ({ ch:0, d:0, pos:null, mode:'walk', recog:{ north:0, center:0, south:0 }, allies:[], ev:[], talked:0, unlocked:{}, done:false, result:null });
   let S = fresh();
   function load(){ try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && typeof o.ch === 'number') S = Object.assign(fresh(), o); }catch(e){} }
   function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 
+  // ---------- 主人公の名前（ニックネーム。なければアキラ） ----------
+  function heroName(){
+    try{ const p = app.getUserProfile && app.getUserProfile(); const n = String((p && p.nickname) || '').trim(); if(n) return n.slice(0, 8); }catch(e){}
+    return 'アキラ';
+  }
+  const nm = t => String(t == null ? '' : t).split('アキラ').join(heroName());
+
+  // ---------- 小説（data/edogawa.md）を章ごとに ----------
+  let NOVEL = null, NOVEL_P = null;
+  function parseNovel(md){
+    const secs = {}; let key = null;
+    String(md).replace(/\r\n/g, '\n').split('\n').forEach(raw => {
+      const line = raw.trim();
+      const h = /^##\s+(.+)$/.exec(line);
+      if(h && !/^###/.test(line)){
+        const m = /^(第[一二三四五六七八九十]+章|最終章|エピローグ)/.exec(h[1]);
+        key = m ? m[1] : null;
+        if(key){ secs[key] = [{ tag:'h2', text:h[1].trim() }]; }
+        return;
+      }
+      if(!key || !line || line === '---' || line === '***' || line[0] === '>' || line[0] === '|') return;
+      if(line.startsWith('### ')) secs[key].push({ tag:'h3', text:line.slice(4).trim() });
+      else if(/^[-*] /.test(line)) secs[key].push({ tag:'p', text:'・' + line.slice(2).trim() });
+      else secs[key].push({ tag:'p', text:line, indent:!/^[「『（(【［\[“‘―…・　*]/.test(line) });
+    });
+    return secs;
+  }
+  function loadNovel(){
+    if(NOVEL_P) return NOVEL_P;
+    const urls = ['../data/edogawa.md', 'https://shulavan.github.io/data/edogawa.md'];
+    NOVEL_P = (async () => {
+      for(const u of urls){
+        try{
+          const r = await Promise.race([ fetch(u, { cache:'no-cache' }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 8000)) ]);
+          if(r && r.ok){ const t = await r.text(); const s = parseNovel(t); if(Object.keys(s).length >= 5){ NOVEL = s; return NOVEL; } }
+        }catch(e){}
+      }
+      NOVEL = {}; return NOVEL;
+    })();
+    return NOVEL_P;
+  }
+  // 章の本文を前半（出発のとき）と後半（着いたとき）に分けます
+  function chapterParts(c){
+    const sec = NOVEL && NOVEL[c.no];
+    if(!sec || sec.length < 3){
+      const h = [{ tag:'h2', text:c.no + '：' + c.title }];
+      return { a:h.concat([{ tag:'p', text:c.intro, indent:true }]), b:[{ tag:'h3', text:'到着：' + c.to.name }].concat(c.story.map(t => ({ tag:'p', text:t, indent:!/^[「『]/.test(t) }))) };
+    }
+    const head = sec.filter((b, i) => i === 0 || (i === 1 && /^【/.test(b.text)));
+    const body = sec.slice(head.length);
+    const cut = Math.max(1, Math.ceil(body.length * 0.45));
+    return { a:head.concat(body.slice(0, cut)), b:[{ tag:'h3', text:'（つづき）' + c.to.name + 'にて' }].concat(body.slice(cut)) };
+  }
+
+  // ---------- 縦書きの小説モーダル（ルビ・太字） ----------
+  const toFull = s => s.replace(/[!-~]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0xFEE0)).replace(/ /g, '　');
+  const RUBY = /^([一-龠々〆ヶ]+)[（(]([ぁ-んァ-ヶー・]+)[）)]/;
+  // 1つのかたまり（文字・ルビつきの漢字）ずつに分けます。太字（**…**）は印をつけて
+  function atoms(text){
+    const out = []; let bold = false, i = 0; const s = nm(text);
+    while(i < s.length){
+      if(s.startsWith('**', i)){ bold = !bold; i += 2; continue; }
+      const m = RUBY.exec(s.slice(i));
+      if(m){ out.push({ h:'<ruby>' + esc(m[1]) + '<rt>' + esc(m[2]) + '</rt></ruby>', b:bold }); i += m[0].length; continue; }
+      const cp = s.codePointAt(i), ch = String.fromCodePoint(cp);
+      out.push({ h:esc(toFull(ch)), b:bold }); i += ch.length;
+    }
+    return out;
+  }
+  function atomsHtml(a){ let h = '', b = false; a.forEach(x => { if(x.b !== b){ h += x.b ? '<strong>' : '</strong>'; b = x.b; } h += x.h; }); if(b) h += '</strong>'; return h; }
+  const blockHtml = (blk, a, cont) => '<' + blk.tag + (blk.indent && !cont ? ' class="ind"' : '') + '>' + atomsHtml(a) + '</' + blk.tag + '>';
+  let NV = null;   // { pages:[html], i, tail, onEnd }
+  function paginate(blocks){
+    const vc = $('eq-nv-vc'), ms = $('eq-nv-ms');
+    const W = Math.max(120, vc.clientWidth - 4), H = Math.max(120, vc.clientHeight);
+    ms.style.height = H + 'px';
+    const fits = html => { ms.innerHTML = html; return ms.scrollWidth <= W; };
+    const pages = []; let cur = '';
+    blocks.forEach(blk => {
+      if(blk.tag === 'h2' && cur){ pages.push(cur); cur = ''; }
+      let a = atoms(blk.text), cont = false;
+      if(fits(cur + blockHtml(blk, a, cont))){ cur += blockHtml(blk, a, cont); return; }
+      while(a.length){
+        let lo = 1, hi = a.length, best = 0;
+        while(lo <= hi){ const mid = (lo + hi) >> 1; if(fits(cur + blockHtml(blk, a.slice(0, mid), cont))){ best = mid; lo = mid + 1; } else hi = mid - 1; }
+        if(best === 0){ if(cur){ pages.push(cur); cur = ''; continue; } best = 1; }
+        cur += blockHtml(blk, a.slice(0, best), cont);
+        a = a.slice(best); cont = true;
+        if(a.length){ pages.push(cur); cur = ''; }
+      }
+    });
+    if(cur) pages.push(cur);
+    return pages;
+  }
+  // blocks を読んだあと、tail（最後のページ：謎解き・ボタン）を出します
+  // 明朝体（Shippori Mincho）を読みこんでから、ページに分けます（読みこめないときは端末の明朝体）
+  let FONT_P = null;
+  function loadFont(){
+    if(FONT_P) return FONT_P;
+    try{
+      if(!document.getElementById('eq-font')){ const l = document.createElement('link'); l.id = 'eq-font'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;700&display=swap'; document.head.appendChild(l); }
+    }catch(e){}
+    FONT_P = Promise.race([
+      (async () => { try{ await new Promise(r => setTimeout(r, 50)); if(document.fonts){ await document.fonts.load('19px "Shippori Mincho"'); await document.fonts.load('bold 19px "Shippori Mincho"'); } }catch(e){} })(),
+      new Promise(r => setTimeout(r, 2500))
+    ]);
+    return FONT_P;
+  }
+  function openNovel(blocks, tail){
+    const nv = $('eq-nv'); nv.classList.add('show');
+    NV = { pages:[], i:0, tail };
+    $('eq-nv-vc').innerHTML = ''; $('eq-nv-pg').textContent = '';
+    const nvRef = NV;
+    loadFont().then(() => requestAnimationFrame(() => {
+      if(NV !== nvRef) return;
+      NV.pages = paginate(blocks);
+      if(tail) NV.pages.push('__TAIL__');
+      showPage(0);
+    }));
+  }
+  function closeNovel(){ $('eq-nv').classList.remove('show'); NV = null; }
+  function showPage(i){
+    if(!NV) return;
+    i = Math.max(0, Math.min(NV.pages.length - 1, i)); NV.i = i;
+    const vc = $('eq-nv-vc'), pg = NV.pages[i];
+    if(pg === '__TAIL__'){ vc.innerHTML = ''; NV.tail(vc); }
+    else vc.innerHTML = pg;
+    $('eq-nv-pg').textContent = toFull((i + 1) + ' / ' + NV.pages.length);
+    $('eq-nv-hint').style.display = i < NV.pages.length - 1 ? '' : 'none';
+  }
+  const nvNext = () => { if(NV && NV.i < NV.pages.length - 1) showPage(NV.i + 1); };
+  const nvPrev = () => { if(NV && NV.i > 0) showPage(NV.i - 1); };
+  // 縦書きのページに、文とボタンを出す（謎解き・結果）
+  function vPage(vc, html, buttons){
+    vc.innerHTML = html + '<div class="nv-btns">' + buttons.map((b, i) => '<button type="button" class="nv-opt' + (b.cls ? ' ' + b.cls : '') + '" data-i="' + i + '">' + esc(toFull(nm(b.t))) + '</button>').join('') + '</div>';
+    vc.querySelectorAll('.nv-opt').forEach(o => o.onclick = ev => { ev.stopPropagation(); buttons[+o.dataset.i].f(o); });
+  }
+  const vText = t => atomsHtml(atoms(t));
+
   // ---------- 画面 ----------
-  let MAP = null, ME = null, GOAL = null, NPCM = [], ROUTE = null, BUSY = false, OPEN = false, tries = 0;
+  let MAP = null, ME = null, GOAL = null, NPCM = [], ROUTE = null, BUSY = false, OPEN = false, tries = 0, LOOK = 0, HOLD = null, TICK = 0;
   function css(){
     if($('edo-quest-css')) return;
     const st = document.createElement('style'); st.id = 'edo-quest-css';
     st.textContent = `
-#edo-quest{position:fixed;inset:0;z-index:2147482000;background:#0b1530;display:none;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif}
+#edo-quest{position:fixed;inset:0;z-index:2147482000;background:#0b1530;display:none;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;touch-action:none}
 #edo-quest.show{display:block}
 #eq-map{position:absolute;inset:0}
 #eq-map.nomap{background:linear-gradient(#0b1530,#1e3a8a 60%,#e2e8f0)}
@@ -171,18 +313,22 @@
 .eq-sign{position:absolute;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 66px);background:#0f7a3a;border:3px solid #fff;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.4);display:flex;align-items:center;gap:10px;padding:8px 12px}
 .eq-sign .ar{font-size:34px;line-height:1;width:40px;text-align:center}
 .eq-sign .t1{font-size:16px;font-weight:900}.eq-sign .t2{font-size:13px;font-weight:700;color:#dcfce7}.eq-sign .t3{margin-left:auto;font-size:13px;font-weight:900;text-align:right;white-space:nowrap}
-.eq-hud{position:absolute;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 82px);display:flex;gap:6px;flex-wrap:wrap}
-.eq-hud span{background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.4);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}
+.eq-hud{position:absolute;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 142px);display:flex;gap:5px;flex-wrap:wrap;pointer-events:none}
+.eq-hud span{background:rgba(15,23,42,.75);border:1px solid rgba(148,163,184,.4);border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:700}
 .eq-hud b{color:#fde68a}
-.eq-ctrl{position:absolute;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);display:flex;gap:8px}
-.eq-ctrl button{flex:1;height:60px;border-radius:16px;border:0;font-size:14px;white-space:nowrap;padding:0 4px;font-weight:900;color:#fff;background:#2563eb;box-shadow:0 4px 0 #1e40af}
-.eq-ctrl button.go{flex:2;background:#f59e0b;color:#1e293b;box-shadow:0 4px 0 #b45309;font-size:18px}
-.eq-ctrl button.on{background:#0ea5e9;box-shadow:0 4px 0 #0369a1;outline:3px solid #fff}
-.eq-ctrl button:disabled{opacity:.4}
+.eq-modes{position:absolute;left:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);display:flex;flex-direction:column;gap:7px}
+.eq-modes button{width:92px;height:46px;border-radius:14px;border:0;font-size:14px;font-weight:900;color:#fff;background:#2563eb;box-shadow:0 3px 0 #1e40af;white-space:nowrap}
+.eq-modes button.on{background:#0ea5e9;box-shadow:0 3px 0 #0369a1;outline:3px solid #fff}
+.eq-modes button:disabled{opacity:.4}
+.eq-pad{position:absolute;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);width:168px;height:168px;border-radius:50%;background:rgba(15,23,42,.55);border:2px solid rgba(255,255,255,.35)}
+.eq-pad button{position:absolute;width:58px;height:58px;border-radius:14px;border:0;background:#f59e0b;color:#1e293b;font-size:26px;font-weight:900;box-shadow:0 4px 0 #b45309;touch-action:none;-webkit-user-select:none;user-select:none}
+.eq-pad button:active,.eq-pad button.on{transform:translateY(2px);box-shadow:0 2px 0 #b45309;background:#fbbf24}
+.eq-pad .u{left:55px;top:4px}.eq-pad .d{left:55px;bottom:4px}.eq-pad .l{left:4px;top:55px}.eq-pad .r{right:4px;top:55px}
+.eq-pad .c{position:absolute;left:62px;top:62px;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:#fff;text-align:center;line-height:1.1}
 .eq-me{width:54px;height:54px;border-radius:50%;border:4px solid #fff;background:#1e293b;display:flex;align-items:center;justify-content:center;font-size:30px;overflow:hidden;box-shadow:0 4px 12px rgba(0,0,0,.5)}
 .eq-me img{width:100%;height:100%;object-fit:cover}
 .eq-goal{display:flex;flex-direction:column;align-items:center}.eq-goal i{font-style:normal;font-size:34px}.eq-goal b{background:#fff;color:#0f172a;border-radius:8px;padding:2px 8px;font-size:12px;white-space:nowrap}
-.eq-npc{font-size:30px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}.eq-npc.done{opacity:.45}
+.eq-npc{font-size:34px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}.eq-npc.done{opacity:.45}
 .eq-md{position:absolute;inset:0;background:rgba(2,6,23,.55);display:none;align-items:flex-end;justify-content:center;padding:10px;z-index:5}
 .eq-md.show{display:flex}
 .eq-bx{width:100%;max-width:520px;max-height:82vh;overflow:auto;background:#fff;color:#0f172a;border-radius:18px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
@@ -190,12 +336,30 @@
 .eq-bx p{margin:8px 0;line-height:1.7;font-size:14.5px}
 .eq-bx .say{display:flex;gap:10px;align-items:flex-start}.eq-bx .say i{font-style:normal;font-size:40px}
 .eq-bx .opt{display:block;width:100%;text-align:left;margin-top:8px;padding:11px 12px;border-radius:12px;border:2px solid #cbd5e1;background:#f8fafc;font-size:14.5px;font-weight:700;color:#0f172a}
-.eq-bx .opt.ok{border-color:#16a34a;background:#dcfce7}.eq-bx .opt.ng{border-color:#dc2626;background:#fee2e2}
 .eq-bx .btn{display:block;width:100%;margin-top:12px;padding:12px;border-radius:12px;border:0;background:#2563eb;color:#fff;font-size:15px;font-weight:900}
-.eq-bx .btn.sec{background:#e2e8f0;color:#0f172a}.eq-bx .btn.mini{background:#f59e0b;color:#1e293b}
+.eq-bx .btn.sec{background:#e2e8f0;color:#0f172a}
 .eq-bx .bar{height:12px;border-radius:999px;background:#e2e8f0;overflow:hidden;margin:4px 0 10px}.eq-bx .bar i{display:block;height:100%;background:#f59e0b}
-.eq-dice{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font-size:70px;font-weight:900;background:#fff;color:#dc2626;width:110px;height:110px;border-radius:22px;display:none;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:4}
-.eq-dice.show{display:flex}
+/* 縦書きの小説 */
+#eq-nv{position:absolute;inset:0;z-index:8;display:none;background:#f7f4ed;color:#2b2723;font-family:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","MS PMincho",serif}
+#eq-nv.show{display:block}
+#eq-nv .nv-sheet{position:absolute;left:18px;right:18px;top:calc(env(safe-area-inset-top,0px) + 30px);bottom:calc(env(safe-area-inset-bottom,0px) + 40px)}
+#eq-nv-vc,#eq-nv-ms{writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl;text-orientation:upright;font-size:19px;line-height:1.9;letter-spacing:.04em;word-break:break-word;overflow-wrap:break-word}
+#eq-nv-vc{width:100%;height:100%;overflow:hidden;position:relative;z-index:3;pointer-events:none}
+#eq-nv-ms{position:fixed;left:-99999px;top:0;visibility:hidden;width:auto}
+#eq-nv h2{font-size:1.18em;font-weight:700;margin:0 0 0 .9em;border-right:2px solid #7c5c3e;padding-right:.35em;color:#7c5c3e}
+#eq-nv h3{font-size:1.05em;font-weight:700;margin:0 0 0 .6em;color:#7c5c3e}
+#eq-nv p{margin:0 0 0 .45em}#eq-nv p.ind{text-indent:1em}
+#eq-nv rt{font-size:.5em;line-height:1;letter-spacing:0}
+#eq-nv strong{font-weight:700}
+#eq-nv .nv-btns{display:flex;flex-direction:column;align-items:flex-start;gap:.5em;margin-left:.6em}
+#eq-nv .nv-opt{pointer-events:auto;writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl;text-orientation:upright;font-family:inherit;font-size:.92em;line-height:1.5;padding:.6em .35em;border:1.5px solid #7c5c3e;border-radius:8px;background:rgba(124,92,62,.1);color:#7c5c3e;font-weight:700;max-height:100%;align-self:flex-start;height:auto}
+#eq-nv .nv-opt.ok{background:#dcfce7;border-color:#16a34a;color:#166534}#eq-nv .nv-opt.ng{background:#fee2e2;border-color:#dc2626;color:#991b1b}
+#eq-nv .nv-opt.go{background:#7c5c3e;color:#f7f4ed}
+#eq-nv .nv-z{position:absolute;top:0;bottom:0;z-index:2}
+#eq-nv .nv-zl{left:0;width:50%}#eq-nv .nv-zr{right:0;width:50%}
+#eq-nv-pg{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 10px);font-size:12px;opacity:.55;z-index:4;pointer-events:none}
+#eq-nv-hint{position:absolute;left:14px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px);font-size:12px;opacity:.55;z-index:4;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+#eq-nv-x{position:absolute;right:10px;top:calc(env(safe-area-inset-top,0px) + 2px);z-index:5;border:0;background:transparent;color:#7c5c3e;font-size:13px;font-weight:700;padding:6px}
 body.edo-quest-open .edo-hand{display:none!important}`;
     document.head.appendChild(st);
   }
@@ -206,33 +370,52 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     o.innerHTML = `<div id="eq-map"></div>
 <div class="eq-top"><div class="eq-tt" id="eq-tt"></div><button type="button" class="eq-x" id="eq-x" aria-label="閉じる">✕</button></div>
 <div class="eq-sign" id="eq-sign"></div>
-<div class="eq-dice" id="eq-dice"></div>
 <div class="eq-hud" id="eq-hud"></div>
-<div class="eq-ctrl"><button type="button" id="eq-walk">👣徒歩</button><button type="button" id="eq-truck">🚚軽トラ</button><button type="button" id="eq-boat">🛥️船</button><button type="button" class="go" id="eq-go">🎲 進む</button></div>
-<div class="eq-md" id="eq-md"><div class="eq-bx" id="eq-bx"></div></div>`;
+<div class="eq-modes"><button type="button" id="eq-walk">👣徒歩</button><button type="button" id="eq-truck">🚚軽トラ</button><button type="button" id="eq-boat">🛥️船</button></div>
+<div class="eq-pad" id="eq-pad"><button type="button" class="u" data-k="up" aria-label="進む">▲</button><button type="button" class="l" data-k="left" aria-label="左を見る">◀</button><button type="button" class="r" data-k="right" aria-label="右を見る">▶</button><button type="button" class="d" data-k="down" aria-label="戻る">▼</button><div class="c">進む<br>戻る</div></div>
+<div class="eq-md" id="eq-md"><div class="eq-bx" id="eq-bx"></div></div>
+<div id="eq-nv"><div class="nv-sheet"><div id="eq-nv-vc"></div></div><div class="nv-z nv-zl" id="eq-nv-l"></div><div class="nv-z nv-zr" id="eq-nv-r"></div><div id="eq-nv-pg"></div><div id="eq-nv-hint">← 左をタップで次のページ</div><div id="eq-nv-ms"></div></div>`;
     document.body.appendChild(o);
     $('eq-x').onclick = close;
-    $('eq-go').onclick = roll;
     $('eq-walk').onclick = () => setMode('walk');
     $('eq-truck').onclick = () => setMode('truck');
     $('eq-boat').onclick = () => setMode('boat');
+    $('eq-nv-l').onclick = nvNext; $('eq-nv-r').onclick = nvPrev;
+    let sx = 0, sy = 0;
+    $('eq-nv').addEventListener('touchstart', e => { if(e.touches.length === 1){ sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive:true });
+    $('eq-nv').addEventListener('touchend', e => { const t = e.changedTouches[0]; if(!t) return; const dx = t.clientX - sx, dy = t.clientY - sy; if(Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)){ dx > 0 ? nvNext() : nvPrev(); } }, { passive:true });
+    // ✜キー：押しているあいだ進む・戻る・見回す
+    o.querySelectorAll('.eq-pad button').forEach(b => {
+      const k = b.dataset.k;
+      b.addEventListener('pointerdown', e => { e.preventDefault(); try{ b.setPointerCapture(e.pointerId); }catch(_){} holdStart(k, b); });
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => b.addEventListener(t, holdStop));
+      b.addEventListener('contextmenu', e => e.preventDefault());
+    });
     return o;
   }
+  const KEYS = { ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right' };
+  window.addEventListener('keydown', e => {
+    if(!OPEN) return;
+    if(NV){ if(e.key === 'ArrowLeft'){ nvNext(); e.preventDefault(); } else if(e.key === 'ArrowRight'){ nvPrev(); e.preventDefault(); } return; }
+    const k = KEYS[e.key]; if(!k || e.repeat) return; e.preventDefault(); holdStart(k);
+  });
+  window.addEventListener('keyup', e => { if(OPEN && KEYS[e.key]) holdStop(); });
   function modal(html, bind){
-    const m = $('eq-md'), b = $('eq-bx'); b.innerHTML = html; m.classList.add('show'); b.scrollTop = 0;
+    const m = $('eq-md'), b = $('eq-bx'); b.innerHTML = nm(html); m.classList.add('show'); b.scrollTop = 0;
     if(bind) bind(b);
   }
   const unmodal = () => $('eq-md').classList.remove('show');
+  const blocked = () => BUSY || !ROUTE || $('eq-md').classList.contains('show') || !!NV;
   function avatarHtml(){
     let v = '🧑'; try{ const p = app.getUserProfile && app.getUserProfile(); v = (p && (p.avatarValue || p.avatar)) || v; }catch(e){}
     v = String(v);
+    if(ROUTE && segAt(S.d) === 'boat') return '🛥️';
     if(S.mode === 'truck') return '🚚';
-    if(S.mode === 'boat' && ROUTE && segAt(S.d) === 'boat') return '🛥️';
     return /^(https?:|data:|blob:|\.?\/)/.test(v) ? '<img src="' + esc(v) + '" alt="">' : esc(v);
   }
   function hud(){
     const c = CH[S.ch] || CH[CH.length - 1];
-    $('eq-tt').innerHTML = '<small>江戸川クエスト（試作）・' + esc(c.no) + '</small><b>' + esc(c.title) + '</b>';
+    $('eq-tt').innerHTML = '<small>江戸川クエスト（試作）・' + esc(c.no) + '</small><b>' + esc(nm(c.title)) + '</b>';
     const r = S.recog;
     $('eq-hud').innerHTML = '<span>認知度 北 <b>' + r.north + '</b>・中央東部 <b>' + r.center + '</b>・南 <b>' + r.south + '</b></span><span>仲間 <b>' + S.allies.length + '</b></span><span>手がかり <b>' + S.ev.length + '</b></span><span>話した人 <b>' + S.talked + '</b></span>';
     $('eq-truck').disabled = !S.unlocked.truck;
@@ -241,7 +424,6 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
 
   // ---------- 道順 ----------
-  // ROUTE = { pts:[{lat,lng,seg}], cum:[m], total, npcs:[{d,p,e,talk,done}] }
   async function roadPath(a, b){
     try{
       if(typeof app.fetchStreetRouteOSRM === 'function'){
@@ -249,13 +431,12 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         if(Array.isArray(r) && r.length > 1) return r.map(p => ({ lat:+p.lat, lng:+p.lng }));
       }
     }catch(e){}
-    // つながらないときは、まっすぐの線を細かく分けて
     const n = Math.max(2, Math.ceil(dist(a, b) / 60)), o = [];
     for(let i = 0; i <= n; i++) o.push(lerp(a, b, i / n));
     return o;
   }
   async function buildRoute(useBoat){
-    const c = CH[S.ch], from = S.pos || (S.ch === 0 ? P.nishikasaiSta : CH[S.ch - 1].to);
+    const c = CH[S.ch], from = S.ch === 0 ? P.nishikasaiSta : CH[S.ch - 1].to;
     let pts = [];
     if(useBoat && c.boatRoute){
       const bw = c.boatRoute, first = bw[0], last = bw[bw.length - 1];
@@ -263,31 +444,30 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       bw.forEach(p => pts.push({ lat:p.lat, lng:p.lng, seg:'boat' }));
       (await roadPath(last, c.to)).forEach(p => pts.push(Object.assign(p, { seg:'walk' })));
     } else {
-      (await roadPath(from, c.to)).forEach(p => pts.push(Object.assign(p, { seg:S.mode === 'truck' ? 'truck' : 'walk' })));
+      (await roadPath(from, c.to)).forEach(p => pts.push(Object.assign(p, { seg:'walk' })));
     }
     const cum = [0]; for(let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i]));
     const total = cum[cum.length - 1] || 1;
-    // 通りの人：道のりに沿って（船の上には出しません）
     const npcs = [], n = c.camp ? 7 : Math.min(6, Math.max(2, Math.round(total / 450)));
     for(let i = 1; i <= n; i++){
       const d = total * i / (n + 1); const p = at(pts, cum, d);
       if(p.seg === 'boat') continue;
       const ar = areaOf(p), pool = TALK.any.concat(TALK[ar] || []);
-      npcs.push({ d, p:{ lat:p.lat + 0.00008, lng:p.lng + 0.00008 }, e:PEOPLE[(S.ch * 7 + i * 3) % PEOPLE.length], talk:pool[(S.ch * 5 + i) % pool.length], area:ar, done:false });
+      npcs.push({ d, p:{ lat:p.lat + 0.00006, lng:p.lng + 0.00006 }, e:PEOPLE[(S.ch * 7 + i * 3) % PEOPLE.length], talk:pool[(S.ch * 5 + i) % pool.length], area:ar, done:false });
     }
     ROUTE = { pts, cum, total, npcs };
-    S.d = 0; S.pos = { lat:from.lat, lng:from.lng };
+    S.d = 0; S.pos = { lat:from.lat, lng:from.lng }; LOOK = 0;
     save();
   }
   function at(pts, cum, d){
     if(d <= 0) return Object.assign({}, pts[0]);
     for(let i = 1; i < pts.length; i++){
-      if(cum[i] >= d){ const t = (d - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]); const q = lerp(pts[i - 1], pts[i], t); q.seg = pts[i].seg; q.i = i; return q; }
+      if(cum[i] >= d){ const t = (d - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]); const q = lerp(pts[i - 1], pts[i], t); q.seg = pts[i].seg; return q; }
     }
-    const l = pts[pts.length - 1]; return Object.assign({ i:pts.length - 1 }, l);
+    return Object.assign({}, pts[pts.length - 1]);
   }
   const segAt = d => ROUTE ? (at(ROUTE.pts, ROUTE.cum, d).seg || 'walk') : 'walk';
-  function headingAt(d){ const a = at(ROUTE.pts, ROUTE.cum, d), b = at(ROUTE.pts, ROUTE.cum, Math.min(ROUTE.total, d + 25)); return dist(a, b) < 1 ? 0 : bearing(a, b); }
+  function headingAt(d){ const a = at(ROUTE.pts, ROUTE.cum, Math.max(0, d - 5)), b = at(ROUTE.pts, ROUTE.cum, Math.min(ROUTE.total, d + 30)); return dist(a, b) < 1 ? 0 : bearing(a, b); }
 
   // ---------- 標識 ----------
   function sign(){
@@ -296,16 +476,17 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const h0 = headingAt(S.d);
     let turn = null, tdist = 0;
     for(let d = S.d + 20; d < Math.min(ROUTE.total, S.d + 300); d += 15){
-      let df = ((headingAt(d) - h0 + 540) % 360) - 180;
+      const df = ((headingAt(d) - h0 + 540) % 360) - 180;
       if(Math.abs(df) > 35){ turn = df > 0 ? 'right' : 'left'; tdist = d - S.d; break; }
     }
     const seg = segAt(S.d);
-    const ar = left < 40 ? '🏁' : seg === 'boat' ? '🛥️' : turn === 'right' ? '➡️' : turn === 'left' ? '⬅️' : '⬆️';
-    const t1 = left < 40 ? 'まもなく目的地です' : seg === 'boat' ? 'この先 川を進みます' : turn ? 'この先 ' + Math.round(tdist / 10) * 10 + 'm ' + (turn === 'right' ? '右方向' : '左方向') : 'しばらく直進';
+    const ar = left < 30 ? '🏁' : seg === 'boat' ? '🛥️' : turn === 'right' ? '➡️' : turn === 'left' ? '⬅️' : '⬆️';
+    const t1 = left < 30 ? 'まもなく目的地です' : seg === 'boat' ? 'この先 川を進みます' : turn ? 'この先 ' + Math.max(10, Math.round(tdist / 10) * 10) + 'm ' + (turn === 'right' ? '右方向' : '左方向') : 'しばらく直進';
     $('eq-sign').innerHTML = '<div class="ar">' + ar + '</div><div><div class="t1">' + t1 + '</div><div class="t2">' + esc(c.dir) + '方面です</div></div><div class="t3">' + esc(c.to.name) + '<br>あと ' + (left >= 1000 ? (left / 1000).toFixed(1) + 'km' : Math.round(left) + 'm') + '</div>';
   }
 
-  // ---------- 地図 ----------
+  // ---------- 地図（街の中を進む近さと角度） ----------
+  const CAM = { pitch:78, walk:18.4, truck:18.0, boat:17.3 };
   async function ensureMap(){
     if(MAP) return true;
     const box = $('eq-map');
@@ -319,10 +500,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         src.plateau = { type:'vector', tiles:[app.__edoBldgTiles], minzoom:10, maxzoom:16 };
         lay.push({ id:'b', type:'fill-extrusion', source:'plateau', 'source-layer':'bldg', minzoom:13, paint:{ 'fill-extrusion-color':app.__edoBldgColor ? app.__edoBldgColor() : '#64748b', 'fill-extrusion-opacity':.85, 'fill-extrusion-height':['coalesce', ['get', 'measuredHeight'], 0] } });
       }
-      lay.push({ id:'r-halo', type:'line', source:'route', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':'#0f172a', 'line-width':12, 'line-opacity':.6 } });
-      lay.push({ id:'r', type:'line', source:'route', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':['match', ['get', 'seg'], 'boat', '#38bdf8', '#22d3ee'], 'line-width':7, 'line-dasharray':[1.4, .8] } });
+      lay.push({ id:'r-halo', type:'line', source:'route', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':'#0f172a', 'line-width':12, 'line-opacity':.55 } });
+      lay.push({ id:'r', type:'line', source:'route', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':['match', ['get', 'seg'], 'boat', '#38bdf8', '#22d3ee'], 'line-width':8, 'line-dasharray':[1.4, .8] } });
       const c = S.pos || P.nishikasaiSta;
-      MAP = new maplibregl.Map({ container:box, center:[c.lng, c.lat], zoom:17.2, pitch:62, bearing:0, maxPitch:85, attributionControl:false, fadeDuration:0, renderWorldCopies:false, style:{ version:8, sources:src, layers:lay }, pixelRatio:window.EdoQ && EdoQ.mapPR ? EdoQ.mapPR() : undefined });
+      MAP = new maplibregl.Map({ container:box, center:[c.lng, c.lat], zoom:CAM.walk, pitch:CAM.pitch, bearing:0, maxPitch:85, attributionControl:false, fadeDuration:0, renderWorldCopies:false, style:{ version:8, sources:src, layers:lay }, pixelRatio:window.EdoQ && EdoQ.mapPR ? EdoQ.mapPR() : undefined });
       await new Promise(res => { MAP.on('load', res); setTimeout(res, 6000); });
       return true;
     }catch(e){ console.warn('[quest] map', e); MAP = null; box.classList.add('nomap'); return false; }
@@ -343,42 +524,53 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(!MAP || !ROUTE) return;
     const p = at(ROUTE.pts, ROUTE.cum, S.d);
     if(!ME){ const d = document.createElement('div'); d.className = 'eq-me'; ME = new maplibregl.Marker({ element:d, anchor:'center' }).setLngLat([p.lng, p.lat]).addTo(MAP); }
-    ME.getElement().innerHTML = avatarHtml();
+    const h = avatarHtml(); if(ME.__h !== h){ ME.getElement().innerHTML = h; ME.__h = h; }
     ME.setLngLat([p.lng, p.lat]);
-    try{ MAP.easeTo({ center:[p.lng, p.lat], bearing:headingAt(S.d), pitch:62, zoom:S.mode === 'truck' || segAt(S.d) === 'boat' ? 16.4 : 17.2, duration:ease || 0 }); }catch(e){}
+    const z = segAt(S.d) === 'boat' ? CAM.boat : S.mode === 'truck' ? CAM.truck : CAM.walk;
+    try{ MAP.easeTo({ center:[p.lng, p.lat], bearing:(headingAt(S.d) + LOOK + 360) % 360, pitch:CAM.pitch, zoom:z, duration:ease || 0, easing:t => t }); }catch(e){}
   }
 
-  // ---------- 進む ----------
-  function stepM(){
-    const seg = segAt(S.d), base = Math.max(25, ROUTE.total / 42);
-    return seg === 'boat' ? base * 3 : S.mode === 'truck' ? base * 2.5 : base;
+  // ---------- ✜キーで進む ----------
+  const speed = () => segAt(S.d) === 'boat' ? 32 : S.mode === 'truck' ? 20 : 7;   // 0.1秒あたりの m
+  function holdStart(k, b){
+    holdStop();
+    if(blocked()) return;
+    if(b) b.classList.add('on');
+    HOLD = { k, b, t:setInterval(() => act(k), 100) };
+    act(k);
+  }
+  function holdStop(){
+    if(!HOLD) return;
+    clearInterval(HOLD.t); if(HOLD.b) HOLD.b.classList.remove('on'); HOLD = null;
+    save();
+  }
+  function act(k){
+    if(blocked()){ holdStop(); return; }
+    if(k === 'left' || k === 'right'){ LOOK = Math.max(-90, Math.min(90, LOOK + (k === 'left' ? -8 : 8))); paintMe(100); return; }
+    move(k === 'up' ? speed() : -speed());
+  }
+  // 道に沿って m だけ進む（マイナスで戻る）。途中の人・目的地で止まります
+  function move(m){
+    if(!ROUTE) return;
+    let nd = Math.max(0, Math.min(ROUTE.total, S.d + m));
+    let npc = null;
+    if(m > 0){ npc = ROUTE.npcs.find(x => !x.done && x.d > S.d && x.d <= nd); if(npc) nd = npc.d; }
+    if(m > 0 && LOOK) LOOK = LOOK * 0.85;   // 進むと、見回した向きは前に戻っていく
+    S.d = nd; S.pos = at(ROUTE.pts, ROUTE.cum, S.d);
+    paintMe(110); sign(); hud();
+    if(++TICK % 10 === 0) save();
+    if(npc){ holdStop(); return talk(npc); }
+    if(ROUTE.total - S.d < 2){ holdStop(); return arrive(); }
   }
   async function setMode(m){
     if(BUSY) return;
     if(m === 'truck' && !S.unlocked.truck) return;
     if(m === 'boat' && !(S.unlocked.boat && CH[S.ch].boatRoute)) return;
     if(m === S.mode) return;
-    const rebuild = (m === 'boat') !== (S.mode === 'boat');
+    const wasBoat = S.mode === 'boat';
     S.mode = m;
-    if(rebuild && S.d < 1){ BUSY = true; await buildRoute(m === 'boat'); BUSY = false; paintRoute(); }
+    if((m === 'boat') !== wasBoat && S.d < 1){ BUSY = true; await buildRoute(m === 'boat'); BUSY = false; paintRoute(); }
     hud(); paintMe(300); sign(); save();
-  }
-  async function roll(){
-    if(BUSY || !ROUTE) return;
-    BUSY = true; $('eq-go').disabled = true;
-    const n = 1 + Math.floor(Math.random() * 6), dc = $('eq-dice');
-    dc.textContent = '⚀⚁⚂⚃⚄⚅'[n - 1]; dc.classList.add('show');
-    await W(700); dc.classList.remove('show');
-    let goal = Math.min(ROUTE.total, S.d + n * stepM());
-    // 途中に、まだ話していない人がいたら、そこで止まる
-    const npc = ROUTE.npcs.find(x => !x.done && x.d > S.d && x.d <= goal);
-    if(npc) goal = npc.d;
-    const from = S.d, frames = 18;
-    for(let i = 1; i <= frames; i++){ S.d = from + (goal - from) * i / frames; paintMe(window.__EQ_FAST ? 0 : 90); sign(); await W(90); }
-    S.pos = at(ROUTE.pts, ROUTE.cum, S.d); save();
-    BUSY = false; $('eq-go').disabled = false; hud();
-    if(npc) return talk(npc);
-    if(ROUTE.total - S.d < 3) return arrive();
   }
 
   // ---------- 会話 ----------
@@ -391,84 +583,85 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         const c = t.c[+o.dataset.i];
         n.done = true; if(n.el) n.el.classList.add('done');
         S.recog[n.area] += c[1]; S.talked++; save(); hud();
-        modal('<div class="say"><i>' + esc(n.e) + '</i><p>「' + esc(c[2]) + '」</p></div><p>' + (c[1] >= 3 ? '👍 気持ちが伝わった！' : c[1] >= 1 ? '🙂 少し伝わった' : '😶 あまり伝わらなかった') + '　認知度（' + esc(AREA_NAME[n.area]) + '）+' + c[1] + '</p><button type="button" class="btn" id="eq-ok">先へ進む</button>', bb => bb.querySelector('#eq-ok').onclick = () => { unmodal(); if(ROUTE.total - S.d < 3) arrive(); });
+        modal('<div class="say"><i>' + esc(n.e) + '</i><p>「' + esc(c[2]) + '」</p></div><p>' + (c[1] >= 3 ? '👍 気持ちが伝わった！' : c[1] >= 1 ? '🙂 少し伝わった' : '😶 あまり伝わらなかった') + '　認知度（' + esc(AREA_NAME[n.area]) + '）+' + c[1] + '</p><button type="button" class="btn" id="eq-ok">先へ進む</button>', bb => bb.querySelector('#eq-ok').onclick = () => { unmodal(); if(ROUTE.total - S.d < 2) arrive(); });
       });
       b.querySelector('#eq-skip').onclick = () => { n.done = true; if(n.el) n.el.classList.add('done'); unmodal(); };
     });
   }
 
-  // ---------- 章の始まり・到着 ----------
-  function intro(){
+  // ---------- 章の始まり（小説の前半）・到着（後半と謎解き） ----------
+  async function intro(){
     const c = CH[S.ch];
-    const unlock = c.unlock === 'truck' && !S.unlocked.truck ? '<p>🚚 <b>ヒロシの軽トラ</b>に乗れるようになりました（速く進めます）。</p>' : '';
+    const unlockTruck = c.unlock === 'truck' && !S.unlocked.truck;
     if(c.unlock === 'truck') S.unlocked.truck = true;
     save(); hud();
-    modal('<div class="sub">' + esc(c.no) + '</div><h3>' + esc(c.title) + '</h3><p>' + esc(c.intro) + '</p>' + unlock +
-      '<p style="font-size:12.5px;color:#475569">🎲「進む」で目的地へ。途中の人と話すと、そのエリアの認知度が上がります。ほかのエリアへは、章の順番どおりにしか行けません。</p><button type="button" class="btn" id="eq-ok">出発する</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
+    if(c.camp){
+      return modal('<div class="sub">' + esc(c.no) + '</div><h3>' + esc(c.title) + '</h3><p>' + esc(c.intro) + '</p><p style="font-size:12.5px;color:#475569">✜の▲で進む・▼で戻る・◀▶で見回す。通りの人と話すほど、このエリアの票が増えます。</p><button type="button" class="btn" id="eq-ok">出発する</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
+    }
+    await loadNovel();
+    const parts = chapterParts(c);
+    openNovel(parts.a, vc => vPage(vc, '<h3>' + vText(c.intro) + '</h3>' + (unlockTruck ? '<p>' + vText('ヒロシの**軽トラ**に乗れるようになった。') + '</p>' : '') + '<p class="ind">' + vText('✜の▲で進む、▼で戻る、◀▶で見回す。途中の人と話すと、その町の認知度が上がる。') + '</p>',
+      [{ t:'地図へ　出発する', cls:'go', f:() => closeNovel() }]));
   }
-  function arrive(){
+  async function arrive(){
     const c = CH[S.ch], ar = areaOf(c.to);
-    const story = c.story.map(t => '<p>' + esc(t) + '</p>').join('');
     if(c.final) return election();
     if(c.camp){
-      S.recog[ar] += 4; save();
-      return modal('<div class="sub">' + esc(c.no) + '</div><h3>' + esc(c.title) + '</h3>' + story + '<p>📣 演説で認知度（' + esc(AREA_NAME[ar]) + '）+4</p><button type="button" class="btn" id="eq-next">次へ</button>', b => b.querySelector('#eq-next').onclick = next);
+      S.recog[ar] += 4; save(); hud();
+      return modal('<div class="sub">' + esc(c.no) + '</div><h3>' + esc(c.title) + '</h3>' + c.story.map(t => '<p>' + esc(t) + '</p>').join('') + '<p>📣 演説で認知度（' + esc(AREA_NAME[ar]) + '）+4</p><button type="button" class="btn" id="eq-next">次へ</button>', b => b.querySelector('#eq-next').onclick = next);
     }
-    const q = c.quiz;
-    modal('<div class="sub">' + esc(c.no) + '・到着：' + esc(c.to.name) + '</div><h3>' + esc(c.title) + '</h3>' + story +
-      '<hr><p><b>🔍 謎解き</b>　' + esc(q.q) + '</p>' + q.a.map((a, i) => '<button type="button" class="opt" data-i="' + i + '">' + esc(a) + '</button>').join(''), b => {
-      tries = 0;
-      b.querySelectorAll('.opt').forEach(o => o.onclick = () => {
-        const i = +o.dataset.i;
+    await loadNovel();
+    const q = c.quiz, parts = chapterParts(c);
+    tries = 0;
+    openNovel(parts.b, function quiz(vc){
+      vPage(vc, '<h3>' + vText('謎解き') + '</h3><p>' + vText(q.q) + '</p>', q.a.map((a, i) => ({ t:a, f:o => {
         if(i !== q.ok){ o.classList.add('ng'); tries++; return; }
-        o.classList.add('ok');
         const gain = tries ? 3 : 6;
         S.recog[ar] += gain;
         if(!S.ev.includes(q.ev)) S.ev.push(q.ev);
-        (c.allies || []).forEach(a => { if(!S.allies.includes(a)) S.allies.push(a); });
+        (c.allies || []).forEach(x => { if(!S.allies.includes(x)) S.allies.push(x); });
         if(c.unlockAfter === 'boat') S.unlocked.boat = true;
         save(); hud();
-        setTimeout(() => modal('<div class="sub">謎解き成功！</div><p>' + esc(q.exp) + '</p><p>🧩 手がかり「' + esc(q.ev) + '」を手に入れた　認知度（' + esc(AREA_NAME[ar]) + '）+' + gain + '</p>' +
-          ((c.allies || []).length ? '<p>🤝 仲間：' + esc(c.allies.join('・')) + '</p>' : '') +
-          (c.unlockAfter === 'boat' ? '<p>🛥️ <b>親方の船</b>に乗れるようになりました（川のある章で使えます）。</p>' : '') +
-          (c.mini ? '<button type="button" class="btn mini" id="eq-mini">' + esc(c.mini.label) + '（練習）</button>' : '') +
-          '<button type="button" class="btn" id="eq-next">次の章へ</button>', bb => {
-            const m = bb.querySelector('#eq-mini'); if(m) m.onclick = () => mini(c.mini.k);
-            bb.querySelector('#eq-next').onclick = next;
-          }), 500);
-      });
+        const html = '<h3>' + vText('謎解き成功') + '</h3><p class="ind">' + vText(q.exp) + '</p><p class="ind">' + vText('手がかり「' + q.ev + '」を手に入れた。' + AREA_NAME[ar] + 'の認知度が' + gain + '上がった。') + '</p>' +
+          ((c.allies || []).length ? '<p class="ind">' + vText('仲間：**' + c.allies.join('・') + '**') + '</p>' : '') +
+          (c.unlockAfter === 'boat' ? '<p class="ind">' + vText('親方の**船**に乗れるようになった。') + '</p>' : '');
+        const btns = [];
+        if(c.mini) btns.push({ t:c.mini.label.replace(/^\S+\s/, '') + '（ミニゲーム）', f:() => { closeNovel(); mini(c.mini.k); } });
+        btns.push({ t:'次の章へ', cls:'go', f:() => { closeNovel(); next(); } });
+        vPage(vc, html, btns);
+      } })));
     });
   }
   function mini(k){
-    if(typeof app.__edoRunMiniTest !== 'function'){ alert('この版ではミニゲームを開けません'); return; }
+    if(typeof app.__edoRunMiniTest !== 'function'){ alert('この版ではミニゲームを開けません'); return next(); }
     unmodal();
     const o = $('edo-quest'); o.style.display = 'none';
     try{
       app.__edoRunMiniTest(k, { practice:true, onEnd:() => { o.style.display = ''; S.recog[areaOf(CH[S.ch].to)] += 2; save(); hud(); modal('<p>🎮 ミニゲームおつかれさま！ 認知度 +2</p><button type="button" class="btn" id="eq-next">次の章へ</button>', b => b.querySelector('#eq-next').onclick = next); } });
-    }catch(e){ o.style.display = ''; alert('ミニゲームを開けませんでした'); }
+    }catch(e){ o.style.display = ''; alert('ミニゲームを開けませんでした'); next(); }
   }
   async function next(){
-    unmodal();
-    S.pos = { lat:CH[S.ch].to.lat, lng:CH[S.ch].to.lng };
+    unmodal(); closeNovel();
     S.ch++; S.d = 0;
     if(S.mode === 'boat') S.mode = 'walk';
     if(CH[S.ch] && CH[S.ch].camp && S.unlocked.truck) S.mode = 'truck';
     save();
     await startChapter();
   }
-  async function startChapter(){
-    if(S.ch >= CH.length){ return election(); }
+  async function startChapter(keepD){
+    if(S.ch >= CH.length) return election();
     BUSY = true; $('eq-sign').innerHTML = '<div class="ar">⏳</div><div><div class="t1">道を調べています…</div></div>';
     await buildRoute(S.mode === 'boat' && CH[S.ch].boatRoute);
     BUSY = false;
-    paintRoute(); paintMe(0); sign(); hud();
-    intro();
+    if(keepD){ S.d = Math.min(keepD, ROUTE.total); ROUTE.npcs.forEach(n => { if(n.d <= S.d) n.done = true; }); S.pos = at(ROUTE.pts, ROUTE.cum, S.d); }
+    paintRoute(); paintMe(0); sign(); hud(); save();
+    if(!keepD) await intro();
   }
 
   // ---------- 区長選（開票） ----------
   function election(){
     const r = S.recog, A = S.allies.length, E = S.ev.length;
-    // マツモトの固い票（業界・駅前の再開発への期待）。アキラの票は、エリアの認知度（話すほど増えるが、だんだん頭打ち）と仲間・手がかりで決まる
+    // マツモトの固い票（業界・駅前の再開発への期待）。主人公の票は、エリアの認知度（話すほど増えるが、だんだん頭打ち）と仲間・手がかりで決まる
     const per = { north:38000, center:42000, south:36000 };
     let ak = 0, mt = 0; const rows = [];
     Object.keys(per).forEach(k => {
@@ -477,18 +670,21 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       ak += a; mt += m; rows.push([AREA_NAME[k], a, m]);
     });
     const p = 1 / (1 + Math.exp(-(ak - mt) / 12000));
-    const win = Math.random() < p;
+    const win = S.result ? S.result.win : Math.random() < p;
     S.done = true; S.result = { win, ak, mt, p:Math.round(p * 100) }; save();
-    const f = n => Math.round(n / 100) * 100;
+    const f = n => Math.round(n / 100) * 100, me = heroName();
     modal('<div class="sub">投開票の夜</div><h3>江戸川区長選挙 開票結果</h3>' +
       '<p>当選の見込み（認知度・仲間・手がかりから）：<b>' + Math.round(p * 100) + '%</b></p><div class="bar"><i style="width:' + Math.round(p * 100) + '%"></i></div>' +
-      rows.map(x => '<p>' + esc(x[0]) + '：アキラ ' + f(x[1]).toLocaleString() + '票　マツモト ' + f(x[2]).toLocaleString() + '票</p>').join('') +
-      '<p style="font-size:18px"><b>' + (win ? '🎉 アキラ ' + f(ak).toLocaleString() + '票 ― 当選！' : '😢 あと一歩……マツモト ' + f(mt).toLocaleString() + '票') + '</b></p>' +
-      (win ? '<p>ミツキ「ほら、約束の鹿骨の春の花よ！」　カリーム「今夜はみんなに小松菜ナンを振る舞うよ！」</p><p>エピローグ：『ゆう』でカリームがハートの小松菜ナンを差し出す。アーシャ「……はい」。乾杯――江戸川区の新しい朝と、二人の新しい一歩に！</p>'
-           : '<p>街の声が、まだ届ききらなかった。もう一度、通りの人と話してみよう（選挙戦をやり直せます）。</p>') +
-      (win ? '' : '<button type="button" class="btn" id="eq-retry">選挙戦をやり直す（北の陣から）</button>') +
+      rows.map(x => '<p>' + esc(x[0]) + '：' + esc(me) + ' ' + f(x[1]).toLocaleString() + '票　マツモト ' + f(x[2]).toLocaleString() + '票</p>').join('') +
+      '<p style="font-size:18px"><b>' + (win ? '🎉 ' + esc(me) + ' ' + f(ak).toLocaleString() + '票 ― 当選！' : '😢 あと一歩……マツモト ' + f(mt).toLocaleString() + '票') + '</b></p>' +
+      (win ? '<button type="button" class="btn" id="eq-epi">📖 最終章とエピローグを読む</button>' : '<p>街の声が、まだ届ききらなかった。もう一度、通りの人と話してみよう。</p><button type="button" class="btn" id="eq-retry">選挙戦をやり直す（北の陣から）</button>') +
       '<button type="button" class="btn sec" id="eq-reset">最初から遊ぶ</button><button type="button" class="btn sec" id="eq-close">閉じる</button>', b => {
-        const rt = b.querySelector('#eq-retry'); if(rt) rt.onclick = async () => { S.done = false; S.result = null; S.ch = CH.findIndex(c => c.camp); S.pos = { lat:P.hq.lat, lng:P.hq.lng }; S.mode = 'truck'; save(); unmodal(); await startChapter(); };
+        const ep = b.querySelector('#eq-epi'); if(ep) ep.onclick = async () => {
+          await loadNovel(); unmodal();
+          const blocks = (NOVEL['最終章'] || []).concat(NOVEL['エピローグ'] || []);
+          openNovel(blocks.length ? blocks : [{ tag:'h2', text:'エピローグ' }, { tag:'p', text:'乾杯――江戸川区の新しい朝と、二人の新しい一歩に！' }], vc => vPage(vc, '<h3>' + vText('（完）') + '</h3>', [{ t:'結果にもどる', f:() => { closeNovel(); election(); } }, { t:'閉じる', cls:'go', f:() => { closeNovel(); close(); } }]));
+        };
+        const rt = b.querySelector('#eq-retry'); if(rt) rt.onclick = async () => { S.done = false; S.result = null; S.ch = CH.findIndex(c => c.camp); S.mode = S.unlocked.truck ? 'truck' : 'walk'; save(); unmodal(); await startChapter(); };
         b.querySelector('#eq-reset').onclick = async () => { S = fresh(); save(); unmodal(); await startChapter(); };
         b.querySelector('#eq-close').onclick = close;
       });
@@ -502,27 +698,20 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     document.body.classList.add('edo-quest-open');
     try{ app.hideTutorialHands && app.hideTutorialHands(); }catch(e){}
     hud();
+    loadNovel();
     await ensureMap();
     if(S.done && S.result) return election();
     if(S.ch > 0 || S.d > 0){
       modal('<h3>江戸川クエスト（試作）</h3><p>前回の続き：' + esc((CH[S.ch] || {}).no || '') + '「' + esc((CH[S.ch] || {}).title || '') + '」</p><button type="button" class="btn" id="eq-cont">続きから</button><button type="button" class="btn sec" id="eq-new">最初から</button>', b => {
-        b.querySelector('#eq-cont').onclick = async () => { unmodal(); const keep = S.d; await startChapterKeep(keep); };
+        b.querySelector('#eq-cont').onclick = async () => { unmodal(); const keep = S.d; await startChapter(Math.max(0.01, keep)); if(ROUTE.total - S.d < 2) arrive(); };
         b.querySelector('#eq-new').onclick = async () => { S = fresh(); save(); unmodal(); await startChapter(); };
       });
       return;
     }
     await startChapter();
   }
-  async function startChapterKeep(keepD){
-    const pos = S.pos;
-    S.pos = S.ch === 0 ? P.nishikasaiSta : { lat:CH[S.ch - 1].to.lat, lng:CH[S.ch - 1].to.lng };
-    BUSY = true; await buildRoute(S.mode === 'boat' && CH[S.ch].boatRoute); BUSY = false;
-    S.d = Math.min(keepD || 0, ROUTE.total); S.pos = pos || S.pos;
-    ROUTE.npcs.forEach(n => { if(n.d <= S.d) n.done = true; });
-    paintRoute(); paintMe(0); sign(); hud(); save();
-  }
   function close(){
-    unmodal();
+    holdStop(); unmodal(); closeNovel();
     const o = $('edo-quest'); if(o){ o.classList.remove('show'); o.style.display = 'none'; }
     document.body.classList.remove('edo-quest-open');
     OPEN = false; save();
@@ -536,11 +725,12 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(box.querySelector('#edo-dev-quest')) return;
     const ttl = box.querySelector('.edo-dev-ttl'); if(!ttl || !/検証用メニュー/.test(ttl.textContent)) return;
     const b = document.createElement('button'); b.type = 'button'; b.className = 'edo-dev-btn'; b.id = 'edo-dev-quest';
-    b.innerHTML = '🗺 江戸川クエスト（試作）<span class="sub">物語『水脈の記憶』の章の順番に、3Dの街を歩いて進みます（検証中・本番前）</span>';
+    b.innerHTML = '🗺 江戸川クエスト（試作）<span class="sub">物語『水脈の記憶』を縦書きで読みながら、章の順番に3Dの街を歩いて進みます（検証中・本番前）</span>';
     b.onclick = () => { t.classList.remove('show'); open(); };
     const after = box.querySelector('#edo-dev-sampo') || ttl;
     after.insertAdjacentElement('afterend', b);
   }
   setInterval(addMenu, 800);
-  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, route:() => ROUTE, roll, setMode, arrive, election, next, talk };
+  // テスト用：adv(m) は道に沿って m 進む（途中の人・目的地で止まる）
+  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, route:() => ROUTE, adv:m => move(m), setMode, arrive, election, next, talk, novel:() => NV, nvNext, loadNovel, heroName };
 })();
