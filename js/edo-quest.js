@@ -589,7 +589,15 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     return /^(https?:|data:|blob:|\.?\/)/.test(v) ? '<img src="' + esc(v) + '" alt="">' : esc(v);
   }
   // ---------- 双六のプレーヤー（所持金・知力・財力・体力・運）をそのまま使います ----------
-  function me(){ try{ const ps = app.players || []; return ps.find(p => p && !p.isCpu && !p.isRemote) || null; }catch(e){ return null; } }
+  // 自分のプレーヤー（散歩モードと同じ決め方。ロビー中・通信対戦の参加者側は null）
+  function me(){
+    try{
+      const lob = document.getElementById('lobby-screen'); if(lob && !lob.classList.contains('hidden')) return null;
+      if(app.isMultiplayer && !app.isHost && !app.myUid) return null;
+      const ps = app.players || [];
+      return ps.find(r => r && !r.isCpu && !r.remoteHuman && !r.isRemote && (!app.myUid || r.uid === app.myUid)) || null;
+    }catch(e){ return null; }
+  }
   const yen = n => { try{ if(app.formatMoneyMan) return app.formatMoneyMan(n); }catch(e){} return '¥' + Math.round(n).toLocaleString(); };
   const money = () => { const p = me(); return p ? Number(p.money) || 0 : S.money; };
   function syncGame(){ try{ app.updateHUD && app.updateHUD(); }catch(e){} try{ app.saveGameState && app.saveGameState(); }catch(e){} }
@@ -1083,20 +1091,46 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // ---------- 会話・ミニイベント ----------
   // お礼：ヒントがそろうまでは目的地のヒント。そろったあとは、ときどきアイテム（地域振興券・宝くじ・飲食店のタダ券）
   const THANKS = ['あなたみたいな人が区長になってくれたらねえ。応援してるよ！', '江戸川区も、まだまだ捨てたもんじゃないね。', '今度うちにも寄ってってね。お茶くらい出すから。', 'このご恩は忘れないよ。近所のみんなにも話しておくね。', '選挙、がんばってね！ 一票入れるからさ。'];
-  function giveShinko(){ earn(1000); S.items.shinko = (S.items.shinko || 0) + 1; return '<p>🎟️ お礼に<b>地域振興券（1,000円分）</b>をもらった！</p>'; }
+  // 双六・散歩と同じ「江戸川地域振興券」（アイテム coupon・1枚￥100,000分）。双六を遊んでいないときは、散歩と同じく次に双六を遊ぶときに渡ります
+  const SAMPO_ITEMS = 'edogawa_sampo_items_v1', POST_GIFT = 'edogawa_post_gift_v1';
+  function giveShinko(n){
+    n = n || 1; const p = me(); let now = false;
+    if(p){
+      try{ if(app.couponGive){ app.couponGive(p, n); now = true; } else { p.items = p.items || {}; p.items.coupon = Math.min(100, (p.items.coupon | 0) + n); now = true; } }catch(e){}
+      if(now){ try{ app.addLog && app.addLog('🗺 ' + p.name + '：江戸川クエストのお礼に江戸川地域振興券を' + n + '枚もらいました。'); }catch(e){} syncGame(); }
+    }
+    if(!now){ try{ const o = JSON.parse(localStorage.getItem(SAMPO_ITEMS) || '{}') || {}; o.coupon = (o.coupon | 0) + n; localStorage.setItem(SAMPO_ITEMS, JSON.stringify(o)); }catch(e){} }
+    S.items.shinko = (S.items.shinko || 0) + n;
+    return '<p>🎫 お礼に<b>江戸川地域振興券</b>を' + n + '枚もらった！（双六で1枚￥100,000分として不動産の購入などに使えます' + (now ? '' : '。次に双六を遊ぶときに入ります') + '）</p>';
+  }
+  // 双六・散歩と同じ「江戸川ジャンボ宝くじ」。当たりは双六の抽選で決まります
+  function giveLottery(renban, bara){
+    const p = me(); let now = false;
+    if(p && app.lotteryStore){
+      try{
+        const st = app.lotteryStore(p), num = () => String(Math.floor(1e4 + Math.random() * 89990)), tk = [];
+        for(let i = 0; i < renban; i += 10){ const b = num(); for(let j = 0; j < 10 && i + j < renban; j++) tk.push({ type:'連番', number:b + j, gift:true }); }
+        for(let i = 0; i < bara; i++) tk.push({ type:'バラ', number:num() + Math.floor(Math.random() * 10), gift:true });
+        st.tickets = (st.tickets || []).concat(tk); st.renban = (Number(st.renban) || 0) + renban; st.bara = (Number(st.bara) || 0) + bara;
+        st.giftRenban = (Number(st.giftRenban) || 0) + renban; st.giftBara = (Number(st.giftBara) || 0) + bara;
+        now = true;
+        try{ app.addLog && app.addLog('🎁 ' + p.name + '：江戸川クエストのお礼に宝くじ（連番' + renban + '枚・バラ' + bara + '枚）をもらいました。次の購入・抽選の分に入ります。'); }catch(e){}
+        syncGame();
+      }catch(e){}
+    }
+    if(!now){ try{ const o = JSON.parse(localStorage.getItem(POST_GIFT) || 'null') || { renban:0, bara:0 }; o.renban = (o.renban | 0) + renban; o.bara = (o.bara | 0) + bara; localStorage.setItem(POST_GIFT, JSON.stringify(o)); }catch(e){} }
+    S.items.lottery = (S.items.lottery || 0) + renban + bara;
+    return '<p>🎁 お礼に<b>江戸川ジャンボ宝くじ</b>（' + (renban ? '連番' + renban + '枚' : '') + (renban && bara ? '・' : '') + (bara ? 'バラ' + bara + '枚' : '') + '）をもらった！（双六の宝くじに入り、当たりは双六の抽選で決まります' + (now ? '' : '。次に双六を遊ぶときに入ります') + '）</p>';
+  }
   function reward(p){
     if(S.hint < 3){ S.hint++; return '<p>' + esc(hintLine(p)) + '</p><p>🧭 ヒント +1（' + S.hint + '/3）</p>'; }
     const thanks = '<p>「' + esc(THANKS[Math.floor(Math.random() * THANKS.length)]) + '」</p>';
     if(Math.random() < .55) return thanks;
     const k = Math.random();
     if(k < .4) return thanks + giveShinko();
-    if(k < .7){
-      const q = Math.random(), prize = q < .02 ? 100000 : q < .12 ? 3000 : q < .42 ? 300 : 0;
-      if(prize) earn(prize); S.items.lottery = (S.items.lottery || 0) + 1;
-      return thanks + '<p>🎫 お礼に<b>宝くじ</b>をもらった。その場で削ってみると……' + (prize ? '<b>' + prize.toLocaleString() + '円</b>の当たり！' : 'はずれ。残念！') + '</p>';
-    }
+    if(k < .7) return thanks + (Math.random() < .5 ? giveLottery(10, 0) : giveLottery(0, 10));
     const rs = !S.coupon && farEnough((POI_ALL || []).filter(q => q.e === '🍽'), p);
-    if(rs){ S.coupon = { name:rs.name, lat:rs.lat, lng:rs.lng }; return thanks + '<p>🍽 お礼に<b>' + esc(rs.name) + 'のタダ券</b>をもらった！（' + dir8(bearing(p, rs)) + 'へ約' + Math.round(dist(p, rs) / 10) * 10 + 'm・縮小マップに🎫）</p>'; }
+    if(rs){ S.coupon = { name:rs.name, lat:rs.lat, lng:rs.lng }; return thanks + '<p>🍽 お礼に<b>' + esc(rs.name) + 'のタダ券</b>をもらった！（' + dir8(bearing(p, rs)) + 'へ約' + Math.round(dist(p, rs) / 10) * 10 + 'm・縮小マップに🍽）</p>'; }
     return thanks + giveShinko();
   }
   function hintLine(x){
@@ -1166,7 +1200,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       const t = S.task, cp = S.coupon;
       let tgt = null, nm2 = '', what = '';
       if(t){ if(t.type === 'errand' && t.step === 'bring'){ tgt = t.home; nm2 = t.who + 'さんの家'; what = t.what + 'をたのんだ' + t.who + 'さん'; } else { tgt = t.at; nm2 = t.name; what = t.kind + ' ' + t.name; } }
-      else if(cp){ tgt = cp; nm2 = cp.name; what = '🎫 ' + cp.name; }
+      else if(cp){ tgt = cp; nm2 = cp.name; what = '🍽 ' + cp.name; }
       if(!tgt) return done(1, '「このあたりは住みやすいよ。」');
       const d = dist(x, tgt), lm = (POI_ALL || []).filter(p => p.name !== nm2 && dist(p, tgt) < 160 && /🚉|🏣|🏫|🏪|⛩️|🚨|⛲️|🏥|🛒/.test(p.e)).sort((p, q) => dist(p, tgt) - dist(q, tgt))[0];
       const line = d < 40 ? '「' + nm2 + 'なら、もう目の前だよ！」' : '「' + nm2 + '？ ここから' + dir8(bearing(x, tgt)) + 'へ' + Math.max(50, Math.round(d / 50) * 50) + 'mくらい行ったところだよ。' + (lm ? lm.e + '「' + lm.name + '」' + (dist(lm, tgt) < 50 ? 'のすぐそば' : 'の近く') + 'さ。' : '') + '」';
@@ -1354,9 +1388,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const it = [];
     if(S.unlocked.truck) it.push('🚚 ヒロシの軽トラ（ガソリン ' + Math.round(S.fuel) + '%・章ごとに満タン）');
     if(S.unlocked.boat) it.push('🛥️ 親方の船（川のある章で、川の近くで呼べる）');
-    if(S.coupon) it.push('🎫 ' + S.coupon.name + 'のタダ券');
+    if(S.coupon) it.push('🍽 ' + S.coupon.name + 'のタダ券（クエストのみ）');
     if(S.task && S.task.type === 'errand' && S.task.step === 'bring') it.push('📦 ' + S.task.what + '（' + S.task.who + 'に届ける）');
-    modal('<h3>🎒 持ち物</h3><p>💴 ' + esc(yen(money())) + '</p>' + (it.length ? it.map(x => '<p>' + esc(x) + '</p>').join('') : '<p>（まだ何もない）</p>') + '<p>🤝 仲間：' + esc(S.allies.join('・') || 'まだいない') + '</p><p>🧩 手がかり：' + S.ev.length + 'こ</p>' + (S.items.shinko ? '<p>🎟️ もらった地域振興券：' + S.items.shinko + '枚</p>' : '') + (S.items.lottery ? '<p>🎫 もらった宝くじ：' + S.items.lottery + '枚</p>' : '') + (S.task ? '<button type="button" class="btn sec" id="eq-q">用事を<br>やめる</button>' : '') + '<button type="button" class="btn" id="eq-ok">閉じる</button>', b => { b.querySelector('#eq-ok').onclick = unmodal; const q = b.querySelector('#eq-q'); if(q) q.onclick = () => { unmodal(); quitTask(); }; });
+    modal('<h3>🎒 持ち物</h3><p>💴 ' + esc(yen(money())) + '</p>' + (it.length ? it.map(x => '<p>' + esc(x) + '</p>').join('') : '<p>（まだ何もない）</p>') + '<p>🤝 仲間：' + esc(S.allies.join('・') || 'まだいない') + '</p><p>🧩 手がかり：' + S.ev.length + 'こ</p>' + (S.items.shinko ? '<p>🎫 クエストでもらった江戸川地域振興券：' + S.items.shinko + '枚（双六のアイテムに）</p>' : '') + (S.items.lottery ? '<p>🎁 クエストでもらった江戸川ジャンボ宝くじ：' + S.items.lottery + '枚（双六の宝くじに）</p>' : '') + (S.task ? '<button type="button" class="btn sec" id="eq-q">用事を<br>やめる</button>' : '') + '<button type="button" class="btn" id="eq-ok">閉じる</button>', b => { b.querySelector('#eq-ok').onclick = unmodal; const q = b.querySelector('#eq-q'); if(q) q.onclick = () => { unmodal(); quitTask(); }; });
   }
 
   // ---------- 全体の縮小マップ（双六と同じ江戸川区の地図を、ズームせずに区全体で。歩ける範囲・目的地のあたり・いまの場所） ----------
@@ -1406,7 +1440,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const c = CH[S.ch];
     if(S.found || S.hint >= 1) pin(c.to, '🏁', '#16a34a');
     else { ell(hintTarget(), Math.max(HINT_ERR[Math.min(3, S.hint)], 120)); g.fillStyle = 'rgba(22,163,74,.35)'; g.fill(); pin(hintTarget(), '❓', '#16a34a'); }
-    if(S.coupon) pin(S.coupon, '🎫', '#ea580c');
+    if(S.coupon) pin(S.coupon, '🍽', '#ea580c');
     const t = S.task;
     if(t){ if(t.type === 'errand' && t.step === 'bring') pin(t.home, t.who, '#ea580c'); else pin(t.at, t.kind || '📍', '#ea580c'); if(t.type === 'errand' && t.step === 'buy' && t.home) pin(t.home, t.who, '#94a3b8'); }
     const px = X(S.pos.lng), py = Y(S.pos.lat);
@@ -1630,5 +1664,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me };
+  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me };
 })();
