@@ -378,11 +378,10 @@
 .eq-modes button{width:96px;height:42px;border-radius:14px;border:0;font-size:13.5px;font-weight:900;color:#fff;background:#2563eb;box-shadow:0 3px 0 #1e40af;white-space:nowrap}
 .eq-modes button.on{background:#0ea5e9;box-shadow:0 3px 0 #0369a1;outline:3px solid #fff}
 .eq-modes button:disabled{opacity:.4}
-.eq-joy{position:absolute;left:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 20px);width:122px;height:122px;border-radius:50%;background:#121c26a3;border:2px solid rgba(255,255,255,.3);box-shadow:0 12px 35px #0000004d;display:flex;align-items:center;justify-content:center;z-index:6;touch-action:none;-webkit-user-select:none;user-select:none;cursor:pointer}
-.eq-joy:before{content:"✜";font-size:56px;line-height:1;color:#eef7fb;text-shadow:0 2px 8px rgba(0,0,0,.55);pointer-events:none}
-.eq-joy.on{background:#1e3a5fd0}
-.eq-joy i{position:absolute;font-style:normal;font-size:10px;font-weight:800;color:#e2e8f0;opacity:.8;pointer-events:none}
-.eq-joy i.u{top:6px}.eq-joy i.d{bottom:6px}.eq-joy i.l{left:5px}.eq-joy i.r{right:5px}
+.eq-go{position:absolute;left:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:96px;height:96px;border-radius:50%;border:4px solid #fff;background:radial-gradient(circle at 35% 30%,#f87171,#dc2626 60%,#991b1b);color:#fff;font-size:19px;font-weight:900;letter-spacing:.06em;box-shadow:0 8px 22px rgba(127,29,29,.55),0 3px 0 #7f1d1d;z-index:6;touch-action:none;-webkit-user-select:none;user-select:none;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif}
+.eq-go.on{transform:scale(.94);box-shadow:0 3px 10px rgba(127,29,29,.55)}
+.eq-swipe{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 128px);z-index:3;background:rgba(15,23,42,.72);color:#fff;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:800;pointer-events:none;white-space:nowrap;transition:opacity .6s}
+.eq-swipe.off{opacity:0}
 #eq-smoke{position:absolute;inset:0;z-index:7;display:none;align-items:center;justify-content:center;background:rgba(10,14,24,.58);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);color:#fff;font-family:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;text-align:left}
 #eq-smoke.show{display:flex}
 #eq-smoke .a{font-size:26px;font-weight:800;letter-spacing:.06em;text-shadow:0 2px 10px rgba(0,0,0,.6)}#eq-smoke .b{font-size:26px;font-weight:800;letter-spacing:.06em;padding-left:2em;margin-top:.3em;text-shadow:0 2px 10px rgba(0,0,0,.6)}
@@ -401,6 +400,12 @@
 .eq-droning .eq-pp,.eq-droning .eq-poi,.eq-droning .eq-me,.eq-droning .eq-turn,.eq-droning .eq-near{display:none!important}
 .eq-pp .in,.eq-pw .eq-poi{transform:scale(var(--s,1));transform-origin:50% 100%;transition:transform .15s}
 .eq-pp .in{display:inline-block}.eq-pp .dm{position:absolute;left:50%;top:-30px;transform:translateX(-50%);font-size:10.5px;font-weight:900;color:#fff;background:#ea580c;border-radius:999px;padding:1px 6px;white-space:nowrap}
+.eq-req{display:flex;flex-direction:column;align-items:center;cursor:pointer;z-index:2;filter:drop-shadow(0 4px 6px rgba(0,0,0,.5))}
+.eq-req .fc{font-size:64px;line-height:1}
+.eq-req .bb{position:relative;background:#fff;color:#0f172a;border:3px solid #ea580c;border-radius:14px;padding:4px 10px;font-size:15px;font-weight:900;white-space:nowrap;margin-bottom:6px}
+.eq-req .bb b{color:#ea580c;font-size:12px}
+.eq-req .bb:after{content:"";position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);border:8px solid transparent;border-top-color:#ea580c}
+.eq-droning .eq-req{display:none!important}
 .eq-pp{font-size:30px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.55));cursor:pointer}.eq-pp.done{opacity:.5;filter:grayscale(.6)}
 .eq-poi{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.92);border:2px solid #475569;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 2px 6px rgba(0,0,0,.35);cursor:pointer}
 .eq-poi.hot{border-color:#ea580c;box-shadow:0 0 0 3px rgba(234,88,12,.5)}
@@ -464,10 +469,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
 <button type="button" class="eq-near" id="eq-near"></button>
 <div class="eq-modes"><button type="button" id="eq-truck">🚚軽トラ</button><button type="button" id="eq-boat">🛥️船</button><button type="button" id="eq-bag">🎒持ち物</button></div>
 <button type="button" class="eq-turn l" id="eq-turnL">⬅️<small></small></button><button type="button" class="eq-turn r" id="eq-turnR">➡️<small></small></button>
-<div class="eq-joy" id="eq-joy" aria-label="✜ 上：進む 下：戻る 左右：向きを変える"><i class="u">進む</i><i class="d">戻る</i><i class="l">左へ</i><i class="r">右へ</i></div>
+<button type="button" class="eq-go" id="eq-go" aria-label="前進（押しているあいだ進む）">前進</button><div class="eq-swipe" id="eq-swipe">↔ 左右にスワイプで向きを変える</div>
 <div id="eq-smoke"></div><div id="eq-drone"></div>
 <div class="eq-md" id="eq-md"><div class="eq-bx" id="eq-bx"></div></div>
-<div id="eq-nv"><div id="eq-nv-title"></div><div class="nv-sheet"><div id="eq-nv-vc"></div></div><div id="eq-nv-h"></div><div class="nv-z nv-zl" id="eq-nv-l"></div><div class="nv-z nv-zr" id="eq-nv-r"></div><div id="eq-nv-pg"></div><div id="eq-nv-hint"></div><div class="eq-joy" id="eq-nv-joy" aria-label="✜ 左：次のページ 右：前のページ"><i class="l">次へ</i><i class="r">前へ</i></div><div id="eq-nv-ms"></div><div id="eq-win"><div class="wb" id="eq-wb"></div></div></div>`;
+<div id="eq-nv"><div id="eq-nv-title"></div><div class="nv-sheet"><div id="eq-nv-vc"></div></div><div id="eq-nv-h"></div><div class="nv-z nv-zl" id="eq-nv-l"></div><div class="nv-z nv-zr" id="eq-nv-r"></div><div id="eq-nv-pg"></div><div id="eq-nv-hint"></div><button type="button" class="eq-go" id="eq-nv-go" aria-label="次のページ">次頁</button><div id="eq-nv-ms"></div><div id="eq-win"><div class="wb" id="eq-wb"></div></div></div>`;
     document.body.appendChild(o);
     $('eq-x').onclick = close;
     $('eq-truck').onclick = () => toggleTruck();
@@ -483,16 +488,28 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     let sx = 0, sy = 0;
     $('eq-nv').addEventListener('touchstart', e => { if(e.touches.length === 1){ sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive:true });
     $('eq-nv').addEventListener('touchend', e => { const t = e.changedTouches[0]; if(!t) return; const dx = t.clientX - sx, dy = t.clientY - sy; if(Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)){ dx > 0 ? nvNext() : nvPrev(); } }, { passive:true });
-    const dirOf = (j, e) => { const r = j.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2); if(Math.hypot(dx, dy) < 10) return null; return Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down'); };
-    const joy = $('eq-joy'); let jd = null;
-    joy.addEventListener('pointerdown', e => { e.preventDefault(); try{ joy.setPointerCapture(e.pointerId); }catch(_){} jd = dirOf(joy, e); joy.classList.add('on'); if(jd) holdStart(jd); });
-    joy.addEventListener('pointermove', e => { if(!joy.classList.contains('on')) return; const d = dirOf(joy, e); if(d && d !== jd){ jd = d; holdStart(d); } });
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => joy.addEventListener(t, () => { joy.classList.remove('on'); jd = null; holdStop(); }));
-    joy.addEventListener('contextmenu', e => e.preventDefault());
-    const nj = $('eq-nv-joy');
-    nj.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); const d = dirOf(nj, e); nj.classList.add('on'); if(d === 'left') nvNext(); else if(d === 'right') nvPrev(); });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => nj.addEventListener(t, () => nj.classList.remove('on')));
-    nj.addEventListener('click', e => e.stopPropagation());
+    // 前進：赤い◯を押しているあいだ進みます
+    const go = $('eq-go');
+    go.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); try{ go.setPointerCapture(e.pointerId); }catch(_){} go.classList.add('on'); holdStart('up'); });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => go.addEventListener(t, () => { go.classList.remove('on'); holdStop(); }));
+    go.addEventListener('contextmenu', e => e.preventDefault());
+    // 次頁
+    const ng = $('eq-nv-go');
+    ng.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); ng.classList.add('on'); nvNext(); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => ng.addEventListener(t, () => ng.classList.remove('on')));
+    ng.addEventListener('click', e => e.stopPropagation());
+    // 地図：左右にスワイプして向きを変える（指を左へすべらせると右を向きます。ストリートビューと同じ）
+    const mp = $('eq-map'); let sw = null;
+    mp.addEventListener('pointerdown', e => { if(e.button > 0) return; sw = { x:e.clientX, y:e.clientY, h:S.head || 0, drag:false, id:e.pointerId }; });
+    mp.addEventListener('pointermove', e => {
+      if(!sw || e.pointerId !== sw.id || blocked()) return;
+      const dx = e.clientX - sw.x;
+      if(!sw.drag && Math.abs(dx) > 10){ sw.drag = true; mp.__drag = true; try{ mp.setPointerCapture(e.pointerId); }catch(_){} }
+      if(sw.drag){ S.head = ((sw.h - dx * .35) % 360 + 360) % 360; paintMe(0); $('eq-swipe').classList.add('off'); }
+    });
+    const swEnd = e => { if(sw && sw.drag){ e.preventDefault(); e.stopPropagation(); save(); setTimeout(() => { mp.__drag = false; }, 80); } sw = null; };
+    mp.addEventListener('pointerup', swEnd); mp.addEventListener('pointercancel', () => { sw = null; });
+    mp.addEventListener('click', e => { if(mp.__drag){ e.stopPropagation(); } }, true);
     return o;
   }
   const KEYS = { ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right' };
@@ -583,6 +600,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const c = CH[S.ch];
     setArrow('eq-arrow', hintTarget());
     setArrow('eq-tarrow', S.task ? S.task.at : null);
+    try{ const ml = $('eq-minimap').getBoundingClientRect().left; if(ml > 0) $('eq-navt').style.maxWidth = Math.max(80, Math.round(ml - (S.task ? 148 : 92))) + 'px'; }catch(e){}
     const lv = Math.min(3, S.hint);
     $('eq-navt').innerHTML = '<b>' + esc(c.to.name) + '</b><br>' + (S.found ? 'もうすぐそこ！' : ['このあたりの人に聞いてみよう', 'だいたい' + dir8(bearing(S.pos, hintTarget())) + 'のほう', '近くまで来ているはず', 'ヒントがそろった！'][lv]);
   }
@@ -914,7 +932,17 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       d.addEventListener('click', ev => { ev.stopPropagation(); tapPoi(p); }); p.el = d;
       MARKS.push(new maplibregl.Marker({ element:d, anchor:'center' }).setLngLat([p.lng, p.lat]).addTo(MAP));
     });
+    // 用事をたのんだ人は、遠くからでも大きく見えるように（吹き出しつき）
+    const tk = S.task;
+    if(tk && tk.type === 'errand' && tk.home){
+      const d = document.createElement('div'); d.className = 'eq-req';
+      d.innerHTML = '<span class="bb">🗨️ ' + esc(tk.what) + 'を！<b></b></span><span class="fc">' + esc(tk.who) + '</span>';
+      d.addEventListener('click', ev => { ev.stopPropagation(); errandCheck(); if(S.task) toast(tk.step === 'buy' ? tk.who + '「' + tk.what + '、お願いね！ ' + tk.kind + tk.name + 'で買えるわ」' : 'もっと近づいて渡そう'); });
+      TASKM = { el:d, p:tk.home };
+      MARKS.push(new maplibregl.Marker({ element:d, anchor:'bottom' }).setLngLat([tk.home.lng, tk.home.lat]).addTo(MAP));
+    } else TASKM = null;
     PEOPLE_NOW.forEach(x => {
+      if(tk && tk.type === 'errand' && x.id === tk.id) return;
       const d = document.createElement('div'); d.className = 'eq-pp' + (S.seen[x.id] ? ' done' : '') + (!S.seen[x.id] && x.role !== 'hint' && x.role !== 'chat' ? ' ev' : ''); d.style.position = 'relative'; d.innerHTML = '<span class="in">' + x.face + '</span>' + (!S.seen[x.id] && x.role !== 'hint' && x.role !== 'chat' ? '<span class="dm">！</span>' : '');
       d.addEventListener('click', ev => { ev.stopPropagation(); if(dist(x, S.pos) < 45) talk(x); else toast('もう少し近づいて、話しかけてみよう'); });
       x.el = d;
@@ -923,8 +951,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     scaleMarks();
   }
   // 遠近がわかるように：近いほど大きく、遠い人は小さく薄く（170m より先の人は出しません）。用事のある人には距離を出します
+  let TASKM = null;
   function scaleMarks(){
     if(!S.pos) return;
+    if(TASKM){ const b = TASKM.el.querySelector('.bb b'); if(b) b.textContent = ' ' + Math.round(dist(TASKM.p, S.pos)) + 'm'; }
     const sc = d => Math.max(.5, Math.min(1.5, 1.55 - d / 110));
     PEOPLE_NOW.forEach(x => { if(!x.el) return; const d = dist(x, S.pos); x.el.style.display = d > 170 ? 'none' : ''; x.el.style.setProperty('--s', sc(d)); x.el.style.opacity = d > 110 ? .65 : ''; const dm = x.el.querySelector('.dm'); if(dm) dm.textContent = '！' + Math.round(d) + 'm'; });
     POI_NOW.forEach(p => { if(!p.el) return; const d = dist(p, S.pos); p.el.style.setProperty('--s', sc(d) * .9); p.el.style.opacity = d > 200 ? .55 : ''; });
@@ -962,7 +992,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       if(r === 'out'){ toast('この先は、まだ行けません（章が進むと行けるようになります）'); holdStop(); return; }
       if(r === 'dead'){
         if(routeAdd(S.pos, offsetP(S.pos, S.head, 450), true)) toast('この先の道を調べています…');
-        else toast('この先は道がありません。◀▶で向きを変えよう');
+        else toast('この先は道がありません。左右にスワイプして向きを変えよう');
         holdStop(); paintMe(100); return;
       }
       afterMove(m);
@@ -1313,7 +1343,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     s.innerHTML = '<div><div class="a">' + esc(name) + '</div><div class="b">へ向かおう！</div><div class="c">町の人に話しかけて、場所のヒントを集めよう</div></div>';
     s.classList.add('show');
     clearTimeout(s._t);
-    const off = () => { s.classList.remove('show'); s.onclick = null; nearCheck(); };
+    const off = () => { s.classList.remove('show'); s.onclick = null; nearCheck(); const h = $('eq-swipe'); h.classList.remove('off'); clearTimeout(h._t); h._t = setTimeout(() => h.classList.add('off'), 7000); };
     s.onclick = off; s._t = setTimeout(off, window.__EQ_FAST ? 1 : 3200);
   }
   async function arrive(){
