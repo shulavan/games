@@ -981,6 +981,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const take = c => { if(!best || c.pri > best.pri || (c.pri === best.pri && c.d < best.d)) best = c; };
     PEOPLE_NOW.forEach(x => { const d = dist(x, S.pos); if(d < 30 && !S.seen[x.id]) take({ pri:2, d, cls:'talk', t:x.face + ' 話しかける', f:() => talk(x) }); });
     POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 55){ const h = isHot(p); take({ pri:h ? 3 : 1, d, cls:h ? 'hot' : '', t:p.e + ' ' + p.name + (h ? (p.e === '🚉' ? '（電車に乗る）' : p.e === '🚏' ? '（バスに乗る）' : '') : ''), f:() => tapPoi(p) }); } });
+    const tk = S.task;
+    if(tk && tk.type === 'escort' && dist(S.pos, tk.at) < 45) take({ pri:8, d:0, cls:'hot', t:'🏥 ' + tk.who + 'を' + tk.name + 'へ（到着）', f:() => finishTask() });
+    if(tk && tk.type === 'errand' && tk.step === 'bring' && dist(S.pos, tk.home) < 40) take({ pri:8, d:0, cls:'hot', t:'📦 ' + tk.who + 'に' + tk.what + 'を渡す', f:() => errandCheck() });
     const c = CH[S.ch];
     if(dist(S.pos, c.to) < 70 && (S.found || S.hint >= 1)) take({ pri:9, d:0, cls:'hot', t:'🏁 ' + c.to.name + 'に入る', f:() => arrive() });
     NEAR = best;
@@ -1032,7 +1035,6 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(S.truckOn){ S.fuel = Math.max(0, S.fuel - Math.abs(m) / 40); if(S.fuel <= 0){ S.truckOn = false; toast('軽トラのガソリンが切れた！'); } }
     const c = CH[S.ch];
     if(!S.found && dist(S.pos, c.to) < (S.hint >= 2 ? 160 : S.hint >= 1 ? 100 : 60)){ S.found = true; paintGoal(); showDest(c.to); toast('🏁 ' + c.to.name + 'を見つけた！'); }
-    if(S.task && S.task.type === 'escort' && dist(S.pos, S.task.at) < 60){ holdStop(); finishTask(); }
     paintMe(110); hud();
     if(++TICK % 12 === 0){ save(); rebuild(); }
   }
@@ -1069,9 +1071,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     }
     if(x.role === 'sick'){
       if(S.task) return done(1, '「うう……具合が悪くて……。（ほかの人を手伝っているなら、あとで大丈夫……）」');
-      const h = (POI_ALL || []).filter(p => p.e === '🏥' || p.e === '🩺').sort((p, q) => dist(p, x) - dist(q, x))[0];
+      const h = farEnough((POI_ALL || []).filter(p => p.e === '🏥' || p.e === '🩺'), x);
       if(!h) return done(1, '「少し休めば大丈夫……ありがとう」');
-      return modal('<div class="say"><i>' + x.face + '</i><p>「うう……朝から熱っぽくて、めまいが……。病院まで、連れていってもらえませんか……」</p></div><p>いちばん近い病院：🏥 <b>' + esc(h.name) + '</b>（' + Math.round(dist(h, x)) + 'm）</p><button type="button" class="btn" id="eq-yes">肩を貸して、病院へ連れていく</button><button type="button" class="btn sec" id="eq-no">救急に電話するよう伝える</button>', b => {
+      return modal('<div class="say"><i>' + x.face + '</i><p>「うう……朝から熱っぽくて、めまいが……。病院まで、連れていってもらえませんか……」</p></div><p>かかりつけの病院：🏥 <b>' + esc(h.name) + '</b>（' + Math.round(dist(h, x)) + 'm）</p><button type="button" class="btn" id="eq-yes">肩を貸して、病院へ連れていく</button><button type="button" class="btn sec" id="eq-no">救急に電話するよう伝える</button>', b => {
         b.querySelector('#eq-yes').onclick = () => { S.task = { type:'escort', who:x.face, id:x.id, at:{ lat:h.lat, lng:h.lng }, name:h.name, kind:'🏥', area:ar }; S.seen[x.id] = 1; save(); unmodal(); hud(); nav(); toast('🏥 ' + h.name + 'へ連れていこう（オレンジの矢印）'); rebuild(true); };
         b.querySelector('#eq-no').onclick = () => { unmodal(); done(1, '「ありがとう……電話してみます」'); };
       });
@@ -1079,9 +1081,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(x.role === 'errand'){
       if(S.task) return done(1, '「あら、ほかの用事の途中？ 気にしないで。」');
       const e = ERRANDS[x.seed % ERRANDS.length];
-      const shop = (POI_ALL || []).filter(p => p.e === e.shop).sort((p, q) => dist(p, x) - dist(q, x))[0];
+      const shop = farEnough((POI_ALL || []).filter(p => p.e === e.shop), x);
       if(!shop) return done(1, '「なんとかするわ、ありがとう」');
-      return modal('<div class="say"><i>' + x.face + '</i><p>「' + esc(e.line) + '」</p></div><p>近くの' + e.shop + ' <b>' + esc(shop.name) + '</b>で <b>' + esc(e.what) + '</b>（' + e.price + '円）を買ってきてあげよう。</p><button type="button" class="btn" id="eq-yes">まかせてください！</button><button type="button" class="btn sec" id="eq-no">ごめんなさい、急いでいて</button>', b => {
+      return modal('<div class="say"><i>' + x.face + '</i><p>「' + esc(e.line) + '」</p></div><p>' + e.shop + ' <b>' + esc(shop.name) + '</b>で <b>' + esc(e.what) + '</b>（' + e.price + '円）を買ってきてあげよう。</p><button type="button" class="btn" id="eq-yes">まかせてください！</button><button type="button" class="btn sec" id="eq-no">ごめんなさい、急いでいて</button>', b => {
         b.querySelector('#eq-yes').onclick = () => { S.task = { type:'errand', step:'buy', who:x.face, id:x.id, home:{ lat:x.lat, lng:x.lng }, at:{ lat:shop.lat, lng:shop.lng }, name:shop.name, kind:e.shop, what:e.what, price:e.price, area:ar }; S.seen[x.id] = 1; save(); unmodal(); hud(); nav(); toast(e.shop + ' ' + shop.name + 'へ'); rebuild(true); };
         b.querySelector('#eq-no').onclick = () => { unmodal(); done(0, '「そう……気にしないで」'); };
       });
@@ -1097,6 +1099,12 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     modal('<div class="say"><i>' + x.face + '</i><p>「' + esc(t.s) + '」</p></div>' + t.c.map((o, i) => '<button type="button" class="opt" data-i="' + i + '">' + esc(o[0]) + '</button>').join(''), b => {
       b.querySelectorAll('.opt').forEach(o => o.onclick = () => { const a = t.c[+o.dataset.i]; done(a[1], '「' + esc(a[2]) + '」'); });
     });
+  }
+  // 行き先は、すぐ着いてしまわないよう 150m〜900m 先から（なければ 80m より先、それもなければいちばん近い所）
+  function farEnough(list, x){
+    const L = list.filter(p => inArea(p)).map(p => ({ p, d:dist(p, x) })).sort((a, b) => a.d - b.d);
+    const f = L.find(o => o.d >= 150 && o.d <= 900) || L.find(o => o.d >= 80) || L[0];
+    return f ? f.p : null;
   }
   function taskText(t){
     if(t.type === 'escort') return t.who + ' を 🏥 ' + t.name + ' へ連れていこう';
@@ -1118,7 +1126,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const d = dist(p, S.pos), c = CH[S.ch];
     if(d > 60) return toast(p.e + ' ' + p.name + '（' + Math.round(d) + 'm先）');
     const t = S.task;
-    if(t && t.type === 'escort' && p.e === t.kind && p.name === t.name) return finishTask();
+    if(t && t.type === 'escort' && p.e === t.kind && p.name === t.name){ if(d <= 45) return finishTask(); return toast(t.who + '「あと' + Math.round(d) + 'mです……」'); }
     // 用事：お店で買う → 届ける
     if(t && t.type === 'errand' && t.step === 'buy' && p.e === t.kind && p.name === t.name){
       if(money() < t.price) return modal('<p>お金が足りない……（' + t.price + '円）</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
@@ -1143,7 +1151,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // 用事の「届ける」：本人の近くに行くと渡せます
   function errandCheck(){
     const t = S.task;
-    if(t && t.type === 'errand' && t.step === 'bring' && dist(S.pos, t.home) < 35){
+    if(t && t.type === 'errand' && t.step === 'bring' && dist(S.pos, t.home) < 40){
       S.task = null; S.helped++; S.recog[t.area] += 4; earn(t.price + 200); const up = S.hint < 3; if(up) S.hint++; const sl = statLine([stat('luck', 2), stat('wealth', 1)]); save(); hud(); nav(); rebuild(true);
       modal('<div class="say"><i>' + t.who + '</i><p>「まあ、本当に買ってきてくれたの！ ありがとう。これ、お代とほんの気持ち。それとね――」</p></div><p>' + esc(hintLine(S.pos)) + '</p><p>🤝 人助け！ 認知度 +4・' + (t.price + 200) + '円' + (up ? '・🧭 ヒント +1' : '') + '</p>' + sl + '<button type="button" class="btn" id="eq-ok">どういたしまして</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
     }
@@ -1315,7 +1323,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(!MAP){ return; }
     $('edo-quest').classList.add('eq-droning');
     const dr = $('eq-drone');
-    dr.innerHTML = '<span><b class="rec">● REC</b>🚁 ドローン撮影：目的地 ' + esc(c.to.name.replace(/『(.+?)』/g, '「$1」')) + '</span>'; dr.classList.add('show');
+    dr.innerHTML = '';
     const W = ms => new Promise(r => setTimeout(r, window.__EQ_FAST ? 1 : ms));
     try{
       MAP.jumpTo({ center:[c.to.lng, c.to.lat], zoom:17.4, pitch:62, bearing:0 });
@@ -1479,7 +1487,6 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   app.openEdoQuest = open;
   // 届ける用事は、歩くたびに確かめます
-  setInterval(() => { if(OPEN && S.pos && !blocked()) errandCheck(); }, 500);
 
   // ---------- 検証用メニューに「江戸川クエスト」 ----------
   function addMenu(){
