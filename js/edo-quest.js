@@ -302,7 +302,7 @@
     }
   }
   // 小説のページの上部3分の1に、章の絵（img/quest/ch-◯◯.svg）。まだ絵のない章は仮で「ゆう」
-  const CH_ART = { 第一章:['ch-yu', '50% 45%'], 第二章:['ch-gyosen', '50% 50%'], 第三章:['ch-india', '50% 40%'], 第四章:['ch-yaoya', '50% 35%'], 第五章:['ch-yu', '50% 45%'], 第六章:['ch-tower', '50% 22%'] };
+  const CH_ART = { 第一章:['ch-yu', '50% 45%'], 第二章:['ch-gyosen', '50% 50%'], 第三章:['ch-india', '50% 40%'], 第四章:['ch-yaoya', '50% 35%'], 第五章:['ch-yu', '50% 45%'], 第六章:['ch-tower', '50% 22%'], 第七章:['ch-boat', '50% 18%'], 第八章:['ch-kingyo', '50% 45%'], 第九章:['ch-flower', '50% 25%'], 第十章:['ch-wheel', '50% 38%'] };
   const chArt = no => CH_ART[no] || ['ch-yu', '50% 45%'];
   function openNovel(spec){
     const nv = $('eq-nv'); nv.classList.add('show'); nvTheme(true);
