@@ -362,9 +362,10 @@
 .eq-arrow.task{background:rgba(234,88,12,.95);width:48px;height:48px}.eq-arrow.task i{font-size:26px}
 .eq-navt{background:rgba(15,23,42,.82);border-radius:10px;padding:5px 9px;font-size:12px;font-weight:700;max-width:190px;line-height:1.45}
 .eq-navt b{color:#fde68a}
-.eq-mini{position:absolute;right:10px;top:calc(env(safe-area-inset-top,0px) + 62px);width:112px;height:112px;border-radius:14px;background:rgba(15,23,42,.85);border:2px solid rgba(255,255,255,.5);z-index:3;overflow:hidden;transition:width .2s,height .2s}
-.eq-mini.big{width:min(92vw,360px);height:min(92vw,360px)}
-.eq-mini canvas{width:100%;height:100%;display:block}
+.eq-mini{position:absolute;right:10px;top:calc(env(safe-area-inset-top,0px) + 62px);width:92px;aspect-ratio:832/1267;border-radius:12px;background:#0f172a;border:2px solid rgba(56,189,248,.6);box-shadow:0 8px 24px rgba(0,0,0,.45);z-index:3;overflow:hidden;transition:width .2s}
+.eq-mini.big{width:min(66vw,calc((100vh - 150px) * 832 / 1267),420px);z-index:7}
+.eq-mini img,.eq-mini canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.eq-mini img{object-fit:fill}.eq-mini.noimg img{display:none}
 .eq-hud{position:absolute;left:10px;right:130px;top:calc(env(safe-area-inset-top,0px) + 134px);display:flex;gap:5px;flex-wrap:wrap;pointer-events:none;z-index:3}
 .eq-hud span{background:rgba(15,23,42,.75);border:1px solid rgba(148,163,184,.4);border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:700}
 .eq-hud b{color:#fde68a}
@@ -451,7 +452,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     o.innerHTML = `<div id="eq-map"></div>
 <div class="eq-top"><div class="eq-tt" id="eq-tt"></div><button type="button" class="eq-x" id="eq-x" aria-label="閉じる">✕</button></div>
 <div class="eq-nav"><div class="eq-arrow" id="eq-arrow"><i>⬆</i></div><div class="eq-arrow task" id="eq-tarrow" style="display:none"><i>⬆</i></div><div class="eq-navt" id="eq-navt"></div></div>
-<div class="eq-mini" id="eq-minimap"><canvas id="eq-mc" width="360" height="360"></canvas></div>
+<div class="eq-mini" id="eq-minimap"><img id="eq-mimg" alt="江戸川区のちず" referrerpolicy="no-referrer" src="${MINI_IMG}"><canvas id="eq-mc"></canvas></div>
 <div class="eq-hud" id="eq-hud"></div>
 <div class="eq-task" id="eq-task"></div>
 <button type="button" class="eq-near" id="eq-near"></button>
@@ -466,7 +467,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     $('eq-boat').onclick = () => boatMenu();
     $('eq-bag').onclick = () => bag();
     $('eq-near').onclick = () => { if(NEAR) NEAR.f(); };
-    $('eq-minimap').onclick = () => { $('eq-minimap').classList.toggle('big'); drawMini(); };
+    $('eq-minimap').onclick = () => { $('eq-minimap').classList.toggle('big'); setTimeout(drawMini, 220); };
+    $('eq-mimg').addEventListener('error', () => { $('eq-minimap').classList.add('noimg'); drawMini(); });
+    $('eq-mimg').addEventListener('load', drawMini);
     $('eq-nv-l').onclick = nvNext; $('eq-nv-r').onclick = nvPrev;
     let sx = 0, sy = 0;
     $('eq-nv').addEventListener('touchstart', e => { if(e.touches.length === 1){ sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive:true });
@@ -556,6 +559,138 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     $('eq-navt').innerHTML = '<b>' + esc(c.to.name) + '</b><br>' + (S.found ? 'もうすぐそこ！' : ['このあたりの人に聞いてみよう', 'だいたい' + dir8(bearing(S.pos, hintTarget())) + 'のほう', '近くまで来ているはず', 'ヒントがそろった！'][lv]);
   }
 
+  // ---------- 道（国土地理院ベクトルタイルの道路中心線 RdCL から、歩ける道のつながりを作ります） ----------
+  const GSI_BV = 'https://cyberjapandata.gsi.go.jp/xyz/experimental_bvmap/{z}/{x}/{y}.pbf';
+  const RN = { nodes:[], cell:new Map(), seg:new Map() };
+  const NC = 0.00003, SC = 0.0006;
+  let ON = null;   // 道の上の位置 { a, b, t }（ノード a → b の t）
+  const ck = (i, j) => i + ',' + j;
+  const adiff = (x, y) => Math.abs(((x - y) % 360 + 540) % 360 - 180);
+  function rnNode(lat, lng){
+    const i = Math.floor(lat / NC), j = Math.floor(lng / NC);
+    for(let di = -1; di <= 1; di++) for(let dj = -1; dj <= 1; dj++){
+      const l = RN.cell.get(ck(i + di, j + dj)); if(!l) continue;
+      for(const k of l){ const n = RN.nodes[k]; if(Math.abs(n.lat - lat) < 0.000022 && Math.abs(n.lng - lng) < 0.000027) return k; }
+    }
+    const k = RN.nodes.length; RN.nodes.push({ lat, lng, adj:[] });
+    const key = ck(i, j); if(!RN.cell.has(key)) RN.cell.set(key, []); RN.cell.get(key).push(k);
+    return k;
+  }
+  function rnLink(a, b){
+    if(a === b) return;
+    const A = RN.nodes[a], B = RN.nodes[b]; if(A.adj.includes(b)) return;
+    A.adj.push(b); B.adj.push(a);
+    const i0 = Math.floor(Math.min(A.lat, B.lat) / SC), i1 = Math.floor(Math.max(A.lat, B.lat) / SC), j0 = Math.floor(Math.min(A.lng, B.lng) / SC), j1 = Math.floor(Math.max(A.lng, B.lng) / SC);
+    for(let i = i0; i <= i1; i++) for(let j = j0; j <= j1; j++){ const key = ck(i, j); if(!RN.seg.has(key)) RN.seg.set(key, []); RN.seg.get(key).push(a, b); }
+  }
+  function rnAdd(coords){
+    let prev = -1;
+    (coords || []).forEach(c => { if(!c || !isFinite(c[0]) || !isFinite(c[1])) return; const k = rnNode(+c[1], +c[0]); if(prev >= 0) rnLink(prev, k); prev = k; });
+  }
+  let RN_T = 0;
+  function rnIngest(){
+    if(!MAP || !MAP.getSource || !MAP.getSource('gsiv')) return;
+    let fs = []; try{ fs = MAP.querySourceFeatures('gsiv', { sourceLayer:'RdCL' }); }catch(e){ return; }
+    const before = RN.nodes.length;
+    fs.forEach(f => {
+      const p = f.properties || {};
+      if(+p.motorway === 1 || +p.rdCtg === 3) return;   // 高速道路は歩けません
+      const g = f.geometry; if(!g) return;
+      if(g.type === 'LineString') rnAdd(g.coordinates);
+      else if(g.type === 'MultiLineString') g.coordinates.forEach(rnAdd);
+    });
+    if(RN.nodes.length !== before){
+      if(!ON && S.pos && OPEN && !RIDING) snapRoad();
+      if(OPEN && S.pos && !RIDING && (!PEOPLE_NOW.length || PEOPLE_NOW.some(x => !x.onRoad))) rebuild(true);
+    }
+  }
+  function rnPrj(p, A, B){
+    const kx = Math.cos(rad(p.lat)), dx = (B.lng - A.lng) * kx, dy = B.lat - A.lat, L = dx * dx + dy * dy;
+    return L ? Math.max(0, Math.min(1, ((p.lng - A.lng) * kx * dx + (p.lat - A.lat) * dy) / L)) : 0;
+  }
+  function rnNearest(p, maxM, skip){
+    let best = null; const i = Math.floor(p.lat / SC), j = Math.floor(p.lng / SC), r = Math.max(1, Math.ceil(maxM / 50));
+    for(let di = -r; di <= r; di++) for(let dj = -r; dj <= r; dj++){
+      const l = RN.seg.get(ck(i + di, j + dj)); if(!l) continue;
+      for(let k = 0; k < l.length; k += 2){
+        const a = l[k], b = l[k + 1]; if(skip != null && (a === skip || b === skip)) continue;
+        const A = RN.nodes[a], B = RN.nodes[b], t = rnPrj(p, A, B), q = lerp(A, B, t), d = dist(p, q);
+        if(d <= maxM && (!best || d < best.d)) best = { a, b, t, d, q };
+      }
+    }
+    return best;
+  }
+  const rnSnap = (p, maxM) => { const s = rnNearest(p, maxM); return s ? s.q : null; };
+  function snapRoad(){
+    ON = null; if(!S.pos || !RN.nodes.length) return false;
+    const s = rnNearest(S.pos, 120); if(!s) return false;
+    ON = { a:s.a, b:s.b, t:s.t }; S.pos = s.q;
+    return true;
+  }
+  function turnToward(target, step){
+    const d = ((target - S.head) % 360 + 540) % 360 - 180;
+    S.head = (S.head + Math.max(-step, Math.min(step, d)) + 360) % 360;
+  }
+  // 道に沿って m メートル進む（交差点では一度止まります。◀▶で向きを変えてから▲で曲がれます）
+  function roadStep(m, back){
+    const N = RN.nodes, want = back ? (S.head + 180) % 360 : S.head;
+    let { a, b, t } = ON;
+    const pick = n => { let best = null, bd = 999; N[n].adj.forEach(k => { const d = adiff(bearing(N[n], N[k]), want); if(d < bd){ bd = d; best = k; } }); return bd <= 100 ? best : null; };
+    if(t >= .999){ const k = pick(b); if(k == null) return 'dead'; a = b; b = k; t = 0; }
+    else if(t <= .001){ const k = pick(a); if(k == null) return 'dead'; b = k; t = 0; }
+    else if(adiff(bearing(N[a], N[b]), want) > 90){ const x = a; a = b; b = x; t = 1 - t; }
+    let rem = m, g = 0, cross = false;
+    while(rem > 1e-6 && g++ < 80){
+      const L = Math.max(.01, dist(N[a], N[b])), left = (1 - t) * L;
+      if(rem < left){ t += rem / L; rem = 0; break; }
+      rem -= left; t = 1;
+      const segB = bearing(N[a], N[b]), cand = N[b].adj.filter(k => k !== a);
+      if(!cand.length){
+        const s = rnNearest(N[b], 4, b);   // タイルの境目でとぎれた道は、すぐそばの道へつなぎます
+        if(s){ let na = s.a, nb = s.b, nt = s.t; if(adiff(bearing(N[na], N[nb]), segB) > 90){ const x = na; na = nb; nb = x; nt = 1 - nt; } if(nt < .999 && !(na === a && nb === b)){ a = na; b = nb; t = nt; continue; } }
+        break;
+      }
+      if(cand.length >= 2 && cand.some(k => adiff(bearing(N[b], N[k]), segB) > 35)){ cross = true; break; }
+      let best = cand[0], bd = 999; cand.forEach(k => { const d = adiff(bearing(N[b], N[k]), segB); if(d < bd){ bd = d; best = k; } });
+      a = b; b = best; t = 0;
+    }
+    const q = lerp(N[a], N[b], t);
+    if(!inArea(q)) return 'out';
+    const moved = dist(S.pos, q);
+    ON = { a, b, t }; S.pos = q;
+    const tb = bearing(N[a], N[b]); turnToward(back ? (tb + 180) % 360 : tb, 24);
+    if(moved < .05 && !cross) return 'dead';
+    return cross ? 'cross' : 'ok';
+  }
+  // 道に沿った経路（読みこんだ道の中で、いちばん短い道順）
+  function rnRoute(p, q){
+    const s = rnNearest(p, 150), e = rnNearest(q, 150); if(!s || !e) return null;
+    const N = RN.nodes, goal = new Set([e.a, e.b]), D = new Map(), prev = new Map(), H = [];
+    const push = (k, d) => { if(D.has(k) && D.get(k) <= d) return; D.set(k, d); H.push([d + dist(N[k], q), k]); };
+    push(s.a, dist(s.q, N[s.a])); push(s.b, dist(s.q, N[s.b]));
+    let end = null, n = 0;
+    while(H.length && n++ < 40000){
+      let bi = 0; for(let i = 1; i < H.length; i++) if(H[i][0] < H[bi][0]) bi = i;
+      const [, k] = H[bi]; H[bi] = H[H.length - 1]; H.pop();
+      if(goal.has(k)){ end = k; break; }
+      const dk = D.get(k);
+      N[k].adj.forEach(j => { const d = dk + dist(N[k], N[j]); if(!D.has(j) || d < D.get(j)){ prev.set(j, k); push(j, d); } });
+      if(H.length > 6000) H.splice(3000);
+    }
+    if(end == null) return null;
+    const path = [q]; let k = end; while(k != null){ path.push({ lat:N[k].lat, lng:N[k].lng }); k = prev.get(k); }
+    path.push(p); return path.reverse();
+  }
+  async function roadPath(p, q){
+    try{
+      if(app.fetchStreetRouteOSRM){
+        const r = await Promise.race([app.fetchStreetRouteOSRM(p, q), new Promise(res => setTimeout(() => res(null), window.__EQ_FAST ? 300 : 7000))]);
+        if(Array.isArray(r) && r.length > 1) return [p].concat(r.map(x => ({ lat:+x.lat, lng:+x.lng })), [q]);
+      }
+    }catch(e){}
+    return rnRoute(p, q) || [p, q];
+  }
+
   // ---------- 地図（街の中を進む近さと角度。上からの撮影はしません） ----------
   const CAM = { pitch:78, walk:18.4, truck:18.0 };
   async function ensureMap(){
@@ -571,9 +706,13 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         src.plateau = { type:'vector', tiles:[app.__edoBldgTiles], minzoom:10, maxzoom:16 };
         lay.push({ id:'b', type:'fill-extrusion', source:'plateau', 'source-layer':'bldg', minzoom:13, paint:{ 'fill-extrusion-color':app.__edoBldgColor ? app.__edoBldgColor() : '#64748b', 'fill-extrusion-opacity':.85, 'fill-extrusion-height':['coalesce', ['get', 'measuredHeight'], 0] } });
       }
+      src.gsiv = { type:'vector', tiles:[GSI_BV], minzoom:16, maxzoom:16, attribution:'国土地理院' };
+      lay.push({ id:'eq-road', type:'line', source:'gsiv', 'source-layer':'RdCL', paint:{ 'line-color':'#000', 'line-opacity':0 } });
       const c = S.pos || P.nishikasaiSta;
       MAP = new maplibregl.Map({ container:box, center:[c.lng, c.lat], zoom:CAM.walk, pitch:CAM.pitch, minPitch:55, bearing:0, maxPitch:85, attributionControl:false, fadeDuration:0, renderWorldCopies:false, dragPan:false, dragRotate:false, touchZoomRotate:false, touchPitch:false, scrollZoom:false, doubleClickZoom:false, keyboard:false, style:{ version:8, sources:src, layers:lay }, pixelRatio:window.EdoQ && EdoQ.mapPR ? EdoQ.mapPR() : undefined });
       await new Promise(res => { MAP.on('load', res); setTimeout(res, 6000); });
+      MAP.on('idle', () => { const n = Date.now(); if(n - RN_T > 800){ RN_T = n; rnIngest(); } });
+      MAP.on('sourcedata', e => { if(e && e.sourceId === 'gsiv' && e.tile){ clearTimeout(MAP.__rnT); MAP.__rnT = setTimeout(rnIngest, 400); } });
       return true;
     }catch(e){ console.warn('[quest] map', e); MAP = null; box.classList.add('nomap'); return false; }
   }
@@ -625,11 +764,14 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       const n = 2 + Math.floor(r() * 2);
       for(let k = 0; k < n; k++){
         const q = { lat:(i + r()) * G, lng:(j + r()) * G };
-        if(!inArea(q)) continue;
         const face = FACES[Math.floor(r() * FACES.length)];
         const id = S.ch + ':' + i + ':' + j + ':' + k;
         const role = SICK.has(face) ? 'sick' : TROUBLE.has(face) ? 'errand' : SECRET.has(face) ? 'secret' : (r() < .55 ? 'hint' : 'chat');
-        out.push({ id, lat:q.lat, lng:q.lng, face, role, seed:Math.floor(r() * 1e6) });
+        const seed = Math.floor(r() * 1e6);
+        if(!inArea(q)) continue;
+        let onRoad = false;
+        if(RN.nodes.length){ const sq = rnSnap(q, 70); if(!sq) continue; q.lat = sq.lat; q.lng = sq.lng; onRoad = true; }   // 町の人は道の上に
+        out.push({ id, lat:q.lat, lng:q.lng, face, role, seed, onRoad });
       }
     }
     return out;
@@ -649,7 +791,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     });
     PEOPLE_NOW.forEach(x => {
       const d = document.createElement('div'); d.className = 'eq-pp' + (S.seen[x.id] ? ' done' : '') + (!S.seen[x.id] && x.role !== 'hint' && x.role !== 'chat' ? ' ev' : ''); d.style.position = 'relative'; d.textContent = x.face;
-      d.addEventListener('click', ev => { ev.stopPropagation(); if(dist(x, S.pos) < 40) talk(x); else toast('もう少し近づいて、話しかけてみよう'); });
+      d.addEventListener('click', ev => { ev.stopPropagation(); if(dist(x, S.pos) < 45) talk(x); else toast('もう少し近づいて、話しかけてみよう'); });
       x.el = d;
       MARKS.push(new maplibregl.Marker({ element:d, anchor:'bottom' }).setLngLat([x.lng, x.lat]).addTo(MAP));
     });
@@ -659,10 +801,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function nearCheck(){
     const n = $('eq-near'); if(!S.pos){ n.classList.remove('show'); return; }
     let best = null;
-    PEOPLE_NOW.forEach(x => { const d = dist(x, S.pos); if(d < 28 && !S.seen[x.id] && (!best || d < best.d)) best = { d, t:x.face + ' 話しかける', f:() => talk(x) }; });
-    POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 30 && (!best || d < best.d - 5)) best = { d, t:p.e + ' ' + p.name, f:() => tapPoi(p) }; });
+    PEOPLE_NOW.forEach(x => { const d = dist(x, S.pos); if(d < 30 && !S.seen[x.id] && (!best || d < best.d)) best = { d, t:x.face + ' 話しかける', f:() => talk(x) }; });
+    POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 55 && (!best || d < best.d - 5)) best = { d, t:p.e + ' ' + p.name, f:() => tapPoi(p) }; });
     const c = CH[S.ch];
-    if(dist(S.pos, c.to) < 35 && (S.found || S.hint >= 1)) best = { d:0, t:'🏁 ' + c.to.name + 'に入る', f:() => arrive() };
+    if(dist(S.pos, c.to) < 70 && (S.found || S.hint >= 1)) best = { d:0, t:'🏁 ' + c.to.name + 'に入る', f:() => arrive() };
     NEAR = best;
     if(best){ n.textContent = best.t; n.classList.add('show'); } else n.classList.remove('show');
   }
@@ -676,20 +818,33 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     act(k);
   }
   function holdStop(){ if(!HOLD) return; clearInterval(HOLD.t); HOLD = null; save(); }
+  let CROSS_T = 0;
   function act(k){
     if(blocked()){ holdStop(); return; }
+    if(HOLD && HOLD.until > Date.now()) return;
     if(k === 'left' || k === 'right'){ S.head = ((S.head || 0) + (k === 'left' ? -7 : 7) + 360) % 360; paintMe(100); return; }
-    walk(k === 'up' ? speed() : -speed() * .7);
+    const m = k === 'up' ? speed() : speed() * .7;
+    if(ON || snapRoad()){
+      const r = roadStep(m, k === 'down');
+      if(r === 'out'){ toast('この先は、まだ行けません（章が進むと行けるようになります）'); holdStop(); return; }
+      if(r === 'dead'){ toast('この先は道がありません。◀▶で向きを変えよう'); holdStop(); paintMe(100); return; }
+      afterMove(m);
+      if(r === 'cross' && HOLD){ HOLD.until = Date.now() + 380; if(Date.now() - CROSS_T > 8000){ CROSS_T = Date.now(); toast('交差点：◀▶で向きを変えてから▲で曲がれます'); } }
+      return;
+    }
+    walk(k === 'up' ? m : -m);   // 道のデータが読めないとき（圏外など）は、自由に歩きます
   }
   function walk(m){
     const h = rad(S.head || 0);
     const q = { lat:S.pos.lat + m * Math.cos(h) / 111000, lng:S.pos.lng + m * Math.sin(h) / (111000 * Math.cos(rad(S.pos.lat))) };
     if(!inArea(q)){ toast('この先は、まだ行けません（章が進むと行けるようになります）'); holdStop(); return; }
-    S.pos = q;
+    S.pos = q; afterMove(Math.abs(m));
+  }
+  function afterMove(m){
     if(S.truckOn){ S.fuel = Math.max(0, S.fuel - Math.abs(m) / 40); if(S.fuel <= 0){ S.truckOn = false; toast('軽トラのガソリンが切れた！'); } }
     const c = CH[S.ch];
-    if(!S.found && dist(S.pos, c.to) < (S.hint >= 2 ? 160 : S.hint >= 1 ? 90 : 45)){ S.found = true; paintGoal(); toast('🏁 ' + c.to.name + 'を見つけた！'); }
-    if(S.task && S.task.type === 'escort' && dist(S.pos, S.task.at) < 35){ holdStop(); finishTask(); }
+    if(!S.found && dist(S.pos, c.to) < (S.hint >= 2 ? 160 : S.hint >= 1 ? 100 : 60)){ S.found = true; paintGoal(); toast('🏁 ' + c.to.name + 'を見つけた！'); }
+    if(S.task && S.task.type === 'escort' && dist(S.pos, S.task.at) < 60){ holdStop(); finishTask(); }
     paintMe(110); hud();
     if(++TICK % 12 === 0){ save(); rebuild(); }
   }
@@ -772,7 +927,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function tapPoi(p){
     if(blocked()) return;
     const d = dist(p, S.pos), c = CH[S.ch];
-    if(d > 40) return toast(p.e + ' ' + p.name + '（' + Math.round(d) + 'm先）');
+    if(d > 60) return toast(p.e + ' ' + p.name + '（' + Math.round(d) + 'm先）');
     const t = S.task;
     // 用事：お店で買う → 届ける
     if(t && t.type === 'errand' && t.step === 'buy' && p.e === t.kind && p.name === t.name){
@@ -798,24 +953,35 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // 用事の「届ける」：本人の近くに行くと渡せます
   function errandCheck(){
     const t = S.task;
-    if(t && t.type === 'errand' && t.step === 'bring' && dist(S.pos, t.home) < 30){
+    if(t && t.type === 'errand' && t.step === 'bring' && dist(S.pos, t.home) < 35){
       S.task = null; S.helped++; S.recog[t.area] += 4; S.money += t.price + 200; const up = S.hint < 3; if(up) S.hint++; save(); hud(); nav(); rebuild(true);
       modal('<div class="say"><i>' + t.who + '</i><p>「まあ、本当に買ってきてくれたの！ ありがとう。これ、お代とほんの気持ち。それとね――」</p></div><p>' + esc(hintLine(S.pos)) + '</p><p>🤝 人助け！ 認知度 +4・' + (t.price + 200) + '円' + (up ? '・🧭 ヒント +1' : '') + '</p><button type="button" class="btn" id="eq-ok">どういたしまして</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
     }
   }
 
   // ---------- バス・電車・船（乗りもの） ----------
-  async function ride(to, icon, label){
+  // 乗りもの：道（バス）・線路（電車）・川（船）に沿って進みます
+  async function ride(path, icon, label, zoom){
     RIDING = true; holdStop();
-    const from = { lat:S.pos.lat, lng:S.pos.lng }, n = 24;
-    S.head = bearing(from, to);
+    path = (path || []).filter(q => q && isFinite(q.lat) && isFinite(q.lng));
+    if(path.length < 2){ RIDING = false; return; }
+    const cum = [0]; for(let i = 1; i < path.length; i++) cum.push(cum[i - 1] + dist(path[i - 1], path[i]));
+    const L = cum[cum.length - 1], n = Math.max(20, Math.min(110, Math.round(L / 35)));
     $('eq-drone').innerHTML = '<span>' + icon + ' ' + esc(label) + '</span>'; $('eq-drone').classList.add('show');
-    const saveAv = ME && ME.getElement().innerHTML;
-    if(ME) ME.getElement().innerHTML = icon;
-    for(let i = 1; i <= n; i++){ S.pos = lerp(from, to, i / n); if(MAP){ ME.setLngLat([S.pos.lng, S.pos.lat]); try{ MAP.easeTo({ center:[S.pos.lng, S.pos.lat], bearing:S.head, pitch:CAM.pitch, zoom:17.2, duration:110, easing:t => t }); }catch(e){} } drawMini(); await new Promise(r => setTimeout(r, window.__EQ_FAST ? 1 : 110)); }
-    if(ME){ ME.__h = null; }
+    if(ME){ ME.getElement().innerHTML = icon; ME.__h = icon; }
+    S.head = bearing(path[0], path[1]);
+    let si = 0;
+    for(let f = 1; f <= n; f++){
+      const d = L * f / n; while(si < path.length - 2 && cum[si + 1] < d) si++;
+      const sl = cum[si + 1] - cum[si] || 1, q = lerp(path[si], path[si + 1], Math.max(0, Math.min(1, (d - cum[si]) / sl)));
+      if(dist(path[si], path[si + 1]) > 3) turnToward(bearing(path[si], path[si + 1]), 30);
+      S.pos = q;
+      if(MAP && ME){ ME.setLngLat([q.lng, q.lat]); try{ MAP.easeTo({ center:[q.lng, q.lat], bearing:S.head, pitch:CAM.pitch, zoom:zoom || 17.4, duration:110, easing:t => t }); }catch(e){} }
+      drawMini(); await new Promise(r => setTimeout(r, window.__EQ_FAST ? 1 : 110));
+    }
+    if(ME) ME.__h = null;
     $('eq-drone').classList.remove('show'); RIDING = false;
-    save(); paintMe(200); hud(); rebuild(true);
+    snapRoad(); save(); paintMe(200); hud(); rebuild(true);
   }
   function busMenu(p){
     const reach = k => (BUS_ALL || []).filter(q => q.name !== p.name && q.bus.kei.includes(k) && inArea(q));
@@ -832,7 +998,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
           bb.querySelectorAll('.opt').forEach(oo => oo.onclick = () => {
             if(S.money < RIDE.bus){ return toast('お金が足りない……'); }
             S.money -= RIDE.bus; unmodal(); const q = stops[+oo.dataset.i];
-            ride({ lat:q.lat, lng:q.lng }, '🚌', k + '　' + q.name + 'ゆき');
+            RIDING = true; holdStop(); $('eq-drone').innerHTML = '<span>🚌 発車を待っています…</span>'; $('eq-drone').classList.add('show');
+            roadPath({ lat:S.pos.lat, lng:S.pos.lng }, { lat:q.lat, lng:q.lng }).then(path => ride(path, '🚌', k + '　' + q.name + 'ゆき'));
           });
         });
       });
@@ -847,7 +1014,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       b.querySelectorAll('.opt').forEach(o => o.onclick = () => {
         if(S.money < RIDE.train) return toast('お金が足りない……');
         S.money -= RIDE.train; unmodal(); const q = sts[+o.dataset.i];
-        ride({ lat:q.lat, lng:q.lng }, '🚃', line.name + '　' + q.name + 'まで');
+        ride([{ lat:S.pos.lat, lng:S.pos.lng }, { lat:p.lat, lng:p.lng }, { lat:q.lat, lng:q.lng }], '🚃', line.name + '　' + q.name + 'まで', 16.6);
       });
     });
   }
@@ -860,9 +1027,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     modal('<div class="sub">🛥️ 親方の船（特別）</div><p>親方「おう、乗ってけ！ 川を下れば、あっという間だ！」</p><button type="button" class="btn" id="eq-yes">' + (end === bw[bw.length - 1] ? '旧江戸川の河口（なぎさ）まで下る' : '小岩の河川敷まで上る') + '</button><button type="button" class="btn sec" id="eq-no">やめる</button>', b => {
       b.querySelector('#eq-no').onclick = unmodal;
       b.querySelector('#eq-yes').onclick = async () => {
-        unmodal(); S.pos = { lat:near.q.lat, lng:near.q.lng };
+        unmodal(); S.pos = { lat:near.q.lat, lng:near.q.lng }; ON = null;
         const seq = end === bw[bw.length - 1] ? bw.slice(near.i) : bw.slice(0, near.i + 1).reverse();
-        for(const q of seq.slice(1)){ await ride({ lat:q.lat, lng:q.lng }, '🛥️', '親方の船で川を進む'); }
+        await ride(seq.map(q => ({ lat:q.lat, lng:q.lng })), '🛥️', '親方の船で川を進む', 16.8);
       };
     });
   }
@@ -876,27 +1043,30 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     modal('<h3>🎒 持ち物</h3><p>💴 ' + S.money.toLocaleString() + '円</p>' + (it.length ? it.map(x => '<p>' + esc(x) + '</p>').join('') : '<p>（まだ何もない）</p>') + '<p>🤝 仲間：' + esc(S.allies.join('・') || 'まだいない') + '</p><p>🧩 手がかり：' + S.ev.length + 'こ</p><button type="button" class="btn" id="eq-ok">閉じる</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
   }
 
-  // ---------- 全体の縮小マップ（江戸川区の形・歩ける範囲・目的地のあたり・いまの場所） ----------
+  // ---------- 全体の縮小マップ（双六と同じ江戸川区の地図を、ズームせずに区全体で。歩ける範囲・目的地のあたり・いまの場所） ----------
+  const MINI_IMG = 'https://shulavan.github.io/img/map.png';
+  const MB = { west:139.830741, east:139.925727, south:35.633603, north:35.749442 };   // 地図の画像の範囲（双六の縮小マップと同じ）
   function drawMini(){
-    const cv = $('eq-mc'); if(!cv || !S.pos) return;
-    const g = cv.getContext('2d'), W = cv.width, H = cv.height;
-    const lat0 = 35.6, lat1 = 35.76, lng0 = 139.82, lng1 = 139.93;
-    const X = lng => (lng - lng0) / (lng1 - lng0) * W, Y = lat => (lat1 - lat) / (lat1 - lat0) * H;
-    g.clearRect(0, 0, W, H); g.fillStyle = '#0f172a'; g.fillRect(0, 0, W, H);
-    try{
-      (typeof EDOGAWA_WARD_POLYGONS !== 'undefined' ? EDOGAWA_WARD_POLYGONS : []).forEach(poly => {
-        g.beginPath(); (poly || []).forEach((pt, i) => { const ln = pt[0], la = pt[1]; i ? g.lineTo(X(ln), Y(la)) : g.moveTo(X(ln), Y(la)); }); g.closePath();
-        g.fillStyle = '#1e3a8a'; g.fill(); g.strokeStyle = '#93c5fd'; g.lineWidth = 2; g.stroke();
-      });
-    }catch(e){}
-    const a = area(), mpd = 111000 * (lat1 - lat0) / H;
-    g.beginPath(); g.arc(X(a.c.lng), Y(a.c.lat), a.r / mpd, 0, Math.PI * 2); g.strokeStyle = 'rgba(253,230,138,.85)'; g.setLineDash([8, 6]); g.lineWidth = 3; g.stroke(); g.setLineDash([]);
-    const ht = hintTarget(), e = Math.max(HINT_ERR[Math.min(3, S.hint)], 60);
-    g.beginPath(); g.arc(X(ht.lng), Y(ht.lat), e / mpd, 0, Math.PI * 2); g.fillStyle = 'rgba(34,197,94,.35)'; g.fill();
-    if(S.found){ g.font = '22px sans-serif'; g.fillText('🏁', X(CH[S.ch].to.lng) - 8, Y(CH[S.ch].to.lat)); }
-    if(S.task){ g.beginPath(); g.arc(X(S.task.at.lng), Y(S.task.at.lat), 7, 0, Math.PI * 2); g.fillStyle = '#f97316'; g.fill(); }
-    const px = X(S.pos.lng), py = Y(S.pos.lat), h = rad(S.head || 0);
-    g.save(); g.translate(px, py); g.rotate(h); g.beginPath(); g.moveTo(0, -14); g.lineTo(9, 9); g.lineTo(-9, 9); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#ef4444'; g.lineWidth = 3; g.stroke(); g.restore();
+    const cv = $('eq-mc'), box = $('eq-minimap'); if(!cv || !box || !S.pos) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.max(10, Math.round(box.clientWidth * dpr)), H = Math.max(10, Math.round(box.clientHeight * dpr));
+    if(cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; }
+    const g = cv.getContext('2d'), u = W / 92;   // 線や印の太さは、小さいときを基準に
+    const X = lng => (lng - MB.west) / (MB.east - MB.west) * W, Y = lat => (MB.north - lat) / (MB.north - MB.south) * H;
+    g.clearRect(0, 0, W, H);
+    if(box.classList.contains('noimg')){   // 画像が読めないときは区の形だけ
+      g.fillStyle = '#0f172a'; g.fillRect(0, 0, W, H);
+      try{ (typeof EDOGAWA_WARD_POLYGONS !== 'undefined' ? EDOGAWA_WARD_POLYGONS : []).forEach(poly => { g.beginPath(); (poly || []).forEach((pt, i) => { i ? g.lineTo(X(pt[0]), Y(pt[1])) : g.moveTo(X(pt[0]), Y(pt[1])); }); g.closePath(); g.fillStyle = '#fef08a'; g.fill(); }); }catch(e){}
+    }
+    const mx = W / ((MB.east - MB.west) * 111000 * Math.cos(rad(35.69))), my = H / ((MB.north - MB.south) * 111000);
+    const ell = (p, r) => { g.beginPath(); g.ellipse(X(p.lng), Y(p.lat), r * mx, r * my, 0, 0, Math.PI * 2); };
+    const a = area();
+    ell(a.c, a.r); g.fillStyle = 'rgba(15,23,42,.10)'; g.fill(); g.strokeStyle = 'rgba(194,65,12,.9)'; g.setLineDash([4 * u, 3 * u]); g.lineWidth = 1.6 * u; g.stroke(); g.setLineDash([]);
+    const ht = hintTarget(); ell(ht, Math.max(HINT_ERR[Math.min(3, S.hint)], 80)); g.fillStyle = 'rgba(22,163,74,.38)'; g.fill();
+    g.font = Math.round(12 * u) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
+    if(S.found) g.fillText('🏁', X(CH[S.ch].to.lng), Y(CH[S.ch].to.lat));
+    if(S.task){ g.beginPath(); g.arc(X(S.task.at.lng), Y(S.task.at.lat), 3.4 * u, 0, Math.PI * 2); g.fillStyle = '#ea580c'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = u; g.stroke(); }
+    const px = X(S.pos.lng), py = Y(S.pos.lat);
+    g.save(); g.translate(px, py); g.rotate(rad(S.head || 0)); g.beginPath(); g.moveTo(0, -6.5 * u); g.lineTo(4.4 * u, 4.4 * u); g.lineTo(-4.4 * u, 4.4 * u); g.closePath(); g.fillStyle = '#dc2626'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.3 * u; g.stroke(); g.restore();
   }
 
   // ---------- ドローン撮影（目的地を空から） ----------
@@ -932,8 +1102,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     } });
   }
   async function startMap(c){
-    paintMe(0); await rebuild(true); hud();
+    ON = null; paintMe(0); await rebuild(true); hud();
     await drone(c);
+    for(let i = 0; i < 20 && !snapRoad(); i++){ rnIngest(); await new Promise(r => setTimeout(r, window.__EQ_FAST ? 10 : 200)); }
+    paintMe(0); rebuild(true);
     smoke(c);
   }
   // スモーク：「◯◯へ向かおう！」
@@ -992,7 +1164,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     S.ch++; S.hint = 0; S.found = false; S.task = null; S.truckOn = false;
     if(S.unlocked.truck) S.fuel = 100;
     if(S.ch >= CH.length) return election();
-    const st = startOf(S.ch); S.pos = { lat:st.lat, lng:st.lng }; S.head = bearing(st, CH[S.ch].to);
+    const st = startOf(S.ch); S.pos = { lat:st.lat, lng:st.lng }; S.head = bearing(st, CH[S.ch].to); ON = null;
     if(CH[S.ch].camp && S.unlocked.truck){ S.truckOn = true; S.found = true; }
     save(); paintGoal(); BUILT_AT = null;
     await intro();
@@ -1045,7 +1217,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(S.done && S.result) return election();
     if(S.ch > 0 || S.talked > 0 || S.hint > 0){
       modal('<h3>江戸川クエスト（試作）</h3><p>前回の続き：' + esc((CH[S.ch] || {}).no || '') + '「' + esc((CH[S.ch] || {}).title || '') + '」</p><button type="button" class="btn" id="eq-cont">続きから</button><button type="button" class="btn sec" id="eq-new">最初から</button>', b => {
-        b.querySelector('#eq-cont').onclick = async () => { unmodal(); paintGoal(); paintMe(0); await rebuild(true); hud(); nearCheck(); };
+        b.querySelector('#eq-cont').onclick = async () => { unmodal(); paintGoal(); ON = null; snapRoad(); paintMe(0); await rebuild(true); hud(); nearCheck(); };
         b.querySelector('#eq-new').onclick = async () => { S = fresh(); S.pos = { lat:P.nishikasaiSta.lat, lng:P.nishikasaiSta.lng }; S.head = bearing(P.nishikasaiSta, CH[0].to); save(); unmodal(); paintGoal(); BUILT_AT = null; await intro(); };
       });
       return;
@@ -1077,5 +1249,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; paintMe(0); return rebuild(true); }, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area };
+  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area };
 })();
