@@ -362,8 +362,8 @@
 .eq-arrow.task{background:rgba(234,88,12,.95);width:48px;height:48px}.eq-arrow.task i{font-size:26px}
 .eq-navt{background:rgba(15,23,42,.82);border-radius:10px;padding:5px 9px;font-size:12px;font-weight:700;max-width:190px;line-height:1.45}
 .eq-navt b{color:#fde68a}
-.eq-mini{position:absolute;right:10px;top:calc(env(safe-area-inset-top,0px) + 62px);width:92px;aspect-ratio:832/1267;border-radius:12px;background:#0f172a;border:2px solid rgba(56,189,248,.6);box-shadow:0 8px 24px rgba(0,0,0,.45);z-index:3;overflow:hidden;transition:width .2s}
-.eq-mini.big{width:min(66vw,calc((100vh - 150px) * 832 / 1267),420px);z-index:7}
+.eq-mini{position:absolute;right:11px;top:calc(env(safe-area-inset-top,0px) + 106px);width:129px;aspect-ratio:832/1267;border-radius:14px;background:#0f172af0;border:1px solid rgba(56,189,248,.45);box-shadow:0 14px 36px #0006;z-index:3;overflow:hidden;transition:width .2s}
+.eq-mini.big{left:auto!important;right:11px!important;width:min(66vw,calc((100vh - 150px) * 832 / 1267),420px)!important;z-index:7}
 .eq-mini img,.eq-mini canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .eq-mini img{object-fit:fill}.eq-mini.noimg img{display:none}
 .eq-hud{position:absolute;left:10px;right:130px;top:calc(env(safe-area-inset-top,0px) + 134px);display:flex;gap:5px;flex-wrap:wrap;pointer-events:none;z-index:3}
@@ -467,6 +467,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     $('eq-boat').onclick = () => boatMenu();
     $('eq-bag').onclick = () => bag();
     $('eq-near').onclick = () => { if(NEAR) NEAR.f(); };
+    window.addEventListener('resize', () => { if(OPEN){ layoutMini(); drawMini(); } });
     $('eq-minimap').onclick = () => { $('eq-minimap').classList.toggle('big'); setTimeout(drawMini, 220); };
     $('eq-mimg').addEventListener('error', () => { $('eq-minimap').classList.add('noimg'); drawMini(); });
     $('eq-mimg').addEventListener('load', drawMini);
@@ -519,7 +520,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const c = CH[S.ch] || CH[CH.length - 1];
     $('eq-tt').innerHTML = '<small>江戸川クエスト（試作）・' + esc(c.no) + '</small><b>' + esc(nm(c.title)) + '</b>';
     const r = S.recog;
-    $('eq-hud').innerHTML = '<span>💴 <b>' + S.money.toLocaleString() + '</b>円</span><span>認知度 北<b>' + r.north + '</b>・中<b>' + r.center + '</b>・南<b>' + r.south + '</b></span><span>ヒント <b>' + S.hint + '</b>/3</span><span>助けた人 <b>' + S.helped + '</b></span>';
+    $('eq-hud').innerHTML = '<span>💴 <b>' + S.money.toLocaleString() + '</b>円</span><span>認知度 北<b>' + r.north + '</b>・中<b>' + r.center + '</b>・南<b>' + r.south + '</b></span><span>ヒント <b>' + S.hint + '</b>/3</span><span>助けた人 <b>' + S.helped + '</b></span>' + (RT.fail && !RT.ok ? '<span>⚠️ 道のデータを取得できません</span>' : '');
     $('eq-truck').disabled = !S.unlocked.truck;
     $('eq-truck').classList.toggle('on', !!S.truckOn);
     $('eq-truck').textContent = '🚚軽トラ' + (S.unlocked.truck ? ' ' + Math.max(0, Math.round(S.fuel)) + '%' : '');
@@ -587,23 +588,119 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     let prev = -1;
     (coords || []).forEach(c => { if(!c || !isFinite(c[0]) || !isFinite(c[1])) return; const k = rnNode(+c[1], +c[0]); if(prev >= 0) rnLink(prev, k); prev = k; });
   }
-  let RN_T = 0;
-  function rnIngest(){
-    if(!MAP || !MAP.getSource || !MAP.getSource('gsiv')) return;
-    let fs = []; try{ fs = MAP.querySourceFeatures('gsiv', { sourceLayer:'RdCL' }); }catch(e){ return; }
-    const before = RN.nodes.length;
-    fs.forEach(f => {
-      const p = f.properties || {};
-      if(+p.motorway === 1 || +p.rdCtg === 3) return;   // 高速道路は歩けません
-      const g = f.geometry; if(!g) return;
-      if(g.type === 'LineString') rnAdd(g.coordinates);
-      else if(g.type === 'MultiLineString') g.coordinates.forEach(rnAdd);
-    });
-    if(RN.nodes.length !== before){
-      if(!ON && S.pos && OPEN && !RIDING) snapRoad();
-      if(OPEN && S.pos && !RIDING && (!PEOPLE_NOW.length || PEOPLE_NOW.some(x => !x.onRoad))) rebuild(true);
+  // 道路タイル（z16）を自分で読みこみ、中の道路中心線（RdCL）を取り出します（ベクトルタイルの簡単な読み取り）
+  const RT = { z:16, done:new Map(), busy:0, q:[], fail:0, ok:0 };
+  function mvtRoads(buf, tx, ty, z){
+    const u8 = new Uint8Array(buf); let pos = 0;
+    const varint = () => { let r = 0, s = 1, b; do{ b = u8[pos++]; r += (b & 0x7f) * s; s *= 128; }while(b & 0x80); return r; };
+    const skip = w => { if(w === 0) varint(); else if(w === 1) pos += 8; else if(w === 2){ const l = varint(); pos += l; } else if(w === 5) pos += 4; else throw new Error('wire'); };
+    const str = (a, b) => new TextDecoder().decode(u8.subarray(a, b));
+    const packed = () => { const l = varint(), end = pos + l, out = []; while(pos < end) out.push(varint()); return out; };
+    const lines = [];
+    while(pos < u8.length){
+      const t = varint(), f = t >> 3, w = t & 7;
+      if(f !== 3 || w !== 2){ skip(w); continue; }
+      const ll = varint(), lend = pos + ll;
+      let name = '', ext = 4096; const keys = [], vals = [], feats = [];
+      while(pos < lend){
+        const t2 = varint(), f2 = t2 >> 3, w2 = t2 & 7;
+        if(f2 === 1 && w2 === 2){ const l = varint(); name = str(pos, pos + l); pos += l; }
+        else if(f2 === 2 && w2 === 2){ const l = varint(); feats.push([pos, pos + l]); pos += l; }
+        else if(f2 === 3 && w2 === 2){ const l = varint(); keys.push(str(pos, pos + l)); pos += l; }
+        else if(f2 === 4 && w2 === 2){
+          const vl = varint(), vend = pos + vl; let v = null;
+          while(pos < vend){ const t3 = varint(), f3 = t3 >> 3, w3 = t3 & 7;
+            if(f3 === 1 && w3 === 2){ const l = varint(); v = str(pos, pos + l); pos += l; }
+            else if((f3 === 4 || f3 === 5) && w3 === 0) v = varint();
+            else if(f3 === 6 && w3 === 0){ const n = varint(); v = n % 2 ? -(n + 1) / 2 : n / 2; }
+            else if(f3 === 7 && w3 === 0) v = !!varint();
+            else if(f3 === 2 && w3 === 5){ v = new DataView(buf, pos, 4).getFloat32(0, true); pos += 4; }
+            else if(f3 === 3 && w3 === 1){ v = new DataView(buf, pos, 8).getFloat64(0, true); pos += 8; }
+            else skip(w3); }
+          vals.push(v);
+        }
+        else if(f2 === 5 && w2 === 0) ext = varint();
+        else skip(w2);
+      }
+      pos = lend;
+      if(name !== 'RdCL') continue;
+      const save = pos, n2 = Math.pow(2, z);
+      const toLL = (x, y) => { const X = (tx + x / ext) / n2, Y = (ty + y / ext) / n2; return [X * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * Y))) * 180 / Math.PI]; };
+      feats.forEach(([a, b]) => {
+        pos = a; let type = 0, geom = null; const props = {};
+        while(pos < b){
+          const t4 = varint(), f4 = t4 >> 3, w4 = t4 & 7;
+          if(f4 === 2 && w4 === 2){ const tg = packed(); for(let i = 0; i + 1 < tg.length; i += 2) props[keys[tg[i]]] = vals[tg[i + 1]]; }
+          else if(f4 === 3 && w4 === 0) type = varint();
+          else if(f4 === 4 && w4 === 2) geom = packed();
+          else skip(w4);
+        }
+        if(type !== 2 || !geom) return;
+        if(+props.motorway === 1 || +props.rdCtg === 3) return;   // 高速道路は歩けません
+        let i = 0, x = 0, y = 0, cur = null;
+        while(i < geom.length){
+          const c = geom[i++], id = c & 7, cnt = c >> 3;
+          if(id === 1 || id === 2){
+            for(let k = 0; k < cnt; k++){
+              const dx = geom[i++], dy = geom[i++]; x += (dx >> 1) ^ -(dx & 1); y += (dy >> 1) ^ -(dy & 1);
+              if(id === 1){ if(cur && cur.length > 1) lines.push(cur); cur = [toLL(x, y)]; } else if(cur) cur.push(toLL(x, y));
+            }
+          } else if(id === 7){ /* 線には来ません */ }
+          else break;
+        }
+        if(cur && cur.length > 1) lines.push(cur);
+      });
+      pos = save;
+    }
+    return lines;
+  }
+  const tileOf = p => { const n = Math.pow(2, RT.z); return [Math.floor((p.lng + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(rad(p.lat)) + 1 / Math.cos(rad(p.lat))) / Math.PI) / 2 * n)]; };
+  async function fetchTile(x, y){
+    const url = GSI_BV.replace('{z}', RT.z).replace('{x}', x).replace('{y}', y);
+    const r = await fetch(url, { mode:'cors' });
+    if(r.status === 404) return new ArrayBuffer(0);   // 道のない場所（川・海など）
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    let buf = await r.arrayBuffer();
+    const h = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+    if(h[0] === 0x1f && h[1] === 0x8b && typeof DecompressionStream === 'function'){   // gzip のまま届いたとき
+      buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    }
+    return buf;
+  }
+  function pumpTiles(){
+    while(RT.busy < 4 && RT.q.length){
+      const [x, y] = RT.q.shift(), key = x + '/' + y;
+      if(RT.done.get(key) !== 'q') continue;
+      RT.busy++; RT.done.set(key, 'l');
+      fetchTile(x, y).then(buf => {
+        const ls = buf.byteLength ? mvtRoads(buf, x, y, RT.z) : [];
+        ls.forEach(rnAdd); RT.done.set(key, 'ok'); RT.ok++; roadsChanged();
+      }).catch(e => { RT.done.set(key, 'ng'); RT.fail++; console.warn('[quest] road tile', key, e); setTimeout(() => { if(RT.done.get(key) === 'ng'){ RT.done.delete(key); } }, 15000); })
+        .finally(() => { RT.busy--; pumpTiles(); hud(); });
     }
   }
+  // p のまわり（r タイル四方）の道を読みこみます
+  function needRoads(p, r){
+    if(!p) return;
+    const [cx, cy] = tileOf(p);
+    for(let d = 0; d <= r; d++) for(let dx = -d; dx <= d; dx++) for(let dy = -d; dy <= d; dy++){
+      if(Math.max(Math.abs(dx), Math.abs(dy)) !== d) continue;
+      const key = (cx + dx) + '/' + (cy + dy); if(RT.done.has(key)) continue;
+      RT.done.set(key, 'q'); RT.q.push([cx + dx, cy + dy]);
+    }
+    pumpTiles();
+  }
+  const tilesReady = p => { const [x, y] = tileOf(p); const v = RT.done.get(x + '/' + y); return v === 'ok' ? 'ok' : v === 'ng' ? 'ng' : 'wait'; };
+  let RC_T = null;
+  function roadsChanged(){
+    clearTimeout(RC_T);
+    RC_T = setTimeout(() => {
+      if(!OPEN || !S.pos || RIDING) return;
+      if(!ON) snapRoad();
+      if(!PEOPLE_NOW.length || PEOPLE_NOW.some(x => !x.onRoad)) rebuild(true);
+    }, 150);
+  }
+  function rnIngest(){ if(S.pos) needRoads(S.pos, 1); }
   function rnPrj(p, A, B){
     const kx = Math.cos(rad(p.lat)), dx = (B.lng - A.lng) * kx, dy = B.lat - A.lat, L = dx * dx + dy * dy;
     return L ? Math.max(0, Math.min(1, ((p.lng - A.lng) * kx * dx + (p.lat - A.lat) * dy) / L)) : 0;
@@ -706,13 +803,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         src.plateau = { type:'vector', tiles:[app.__edoBldgTiles], minzoom:10, maxzoom:16 };
         lay.push({ id:'b', type:'fill-extrusion', source:'plateau', 'source-layer':'bldg', minzoom:13, paint:{ 'fill-extrusion-color':app.__edoBldgColor ? app.__edoBldgColor() : '#64748b', 'fill-extrusion-opacity':.85, 'fill-extrusion-height':['coalesce', ['get', 'measuredHeight'], 0] } });
       }
-      src.gsiv = { type:'vector', tiles:[GSI_BV], minzoom:16, maxzoom:16, attribution:'国土地理院' };
-      lay.push({ id:'eq-road', type:'line', source:'gsiv', 'source-layer':'RdCL', paint:{ 'line-color':'#000', 'line-opacity':0 } });
       const c = S.pos || P.nishikasaiSta;
       MAP = new maplibregl.Map({ container:box, center:[c.lng, c.lat], zoom:CAM.walk, pitch:CAM.pitch, minPitch:55, bearing:0, maxPitch:85, attributionControl:false, fadeDuration:0, renderWorldCopies:false, dragPan:false, dragRotate:false, touchZoomRotate:false, touchPitch:false, scrollZoom:false, doubleClickZoom:false, keyboard:false, style:{ version:8, sources:src, layers:lay }, pixelRatio:window.EdoQ && EdoQ.mapPR ? EdoQ.mapPR() : undefined });
       await new Promise(res => { MAP.on('load', res); setTimeout(res, 6000); });
-      MAP.on('idle', () => { const n = Date.now(); if(n - RN_T > 800){ RN_T = n; rnIngest(); } });
-      MAP.on('sourcedata', e => { if(e && e.sourceId === 'gsiv' && e.tile){ clearTimeout(MAP.__rnT); MAP.__rnT = setTimeout(rnIngest, 400); } });
       return true;
     }catch(e){ console.warn('[quest] map', e); MAP = null; box.classList.add('nomap'); return false; }
   }
@@ -832,7 +925,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       if(r === 'cross' && HOLD){ HOLD.until = Date.now() + 380; if(Date.now() - CROSS_T > 8000){ CROSS_T = Date.now(); toast('交差点：◀▶で向きを変えてから▲で曲がれます'); } }
       return;
     }
-    walk(k === 'up' ? m : -m);   // 道のデータが読めないとき（圏外など）は、自由に歩きます
+    needRoads(S.pos, 1);
+    const st = tilesReady(S.pos);
+    if(st === 'ng' && !RN.nodes.length){ walk(k === 'up' ? m : -m); return; }   // 道のデータがまったく読めないとき（圏外など）だけ、自由に歩きます
+    toast(st === 'ok' ? 'このあたりには歩ける道がありません' : '道のデータを読みこみ中…'); holdStop();
   }
   function walk(m){
     const h = rad(S.head || 0);
@@ -841,6 +937,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     S.pos = q; afterMove(Math.abs(m));
   }
   function afterMove(m){
+    needRoads(S.pos, 1);
     if(S.truckOn){ S.fuel = Math.max(0, S.fuel - Math.abs(m) / 40); if(S.fuel <= 0){ S.truckOn = false; toast('軽トラのガソリンが切れた！'); } }
     const c = CH[S.ch];
     if(!S.found && dist(S.pos, c.to) < (S.hint >= 2 ? 160 : S.hint >= 1 ? 100 : 60)){ S.found = true; paintGoal(); toast('🏁 ' + c.to.name + 'を見つけた！'); }
@@ -981,7 +1078,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     }
     if(ME) ME.__h = null;
     $('eq-drone').classList.remove('show'); RIDING = false;
-    snapRoad(); save(); paintMe(200); hud(); rebuild(true);
+    needRoads(S.pos, 1); for(let i = 0; i < 30 && !snapRoad(); i++){ if(tilesReady(S.pos) === 'ng') break; await new Promise(r => setTimeout(r, window.__EQ_FAST ? 20 : 120)); }
+    save(); paintMe(200); hud(); rebuild(true);
   }
   function busMenu(p){
     const reach = k => (BUS_ALL || []).filter(q => q.name !== p.name && q.bus.kei.includes(k) && inArea(q));
@@ -1045,6 +1143,23 @@ body.edo-quest-open .edo-hand{display:none!important}`;
 
   // ---------- 全体の縮小マップ（双六と同じ江戸川区の地図を、ズームせずに区全体で。歩ける範囲・目的地のあたり・いまの場所） ----------
   const MINI_IMG = 'https://shulavan.github.io/img/map.png';
+  // 枠の大きさと位置は、双六の縮小マップと同じ（右上の道具ボタン3つ分の幅・そのすぐ下）
+  function layoutMini(){
+    const m = $('eq-minimap'); if(!m) return;
+    let L = null;
+    try{
+      const F = document.getElementById('game-header-tools'), r = F && F.getBoundingClientRect();
+      if(r && r.width > 20){
+        let W = r.left;
+        const vis = [...F.children].filter(i => { const z = i.getBoundingClientRect(); return z.width > 0 && z.height > 0 && getComputedStyle(i).display !== 'none'; });
+        if(vis.length > 3) W = vis[vis.length - 3].getBoundingClientRect().left;
+        if(r.right - W > 60) L = { left:Math.round(W), width:Math.round(r.right - W), top:Math.round(r.bottom + 6) };
+      }
+    }catch(e){}
+    if(L){ m.style.left = L.left + 'px'; m.style.right = 'auto'; m.style.width = L.width + 'px'; m.style.top = L.top + 'px'; }
+    const left = L ? L.left : m.getBoundingClientRect().left;
+    if(left > 0){ $('eq-hud').style.right = Math.max(10, Math.round(innerWidth - left + 8)) + 'px'; $('eq-navt').style.maxWidth = Math.max(110, Math.round(left - 92)) + 'px'; }
+  }
   const MB = { west:139.830741, east:139.925727, south:35.633603, north:35.749442 };   // 地図の画像の範囲（双六の縮小マップと同じ）
   function drawMini(){
     const cv = $('eq-mc'), box = $('eq-minimap'); if(!cv || !box || !S.pos) return;
@@ -1102,9 +1217,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     } });
   }
   async function startMap(c){
+    needRoads(S.pos, 2); needRoads(c.to, 1);
     ON = null; paintMe(0); await rebuild(true); hud();
     await drone(c);
-    for(let i = 0; i < 20 && !snapRoad(); i++){ rnIngest(); await new Promise(r => setTimeout(r, window.__EQ_FAST ? 10 : 200)); }
+    for(let i = 0; i < 40 && !snapRoad(); i++){ needRoads(S.pos, 1); if(tilesReady(S.pos) === 'ng') break; await new Promise(r => setTimeout(r, window.__EQ_FAST ? 20 : 150)); }
     paintMe(0); rebuild(true);
     smoke(c);
   }
@@ -1211,13 +1327,13 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     try{ const bg = localStorage.getItem('edogawa_quest_title_bg'); if(bg) o.style.setProperty('--eq-title-bg', bg); const fg = localStorage.getItem('edogawa_quest_title_fg'); if(fg) o.style.setProperty('--eq-title-fg', fg); }catch(e){}
     try{ app.hideTutorialHands && app.hideTutorialHands(); }catch(e){}
     if(!S.pos){ const st = startOf(S.ch); S.pos = { lat:st.lat, lng:st.lng }; S.head = bearing(st, CH[S.ch].to); }
-    hud();
+    hud(); layoutMini();
     loadNovel(); poiAll();
     await ensureMap();
     if(S.done && S.result) return election();
     if(S.ch > 0 || S.talked > 0 || S.hint > 0){
       modal('<h3>江戸川クエスト（試作）</h3><p>前回の続き：' + esc((CH[S.ch] || {}).no || '') + '「' + esc((CH[S.ch] || {}).title || '') + '」</p><button type="button" class="btn" id="eq-cont">続きから</button><button type="button" class="btn sec" id="eq-new">最初から</button>', b => {
-        b.querySelector('#eq-cont').onclick = async () => { unmodal(); paintGoal(); ON = null; snapRoad(); paintMe(0); await rebuild(true); hud(); nearCheck(); };
+        b.querySelector('#eq-cont').onclick = async () => { unmodal(); paintGoal(); ON = null; needRoads(S.pos, 2); snapRoad(); paintMe(0); await rebuild(true); hud(); nearCheck(); };
         b.querySelector('#eq-new').onclick = async () => { S = fresh(); S.pos = { lat:P.nishikasaiSta.lat, lng:P.nishikasaiSta.lng }; S.head = bearing(P.nishikasaiSta, CH[0].to); save(); unmodal(); paintGoal(); BUILT_AT = null; await intro(); };
       });
       return;
@@ -1249,5 +1365,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area };
+  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area };
 })();
