@@ -420,9 +420,21 @@
 .eq-pp{font-size:30px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.55));cursor:pointer}.eq-pp.done{opacity:.5;filter:grayscale(.6)}
 .eq-poi{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.92);border:2px solid #475569;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 2px 6px rgba(0,0,0,.35);cursor:pointer}
 .eq-poi.hot{border-color:#ea580c;box-shadow:0 0 0 3px rgba(234,88,12,.5)}
-.eq-md{position:absolute;inset:0;background:rgba(2,6,23,.55);display:none;align-items:flex-end;justify-content:center;padding:10px;z-index:8}
+.eq-md{position:absolute;inset:0;background:rgba(2,6,23,.55);display:none;align-items:center;justify-content:center;padding:10px;z-index:8}
 .eq-md.show{display:flex}
-.eq-bx{width:100%;max-width:520px;max-height:82vh;overflow:auto;background:#fff;color:#0f172a;border-radius:18px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.eq-btns{display:flex;gap:8px;margin-top:12px}
+.eq-btns>button{flex:1 1 0;min-width:0;margin-top:0!important;min-height:54px;line-height:1.3;padding:8px 6px!important;font-size:14.5px!important;text-align:center!important;display:flex!important;align-items:center;justify-content:center}
+.eq-scene{position:relative;width:calc(100% + 32px);margin:-16px -16px 10px;aspect-ratio:1/1;overflow:hidden;border-radius:18px 18px 0 0;background:#cbd5e1}
+.eq-scene img{position:absolute;inset:0;width:100%;height:100%;display:block}
+.eq-scene .who{position:absolute;bottom:4%;font-size:min(34vw,150px);line-height:1;transform:translateX(-50%);filter:drop-shadow(0 10px 10px rgba(0,0,0,.45));animation:eqwho .45s cubic-bezier(.2,1.4,.4,1)}
+.eq-scene .sh{position:absolute;bottom:3%;width:26%;height:5%;border-radius:50%;background:rgba(0,0,0,.35);transform:translateX(-50%)}
+@keyframes eqwho{from{transform:translateX(-50%) translateY(40%) scale(.4);opacity:0}to{transform:translateX(-50%) translateY(0) scale(1);opacity:1}}
+.eq-bx.scene .say i{display:none}.eq-bx.scene{max-width:430px;max-height:94vh}
+.eq-bx .lead{font-size:16px;font-weight:900;text-align:center;margin:6px 0 2px;line-height:1.6}
+#eq-flash{position:absolute;inset:0;z-index:9;background:#fff;opacity:0;pointer-events:none}
+#eq-flash.on{animation:eqflash .5s ease}
+@keyframes eqflash{0%{opacity:0}15%{opacity:.95}35%{opacity:.1}50%{opacity:.85}100%{opacity:0}}
+.eq-bx{width:100%;max-width:520px;max-height:88vh;overflow:auto;background:#fff;color:#0f172a;border-radius:18px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .eq-bx h3{margin:0 0 6px;font-size:17px}.eq-bx .sub{color:#b45309;font-size:12px;font-weight:800}
 .eq-bx p{margin:8px 0;line-height:1.7;font-size:14.5px}
 .eq-bx .say{display:flex;gap:10px;align-items:flex-start}.eq-bx .say i{font-style:normal;font-size:44px;line-height:1}
@@ -482,7 +494,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
 <div class="eq-modes"><button type="button" id="eq-truck">🚚軽トラ</button><button type="button" id="eq-boat">🛥️船</button><button type="button" id="eq-bag">🎒持ち物</button></div>
 <button type="button" class="eq-turn l" id="eq-turnL">⬅️<small></small></button><button type="button" class="eq-turn r" id="eq-turnR">➡️<small></small></button>
 <button type="button" class="eq-go" id="eq-go" aria-label="前進（押しているあいだ進む）">前進</button><div class="eq-swipe" id="eq-swipe">↔ 左右にスワイプで向きを変える</div>
-<div id="eq-smoke"></div><div id="eq-drone"></div>
+<div id="eq-smoke"></div><div id="eq-flash"></div><div id="eq-drone"></div>
 <div class="eq-md" id="eq-md"><div class="eq-bx" id="eq-bx"></div></div>
 <div id="eq-nv"><div id="eq-nv-title"></div><div class="nv-sheet"><div id="eq-nv-vc"></div></div><div id="eq-nv-h"></div><div class="nv-z nv-zl" id="eq-nv-l"></div><div class="nv-z nv-zr" id="eq-nv-r"></div><div id="eq-nv-pg"></div><div id="eq-nv-hint"></div><button type="button" class="eq-go" id="eq-nv-go" aria-label="次のページ">次頁</button><div id="eq-nv-ms"></div><div id="eq-win"><div class="wb" id="eq-wb"></div></div></div>`;
     document.body.appendChild(o);
@@ -532,17 +544,37 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const k = KEYS[e.key]; if(!k || e.repeat) return; e.preventDefault(); holdStart(k);
   });
   window.addEventListener('keyup', e => { if(OPEN && KEYS[e.key]) holdStop(); });
+  // 最後に並んだ2つ（短ければ3つ）のボタンは横並びに
+  function rowButtons(b){
+    const kids = [...b.children]; let i = kids.length;
+    while(i > 0 && kids[i - 1].tagName === 'BUTTON') i--;
+    const tail = kids.slice(i);
+    if(tail.length < 2 || tail.length > 3) return;
+    if(tail.length === 3 && tail.some(x => x.textContent.replace(/\s/g, '').length > 9)) return;
+    const row = document.createElement('div'); row.className = 'eq-btns'; tail.forEach(x => row.appendChild(x)); b.appendChild(row);
+  }
+  // 遭遇中は、上に場面の絵（正方形）と住民を出します
+  let SCENE = null;
+  function sceneHtml(sc){ return '<div class="eq-scene"><img src="' + esc(sc.img) + '" alt=""><span class="sh" style="left:' + sc.x + '%"></span><span class="who" style="left:' + sc.x + '%">' + sc.face + '</span></div>'; }
   function modal(html, bind){
     holdStop();
-    const m = $('eq-md'), b = $('eq-bx'); b.innerHTML = nm(html); m.classList.add('show'); b.scrollTop = 0;
+    const m = $('eq-md'), b = $('eq-bx');
+    const keep = SCENE && b.querySelector('.eq-scene') && b.classList.contains('scene');
+    const sc = keep ? b.querySelector('.eq-scene') : null;
+    b.innerHTML = (SCENE && !keep ? sceneHtml(SCENE) : '') + nm(html);
+    if(sc){ b.insertBefore(sc, b.firstChild); }
+    b.classList.toggle('scene', !!SCENE);
+    m.classList.add('show'); b.scrollTop = 0;
+    rowButtons(b);
     if(bind) bind(b);
   }
-  const unmodal = () => $('eq-md').classList.remove('show');
+  const unmodal = () => { $('eq-md').classList.remove('show'); SCENE = null; $('eq-bx').classList.remove('scene'); };
   // 小説の上のウィンドウ
   function win(html, buttons){
     const w = $('eq-win'), b = $('eq-wb');
     b.innerHTML = nm(html) + buttons.map((x, i) => '<button type="button" class="wo' + (x.cls ? ' ' + x.cls : '') + '" data-i="' + i + '">' + hText(nm(x.t)) + '</button>').join('');
     b.querySelectorAll('.wo').forEach(o => o.onclick = ev => { ev.stopPropagation(); buttons[+o.dataset.i].f(o); });
+    rowButtons(b);
     w.classList.add('show'); b.scrollTop = 0;
   }
   const unwin = () => $('eq-win').classList.remove('show');
@@ -937,7 +969,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     MARKS.forEach(m => { try{ m.remove(); }catch(e){} }); MARKS = [];
     const all = await poiAll();
     POI_NOW = all.filter(p => dist(p, S.pos) < 380 && inArea(p)).sort((a, b) => dist(a, S.pos) - dist(b, S.pos)).slice(0, 70);
-    PEOPLE_NOW = peopleAround(S.pos).filter(x => dist(x, S.pos) < 420);
+    PEOPLE_NOW = [];   // 住民は地図に出さず、歩いていると出会います（遭遇）
     POI_NOW.forEach(p => {
       const d = document.createElement('div'); d.className = 'eq-pw';
       const ic = document.createElement('div'); ic.className = 'eq-poi' + (S.task && S.task.kind === p.e ? ' hot' : '') + (S.coupon && S.coupon.name === p.name ? ' hot' : ''); ic.textContent = p.e; d.title = p.name; d.appendChild(ic);
@@ -1031,6 +1063,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     S.pos = q; afterMove(Math.abs(m));
   }
   function afterMove(m){
+    encounterStep(m);
     needRoads(S.pos, 1);
     if(S.truckOn){ S.fuel = Math.max(0, S.fuel - Math.abs(m) / 40); if(S.fuel <= 0){ S.truckOn = false; toast('軽トラのガソリンが切れた！'); } }
     const c = CH[S.ch];
@@ -1056,6 +1089,46 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(lv === 2) return '「ああ、' + name + 'か。ここからなら歩いて' + Math.max(1, Math.round(d / 80)) + '分くらい、' + dir8(b) + 'のほうだね。行けばすぐ分かるよ。」';
     return '「' + name + 'なら、もう分かってるだろ？ がんばってね！」';
   }
+  // ---------- 遭遇：歩いていると、町の人に出会います（場面の絵＋住民） ----------
+  const WALKERS = (() => { const t = '🧝🧙🧛🧟🧑‍🎄🥷💂🫅🤵👰🧑‍🚀👮🕵️🧑‍✈️🧑‍🔬🧑‍⚕️🧑‍🔧🧑‍🏭🧑‍🚒🧑‍🌾🧑‍🏫🧑‍🎓🧑‍💼🧑‍⚖️🧑‍💻🧑‍🎤🧑‍🎨🧑‍🍳👳🧕👲'; try{ return [...new Intl.Segmenter('ja', { granularity:'grapheme' }).segment(t)].map(x => x.segment); }catch(e){ return Array.from(t); } })();
+  const SCENES = { shotengai:'商店街', park:'公園', danchi:'団地', station:'駅前', crosswalk:'横断歩道', shrine:'神社' };
+  const sceneImg = k => 'quest/scene-' + k + '.svg';
+  // いまいる場所に合う場面を選びます
+  function pickScene(){
+    const P = POI_ALL || [], near = (es, m) => P.some(p => es.includes(p.e) && dist(p, S.pos) < m), cnt = (es, m) => P.filter(p => es.includes(p.e) && dist(p, S.pos) < m).length;
+    const opts = [];
+    if(near(['🚉'], 200) || near(['🚏'], 45)) opts.push('station');
+    if(near(['⛩️'], 110)) opts.push('shrine');
+    if(near(['⛲️', '🛝', '🌿', '🏞️', '🌸'], 90)) opts.push('park');
+    if(cnt(['🍽', '🛒', '🏪', '☕️', '💊'], 110) >= 4) opts.push('shotengai');
+    if(ON){ const N = RN.nodes, k = ON.t >= .5 ? ON.b : ON.a; if(N[k] && N[k].adj.length >= 3 && dist(N[k], S.pos) < 25) opts.push('crosswalk'); }
+    if(!opts.length) opts.push(Math.random() < .5 ? 'danchi' : 'crosswalk');
+    return opts[Math.floor(Math.random() * opts.length)];
+  }
+  const LEAD = { hint:'道にくわしそうな人がいます', sick:'具合が悪そうな人がいます', errand:'困ってそうな人がいます', secret:'何か言いたそうな人がいます', chat:'話したそうな人がいます' };
+  let ENC_GAP = 90;
+  function encounter(){
+    if(blocked() || NV) return;
+    holdStop();
+    const r = Math.random();
+    const role = S.hint < 3 && r < .38 ? 'hint' : r < .53 ? 'sick' : r < .70 ? 'errand' : r < .80 ? 'secret' : 'chat';
+    const x = { id:'e' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), lat:S.pos.lat, lng:S.pos.lng, face:WALKERS[Math.floor(Math.random() * WALKERS.length)], role, seed:Math.floor(Math.random() * 1e6) };
+    const k = pickScene();
+    SCENE = { img:sceneImg(k), face:x.face, x:30 + Math.round(Math.random() * 40), name:SCENES[k] };
+    const f = $('eq-flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+    setTimeout(() => {
+      modal('<p class="lead">' + esc(LEAD[role]) + '<br>話しかけてみますか？</p><button type="button" class="btn" id="eq-yes">はい</button><button type="button" class="btn sec" id="eq-no">いいえ</button>', b => {
+        b.querySelector('#eq-yes').onclick = () => talk(x);
+        b.querySelector('#eq-no').onclick = () => { unmodal(); nearCheck(); };
+      });
+    }, window.__EQ_FAST ? 0 : 260);
+  }
+  // 歩いた距離で、ときどき出会います（軽トラ・乗りものの中では出会いません）
+  function encounterStep(m){
+    if(S.truckOn || RIDING || BUSY || NV) return;
+    S.encAcc = (S.encAcc || 0) + Math.abs(m);
+    if(S.encAcc >= ENC_GAP){ S.encAcc = 0; ENC_GAP = 70 + Math.random() * 110; encounter(); }
+  }
   function talk(x){
     if(S.seen[x.id]){ return toast(x.face + '「また会ったね！」'); }
     const c = CH[S.ch], ar = areaOf(x);
@@ -1073,9 +1146,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       if(S.task) return done(1, '「うう……具合が悪くて……。（ほかの人を手伝っているなら、あとで大丈夫……）」');
       const h = farEnough((POI_ALL || []).filter(p => p.e === '🏥' || p.e === '🩺'), x);
       if(!h) return done(1, '「少し休めば大丈夫……ありがとう」');
-      return modal('<div class="say"><i>' + x.face + '</i><p>「うう……朝から熱っぽくて、めまいが……。病院まで、連れていってもらえませんか……」</p></div><p>かかりつけの病院：🏥 <b>' + esc(h.name) + '</b>（' + Math.round(dist(h, x)) + 'm）</p><button type="button" class="btn" id="eq-yes">肩を貸して、病院へ連れていく</button><button type="button" class="btn sec" id="eq-no">救急に電話するよう伝える</button>', b => {
+      return modal('<div class="say"><i>' + x.face + '</i><p>「うう……朝から熱っぽくて、めまいが……。病院まで、連れていってもらえませんか……」</p></div><p>かかりつけの病院：🏥 <b>' + esc(h.name) + '</b>（' + Math.round(dist(h, x)) + 'm）</p><button type="button" class="btn" id="eq-yes">病院へ<br>連れていく</button><button type="button" class="btn sec" id="eq-no">救急車を<br>呼んでもらう</button>', b => {
         b.querySelector('#eq-yes').onclick = () => { S.task = { type:'escort', who:x.face, id:x.id, at:{ lat:h.lat, lng:h.lng }, name:h.name, kind:'🏥', area:ar }; S.seen[x.id] = 1; save(); unmodal(); hud(); nav(); toast('🏥 ' + h.name + 'へ連れていこう（オレンジの矢印）'); rebuild(true); };
-        b.querySelector('#eq-no').onclick = () => { unmodal(); done(1, '「ありがとう……電話してみます」'); };
+        b.querySelector('#eq-no').onclick = () => done(1, '「ありがとう……電話してみます」');
       });
     }
     if(x.role === 'errand'){
@@ -1083,9 +1156,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       const e = ERRANDS[x.seed % ERRANDS.length];
       const shop = farEnough((POI_ALL || []).filter(p => p.e === e.shop), x);
       if(!shop) return done(1, '「なんとかするわ、ありがとう」');
-      return modal('<div class="say"><i>' + x.face + '</i><p>「' + esc(e.line) + '」</p></div><p>' + e.shop + ' <b>' + esc(shop.name) + '</b>で <b>' + esc(e.what) + '</b>（' + e.price + '円）を買ってきてあげよう。</p><button type="button" class="btn" id="eq-yes">まかせてください！</button><button type="button" class="btn sec" id="eq-no">ごめんなさい、急いでいて</button>', b => {
+      return modal('<div class="say"><i>' + x.face + '</i><p>「' + esc(e.line) + '」</p></div><p>' + e.shop + ' <b>' + esc(shop.name) + '</b>で <b>' + esc(e.what) + '</b>（' + e.price + '円）を買ってきてあげよう。</p><button type="button" class="btn" id="eq-yes">まかせて<br>ください！</button><button type="button" class="btn sec" id="eq-no">ごめんなさい<br>急いでいて</button>', b => {
         b.querySelector('#eq-yes').onclick = () => { S.task = { type:'errand', step:'buy', who:x.face, id:x.id, home:{ lat:x.lat, lng:x.lng }, at:{ lat:shop.lat, lng:shop.lng }, name:shop.name, kind:e.shop, what:e.what, price:e.price, area:ar }; S.seen[x.id] = 1; save(); unmodal(); hud(); nav(); toast(e.shop + ' ' + shop.name + 'へ'); rebuild(true); };
-        b.querySelector('#eq-no').onclick = () => { unmodal(); done(0, '「そう……気にしないで」'); };
+        b.querySelector('#eq-no').onclick = () => done(0, '「そう……気にしないで」');
       });
     }
     if(x.role === 'secret'){
@@ -1223,7 +1296,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const bw = c.boatRoute, near = bw.map((q, i) => ({ q, i, d:dist(q, S.pos) })).sort((a, b) => a.d - b.d)[0];
     if(near.d > 250) return toast('🛥️ 親方の船は、川（江戸川）の近くで呼べます');
     const end = near.i < bw.length / 2 ? bw[bw.length - 1] : bw[0];
-    modal('<div class="sub">🛥️ 親方の船（特別）</div><p>親方「おう、乗ってけ！ 川を下れば、あっという間だ！」</p><button type="button" class="btn" id="eq-yes">' + (end === bw[bw.length - 1] ? '旧江戸川の河口（なぎさ）まで下る' : '小岩の河川敷まで上る') + '</button><button type="button" class="btn sec" id="eq-no">やめる</button>', b => {
+    modal('<div class="sub">🛥️ 親方の船（特別）</div><p>親方「おう、乗ってけ！ 川を下れば、あっという間だ！」</p><button type="button" class="btn" id="eq-yes">' + (end === bw[bw.length - 1] ? 'なぎさまで<br>川を下る' : '小岩まで<br>川を上る') + '</button><button type="button" class="btn sec" id="eq-no">やめる</button>', b => {
       b.querySelector('#eq-no').onclick = unmodal;
       b.querySelector('#eq-yes').onclick = async () => {
         unmodal(); S.pos = { lat:near.q.lat, lng:near.q.lng }; ON = null;
@@ -1502,5 +1575,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me };
+  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me };
 })();
