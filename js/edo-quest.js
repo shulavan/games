@@ -1085,7 +1085,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   const THANKS = ['あなたみたいな人が区長になってくれたらねえ。応援してるよ！', '江戸川区も、まだまだ捨てたもんじゃないね。', '今度うちにも寄ってってね。お茶くらい出すから。', 'このご恩は忘れないよ。近所のみんなにも話しておくね。', '選挙、がんばってね！ 一票入れるからさ。'];
   function giveShinko(){ earn(1000); S.items.shinko = (S.items.shinko || 0) + 1; return '<p>🎟️ お礼に<b>地域振興券（1,000円分）</b>をもらった！</p>'; }
   function reward(p){
-    if(S.hint < 3){ S.hint++; return '<p>「それとね――」' + esc(hintLine(p)) + '</p><p>🧭 ヒント +1（' + S.hint + '/3）</p>'; }
+    if(S.hint < 3){ S.hint++; return '<p>' + esc(hintLine(p)) + '</p><p>🧭 ヒント +1（' + S.hint + '/3）</p>'; }
     const thanks = '<p>「' + esc(THANKS[Math.floor(Math.random() * THANKS.length)]) + '」</p>';
     if(Math.random() < .55) return thanks;
     const k = Math.random();
@@ -1252,6 +1252,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     // タダ券のお店
     if(S.coupon && p.name === S.coupon.name){
       S.coupon = null; S.recog[areaOf(p)] += 3; const rw = reward(p); const sl = statLine([stat('stamina', 3), stat('luck', 1)]); save(); hud(); nav(); rebuild(true);
+      SCENE = { img:sceneImg('kitchen'), face:'🧑‍🍳', x:58 };   // 厨房の絵
       return modal('<div class="say"><i>🧑‍🍳</i><p>「タダ券？ ああ、あの人の紹介か！ 遠慮しないで、たんと食べていきな！」</p></div><p>おなかいっぱい。帰りぎわ、店主が――</p>' + rw + '<p>🍽 認知度 +3</p>' + sl + '<button type="button" class="btn" id="eq-ok">ごちそうさま！</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
     }
     if(p.e === '♨️'){
