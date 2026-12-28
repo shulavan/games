@@ -250,26 +250,35 @@
     return FONT_P;
   }
   // 縦書きのページに分けます
+  // ページは2つの枠：右側（下まで全部）と、左下の赤い◯ボタンをよけた左側（ボタンの上まで）
+  function nvRegions(){
+    const vc = $('eq-nv-vc'), W = Math.max(160, vc.clientWidth), H = Math.max(160, vc.clientHeight);
+    const go = $('eq-nv-go'), r = vc.getBoundingClientRect();
+    let X = 110, cut = 120;
+    try{ const g = go.getBoundingClientRect(); if(g.width){ X = Math.max(40, Math.round(g.right - r.left + 12)); cut = Math.max(0, Math.round(r.bottom - g.top + 12)); } }catch(e){}
+    X = Math.min(X, W - 80);
+    return [{ w:W - X, h:H, x:X }, { w:X, h:Math.max(60, H - cut), x:0 }];
+  }
   function paginate(blocks){
-    const vc = $('eq-nv-vc'), ms = $('eq-nv-ms');
-    const W = Math.max(120, vc.clientWidth - 4), H = Math.max(120, vc.clientHeight);
-    ms.style.height = H + 'px';
-    const fits = html => { ms.innerHTML = html; return ms.scrollWidth <= W; };
-    const pages = []; let cur = '';
+    const ms = $('eq-nv-ms'), RG = nvRegions();
+    const fits = (html, g) => { ms.style.height = g.h + 'px'; ms.innerHTML = html; return ms.scrollWidth <= g.w - 4; };
+    const pages = []; let parts = [], ri = 0, cur = '';
+    const flush = () => { if(cur || parts.length){ parts.push(cur); pages.push(parts.map((h, i) => '<div class="rg" style="right:' + (i ? RG[0].w : 0) + 'px;width:' + RG[i].w + 'px;height:' + RG[i].h + 'px">' + h + '</div>').join('')); } parts = []; ri = 0; cur = ''; };
+    const nextRegion = () => { if(ri + 1 < RG.length){ parts.push(cur); cur = ''; ri++; } else flush(); };
     blocks.forEach(blk => {
-      if(blk.tag === 'h2' && cur){ pages.push(cur); cur = ''; }
+      if(blk.tag === 'h2' && (cur || parts.length)) flush();
       let a = atoms(blk.text), cont = false;
-      if(fits(cur + blockHtml(blk, a, cont))){ cur += blockHtml(blk, a, cont); return; }
+      if(fits(cur + blockHtml(blk, a, cont), RG[ri])){ cur += blockHtml(blk, a, cont); return; }
       while(a.length){
         let lo = 1, hi = a.length, best = 0;
-        while(lo <= hi){ const mid = (lo + hi) >> 1; if(fits(cur + blockHtml(blk, a.slice(0, mid), cont))){ best = mid; lo = mid + 1; } else hi = mid - 1; }
-        if(best === 0){ if(cur){ pages.push(cur); cur = ''; continue; } best = 1; }
+        while(lo <= hi){ const mid = (lo + hi) >> 1; if(fits(cur + blockHtml(blk, a.slice(0, mid), cont), RG[ri])){ best = mid; lo = mid + 1; } else hi = mid - 1; }
+        if(best === 0){ if(cur || ri > 0 || parts.length){ nextRegion(); continue; } best = 1; }
         cur += blockHtml(blk, a.slice(0, best), cont);
         a = a.slice(best); cont = true;
-        if(a.length){ pages.push(cur); cur = ''; }
+        if(a.length) nextRegion();
       }
     });
-    if(cur) pages.push(cur);
+    flush();
     return pages;
   }
   // spec：{ title:{no,title}, region:{name,text}, blocks:[…], tail:(box)=>{}, onEnd:()=>{} }
@@ -373,6 +382,8 @@
 .eq-task.show{display:block}
 .eq-near{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 150px);display:none;z-index:4;background:#fff;color:#0f172a;border:0;border-radius:999px;padding:10px 16px;font-size:15px;font-weight:900;box-shadow:0 6px 18px rgba(0,0,0,.4);white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
 .eq-near.show{display:block}
+.eq-near.hot{background:#dc2626;color:#fff;border:3px solid #fff;box-shadow:0 6px 18px rgba(127,29,29,.55),0 0 0 3px rgba(220,38,38,.35);padding:12px 20px;font-size:16px}
+.eq-near.talk{background:#f97316;color:#fff;border:3px solid #fff;box-shadow:0 6px 18px rgba(154,52,18,.5);padding:12px 20px;font-size:16px}
 .eq-task.show ~ .eq-near.show{bottom:calc(env(safe-area-inset-bottom,0px) + 196px)}
 .eq-modes{position:absolute;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 18px);display:flex;flex-direction:column;gap:7px;z-index:3}
 .eq-modes button{width:96px;height:42px;border-radius:14px;border:0;font-size:13.5px;font-weight:900;color:#fff;background:#2563eb;box-shadow:0 3px 0 #1e40af;white-space:nowrap}
@@ -422,7 +433,8 @@
 /* 縦書きの小説 */
 #eq-nv{position:absolute;inset:0;z-index:9;display:none;background:#f7f4ed;color:#2b2723;font-family:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","MS PMincho",serif}
 #eq-nv.show{display:block}
-#eq-nv .nv-sheet{position:absolute;left:18px;right:18px;top:calc(env(safe-area-inset-top,0px) + 30px);bottom:calc(env(safe-area-inset-bottom,0px) + 160px)}
+#eq-nv .nv-sheet{position:absolute;left:18px;right:18px;top:calc(env(safe-area-inset-top,0px) + 30px);bottom:calc(env(safe-area-inset-bottom,0px) + 24px)}
+#eq-nv-vc .rg{position:absolute;top:0;overflow:hidden}
 #eq-nv-vc,#eq-nv-ms{writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl;text-orientation:upright;font-size:19px;line-height:1.9;letter-spacing:.04em;word-break:break-word;overflow-wrap:break-word}
 #eq-nv-vc{width:100%;height:100%;overflow:hidden;position:relative;z-index:3;pointer-events:none}
 #eq-nv-ms{position:fixed;left:-99999px;top:0;visibility:hidden;width:auto}
@@ -441,7 +453,7 @@
 #eq-nv.hz #eq-nv-h{display:block}#eq-nv.hz .nv-sheet{display:none}
 #eq-nv .nv-z{position:absolute;top:0;bottom:0;z-index:2}
 #eq-nv .nv-zl{left:0;width:50%}#eq-nv .nv-zr{right:0;width:50%}
-#eq-nv-pg{position:absolute;right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);font-size:12px;opacity:.55;z-index:4;pointer-events:none}
+#eq-nv-pg{position:absolute;right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 4px);font-size:12px;opacity:.55;z-index:4;pointer-events:none}
 #eq-nv-hint{display:none}
 /* 小説の上のウィンドウ（謎解き・結果） */
 #eq-win{position:absolute;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(43,39,35,.45);padding:16px}
@@ -959,17 +971,21 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     PEOPLE_NOW.forEach(x => { if(!x.el) return; const d = dist(x, S.pos); x.el.style.display = d > 170 ? 'none' : ''; x.el.style.setProperty('--s', sc(d)); x.el.style.opacity = d > 110 ? .65 : ''; const dm = x.el.querySelector('.dm'); if(dm) dm.textContent = '！' + Math.round(d) + 'm'; });
     POI_NOW.forEach(p => { if(!p.el) return; const d = dist(p, S.pos); p.el.style.setProperty('--s', sc(d) * .9); p.el.style.opacity = d > 200 ? .55 : ''; });
   }
-  function toast(t){ const n = $('eq-near'); n.textContent = t; n.classList.add('show'); NEAR = null; clearTimeout(n._t); n._t = setTimeout(() => nearCheck(), 1800); }
+  function toast(t){ const n = $('eq-near'); n.classList.remove('hot', 'talk'); n.textContent = t; n.classList.add('show'); NEAR = null; clearTimeout(n._t); n._t = setTimeout(() => nearCheck(), 1800); }
   // いちばん近い人・施設に「話しかける」「入る」ボタン
+  // 押せる枠の色：赤＝乗りもの（駅・バス停）・ミニイベントの施設・目的地／オレンジ＝話しかける／白＝ほかの施設（見るだけ）
+  const isHot = p => p.e === '🚉' || (p.e === '🚏' && p.bus) || p.e === '♨️' || (S.task && S.task.name === p.name && S.task.kind === p.e) || (S.coupon && S.coupon.name === p.name);
   function nearCheck(){
     const n = $('eq-near'); if(!S.pos){ n.classList.remove('show'); return; }
     let best = null;
-    PEOPLE_NOW.forEach(x => { const d = dist(x, S.pos); if(d < 30 && !S.seen[x.id] && (!best || d < best.d)) best = { d, t:x.face + ' 話しかける', f:() => talk(x) }; });
-    POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 55 && (!best || d < best.d - 5)) best = { d, t:p.e + ' ' + p.name, f:() => tapPoi(p) }; });
+    const take = c => { if(!best || c.pri > best.pri || (c.pri === best.pri && c.d < best.d)) best = c; };
+    PEOPLE_NOW.forEach(x => { const d = dist(x, S.pos); if(d < 30 && !S.seen[x.id]) take({ pri:2, d, cls:'talk', t:x.face + ' 話しかける', f:() => talk(x) }); });
+    POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 55){ const h = isHot(p); take({ pri:h ? 3 : 1, d, cls:h ? 'hot' : '', t:p.e + ' ' + p.name + (h ? (p.e === '🚉' ? '（電車に乗る）' : p.e === '🚏' ? '（バスに乗る）' : '') : ''), f:() => tapPoi(p) }); } });
     const c = CH[S.ch];
-    if(dist(S.pos, c.to) < 70 && (S.found || S.hint >= 1)) best = { d:0, t:'🏁 ' + c.to.name + 'に入る', f:() => arrive() };
+    if(dist(S.pos, c.to) < 70 && (S.found || S.hint >= 1)) take({ pri:9, d:0, cls:'hot', t:'🏁 ' + c.to.name + 'に入る', f:() => arrive() });
     NEAR = best;
-    if(best){ n.textContent = best.t; n.classList.add('show'); } else n.classList.remove('show');
+    n.classList.remove('hot', 'talk');
+    if(best){ n.textContent = best.t; if(best.cls) n.classList.add(best.cls); n.classList.add('show'); } else n.classList.remove('show');
   }
 
   // ---------- ✜で歩く（上＝進む・下＝戻る・左右＝向きを変える） ----------
@@ -1102,6 +1118,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const d = dist(p, S.pos), c = CH[S.ch];
     if(d > 60) return toast(p.e + ' ' + p.name + '（' + Math.round(d) + 'm先）');
     const t = S.task;
+    if(t && t.type === 'escort' && p.e === t.kind && p.name === t.name) return finishTask();
     // 用事：お店で買う → 届ける
     if(t && t.type === 'errand' && t.step === 'buy' && p.e === t.kind && p.name === t.name){
       if(money() < t.price) return modal('<p>お金が足りない……（' + t.price + '円）</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
