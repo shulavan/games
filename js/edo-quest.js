@@ -365,7 +365,7 @@
   // ---------- 保存 ----------
   const fresh = () => ({ ch:0, pos:null, head:0, money:3000, recog:{ north:0, center:0, south:0 }, allies:[], ev:[], talked:0, helped:0, unlocked:{}, items:{}, hint:0, seen:{}, task:null, coupon:null, sento:{}, found:false, done:false, result:null, fuel:0, wara:{ i:0 } });
   let S = fresh();
-  function load(){ try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && typeof o.ch === 'number' && o.v === 2) S = Object.assign(fresh(), o); }catch(e){} }
+  function load(){ try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && typeof o.ch === 'number' && o.v === 2) S = Object.assign(fresh(), o); }catch(e){} if(!S.recog7){ const r = S.recog || {}; S.recog7 = { ks:r.north || 0, ch:r.center || 0, kz:r.south || 0 }; } }
   function save(){ try{ S.v = 2; localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 
   // ---------- 町の人（丸顔） ----------
@@ -429,15 +429,15 @@
 .eq-item{position:absolute;left:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 140px);width:96px;height:40px;border-radius:14px;border:0;font-size:13.5px;font-weight:900;color:#fff;background:#2563eb;box-shadow:0 3px 0 #1e40af;white-space:nowrap;z-index:6}
 .eq-go .v{position:absolute;top:-19px;left:50%;transform:translateX(-50%);width:34px;height:34px;border-radius:50%;background:#fff;border:3px solid #dc2626;font-size:19px;display:flex;align-items:center;justify-content:center;letter-spacing:0;line-height:1}
 .eq-go.ride{background:radial-gradient(circle at 35% 30%,#cbd5e1,#94a3b8 60%,#64748b);box-shadow:0 3px 0 #475569;font-size:46px;letter-spacing:0;opacity:.85}
-.eq-near{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 196px);display:none;z-index:4;background:#fff;color:#0f172a;border:0;border-radius:999px;padding:10px 16px;font-size:15px;font-weight:900;box-shadow:0 6px 18px rgba(0,0,0,.4);white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+.eq-near{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 248px);display:none;z-index:4;background:#fff;color:#0f172a;border:0;border-radius:999px;padding:10px 16px;font-size:15px;font-weight:900;box-shadow:0 6px 18px rgba(0,0,0,.4);white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
 .eq-near.show{display:block}
 .eq-near.hot{background:#dc2626;color:#fff;border:3px solid #fff;box-shadow:0 6px 18px rgba(127,29,29,.55),0 0 0 3px rgba(220,38,38,.35);padding:12px 20px;font-size:16px}
 .eq-near.talk{background:#f97316;color:#fff;border:3px solid #fff;box-shadow:0 6px 18px rgba(154,52,18,.5);padding:12px 20px;font-size:16px}
 
 
-.eq-go{position:absolute;left:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:96px;height:96px;border-radius:50%;border:4px solid #fff;background:radial-gradient(circle at 35% 30%,#f87171,#dc2626 60%,#991b1b);color:#fff;font-size:19px;font-weight:900;letter-spacing:.06em;box-shadow:0 8px 22px rgba(127,29,29,.55),0 3px 0 #7f1d1d;z-index:6;touch-action:none;-webkit-user-select:none;user-select:none;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif}
+.eq-go{position:absolute;left:50%;margin-left:-38px;bottom:calc(env(safe-area-inset-bottom,0px) + 150px);width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:radial-gradient(circle at 35% 30%,#f87171,#dc2626 60%,#991b1b);color:#fff;font-size:19px;font-weight:900;letter-spacing:.06em;box-shadow:0 8px 22px rgba(127,29,29,.55),0 3px 0 #7f1d1d;z-index:6;touch-action:none;-webkit-user-select:none;user-select:none;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif}
 .eq-go.on{transform:scale(.94);box-shadow:0 3px 10px rgba(127,29,29,.55)}
-.eq-swipe{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 250px);z-index:3;background:rgba(15,23,42,.72);color:#fff;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:800;pointer-events:none;white-space:nowrap;transition:opacity .6s}
+.eq-swipe{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 302px);z-index:3;background:rgba(15,23,42,.72);color:#fff;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:800;pointer-events:none;white-space:nowrap;transition:opacity .6s}
 .eq-swipe.off{opacity:0}
 #eq-smoke{position:absolute;inset:0;z-index:7;display:none;align-items:center;justify-content:center;background:rgba(10,14,24,.58);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);color:#fff;font-family:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;text-align:left}
 #eq-smoke.show{display:flex}
@@ -466,6 +466,49 @@
 .eq-req .bb:after{content:"";position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);border:8px solid transparent;border-top-color:#ea580c}
 .eq-droning .eq-req,.eq-droning .eq-tasks{display:none!important}
 .eq-hud .br{flex-basis:100%;height:0}
+.eq-nav,.eq-hud{display:none!important}
+.eq-foot{position:absolute;left:0;right:0;bottom:0;height:calc(env(safe-area-inset-bottom,0px) + 236px);z-index:5;pointer-events:none}
+.eq-foot>*{pointer-events:auto}
+.eq-my{position:absolute;left:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 154px);width:calc(50% - 56px);max-width:150px;height:64px;border-radius:16px;border:1px solid rgba(148,163,184,.35);background:rgba(2,6,23,.92);color:#fff;display:flex;align-items:center;gap:7px;padding:0 8px;text-align:left;box-shadow:0 6px 16px rgba(0,0,0,.45)}
+.eq-my .av{flex:none;width:38px;height:38px;border-radius:50%;border:2.5px solid #10b981;display:flex;align-items:center;justify-content:center;font-size:21px;overflow:hidden;background:#0f172a}
+.eq-my .av img{width:100%;height:100%;object-fit:cover}
+.eq-my .pt{position:absolute;left:27px;top:2px;font-size:17px;line-height:1}
+.eq-my .tx{display:flex;flex-direction:column;min-width:0;line-height:1.2}
+.eq-my small{color:#34d399;font-size:10px;font-weight:900}.eq-my b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.eq-my em{font-style:normal;color:#fbbf24;font-weight:900;font-size:13px;white-space:nowrap}
+.eq-rb{position:absolute;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 154px);width:calc(50% - 56px);max-width:150px;display:flex;flex-direction:column;gap:6px}
+.eq-rb button{height:29px;border-radius:999px;border:0;color:#fff;font-size:13px;font-weight:900;white-space:nowrap;box-shadow:0 3px 8px rgba(0,0,0,.35);position:relative}
+.eq-rb .b1{background:linear-gradient(90deg,#9333ea,#c026d3)}.eq-rb .b2{background:linear-gradient(90deg,#f59e0b,#f97316)}
+.eq-rb .b1 i{font-style:normal;background:#fde047;color:#0f172a;border-radius:999px;padding:0 7px;margin-left:6px;font-size:11.5px}
+.eq-rb .b1 i:empty{display:none}
+.eq-cards{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 48px);height:98px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.eq-card{position:relative;background:rgba(2,6,23,.92);border:1px solid rgba(148,163,184,.3);border-top:4px solid var(--c);border-radius:14px;padding:5px 6px 4px;color:#fff;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;box-shadow:0 4px 12px rgba(0,0,0,.4)}
+.eq-card .hd{display:flex;align-items:center;justify-content:space-between;height:26px}
+.eq-card .ic{font-size:21px;line-height:1}.eq-card .ar{font-style:normal;font-size:19px;line-height:1;color:var(--c);transition:transform .15s;display:inline-block}
+.eq-card .ds{font-size:12.5px;font-weight:900;color:var(--c);text-align:right;margin-top:1px}
+.eq-card .tx{font-size:11px;font-weight:800;line-height:1.3;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-top:1px}
+.eq-card.off{opacity:.45}.eq-card.off .ds{color:#94a3b8}
+.eq-card .lb{position:absolute;right:5px;top:30px;font-size:9px;color:#94a3b8;font-weight:800}
+.eq-r3{position:absolute;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px);height:32px;display:flex;justify-content:space-between;gap:8px}
+.eq-back{border:0;border-radius:12px;background:rgba(2,6,23,.92);color:#fbbf24;font-weight:900;font-size:13px;padding:0 12px;white-space:nowrap;box-shadow:0 3px 8px rgba(0,0,0,.35)}
+.eq-dest{flex:0 1 auto;min-width:0;background:rgba(2,6,23,.92);border-radius:10px;padding:0 10px;display:flex;align-items:center;font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 3px 8px rgba(0,0,0,.35)}
+.eq-dest b{color:#fbbf24;margin-right:4px}
+.eq-droning .eq-cards{visibility:hidden}
+.eq-pet{font-size:26px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));pointer-events:none}
+.eq-acc{border:2px solid #e879f9;border-radius:18px;background:#0b1224;padding:6px 8px;max-height:62vh;overflow:auto}
+.eq-acc h4{margin:10px 4px 4px;color:#f0abfc;font-size:13px;font-weight:900}
+.eq-acc .it{border-top:1px solid rgba(148,163,184,.25)}
+.eq-acc .it>button{width:100%;display:flex;align-items:center;gap:10px;background:none;border:0;color:#fff;padding:8px 4px;text-align:left}
+.eq-acc .it .e{font-size:26px;width:34px;text-align:center}.eq-acc .it .n{font-size:15px;font-weight:900;flex:1}.eq-acc .it .n b{color:#fde047;margin-left:8px}.eq-acc .it .v{color:#94a3b8;font-size:12px}
+.eq-acc .it .d{display:none;color:#cbd5e1;font-size:12.5px;line-height:1.6;padding:0 6px 10px 48px}.eq-acc .it.op .d{display:block}
+.eq-mp{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.eq-mp .wl{overflow:auto;border:1px solid #e2e8f0;border-radius:12px;padding:4px 6px;background:#f8fafc}
+.eq-mp .wl p{margin:0;padding:5px 2px;border-bottom:1px dashed #e2e8f0;font-size:12px;line-height:1.35}
+.eq-mp .wl p:first-child{font-weight:900;color:#7c3aed}.eq-mp .wl small{display:block;color:#64748b;font-size:10.5px}
+.eq-mp .ar7{position:relative}.eq-mp .ar7 img{width:100%;display:block}
+.eq-mp .ar7 i{position:absolute;transform:translate(-50%,-50%);font-style:normal;background:rgba(255,255,255,.95);color:#0f172a;border:2px solid #0f172a;border-radius:999px;padding:0 6px;font-size:12px;font-weight:900;white-space:nowrap}
+.eq-mp .st{display:flex;gap:6px;margin-bottom:5px;font-size:12px;font-weight:900}.eq-mp .st span{background:#f1f5f9;border-radius:999px;padding:2px 8px}
+.eq-chs button{display:block;width:100%;text-align:left;border:1px solid #e2e8f0;background:#fff;border-radius:10px;padding:7px 10px;margin-top:5px;font-size:13px;color:#0f172a}
+.eq-chs button.now{border:2px solid #16a34a;background:#f0fdf4;font-weight:900}.eq-chs button small{display:block;color:#64748b;font-size:11px}
 .eq-wara{z-index:4!important}.eq-wara.sub{z-index:3!important}.eq-wara .fc{font-size:52px}.eq-wara .bb{border-color:#7c3aed}.eq-wara .bb b{color:#7c3aed}.eq-wara .bb:after{border-top-color:#7c3aed}.eq-wara.sub .bb{font-size:13px;opacity:.92}.eq-wara.sub .fc{font-size:42px}
 .eq-pp{font-size:30px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.55));cursor:pointer}.eq-pp.done{opacity:.5;filter:grayscale(.6)}
 .eq-poi{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.92);border:2px solid #475569;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 2px 6px rgba(0,0,0,.35);cursor:pointer}
@@ -545,9 +588,14 @@ body.edo-quest-open .edo-hand{display:none!important}`;
 <div class="eq-nav"><div class="eq-arrow" id="eq-arrow"><i>⬆</i></div><div class="eq-navt" id="eq-navt"></div></div>
 <div class="eq-mini" id="eq-minimap"><img id="eq-mimg" alt="江戸川区のちず" referrerpolicy="no-referrer" src="${MINI_IMG}"><canvas id="eq-mc"></canvas><span class="zl" id="eq-mzl">拡大</span></div>
 <div class="eq-hud" id="eq-hud"></div>
-<div class="eq-tasks" id="eq-tasks"></div>
+<div class="eq-foot" id="eq-foot">
+ <button type="button" class="eq-my" id="eq-my"><span class="av" id="eq-my-av"></span><span class="pt" id="eq-my-pt"></span><span class="tx"><small>マイページ</small><b id="eq-my-nm"></b><em id="eq-my-rc"></em></span></button>
+ <div class="eq-rb"><button type="button" class="b1" id="eq-bag">🎒 アイテム<i id="eq-bag-n"></i></button><button type="button" class="b2" id="eq-read">📖 小説を読む</button></div>
+ <div class="eq-cards" id="eq-cards"></div>
+ <div class="eq-r3"><button type="button" class="eq-back" id="eq-back">🎲 江戸川すごろく</button><div class="eq-dest" id="eq-dest"></div></div>
+</div>
 <button type="button" class="eq-near" id="eq-near"></button>
-<button type="button" class="eq-item" id="eq-bag">🎒アイテム</button>
+
 <button type="button" class="eq-turn l" id="eq-turnL">⬅️<small></small></button><button type="button" class="eq-turn r" id="eq-turnR">➡️<small></small></button>
 <button type="button" class="eq-go" id="eq-go" aria-label="前進（押しているあいだ進む）">前進</button><div class="eq-swipe" id="eq-swipe">↔ 左右にスワイプで向きを変える</div>
 <div id="eq-smoke"></div><div id="eq-flash"></div><div id="eq-drone"></div>
@@ -556,6 +604,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     document.body.appendChild(o);
     $('eq-x').onclick = close;
     $('eq-bag').onclick = () => bag();
+    $('eq-read').onclick = () => readMenu();
+    $('eq-my').onclick = () => myPage();
+    $('eq-back').onclick = () => close();
     $('eq-near').onclick = () => { if(NEAR) NEAR.f(); };
     $('eq-turnL').onclick = () => doTurn('left'); $('eq-turnR').onclick = () => doTurn('right');
     window.addEventListener('resize', () => { if(OPEN){ layoutMini(); drawMini(); } });
@@ -669,7 +720,11 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function fortune(){ try{ return (app.todayFortune && app.todayFortune()) || null; }catch(e){ return null; } }
   // ラッキーカラー：双六と同じく、テーマの色が今日のラッキーカラーのとき（認知度3倍）
   function luckyColorOn(){ try{ return !!(app.fortuneLuckyThemeOn && app.fortuneLuckyThemeOn()); }catch(e){ return false; } }
-  function addRecog(ar, n){ const v = n > 0 && luckyColorOn() ? n * 3 : n; S.recog[ar] = Math.max(0, (S.recog[ar] || 0) + v); return v; }
+  function addRecog(ar, n){
+    const v = n > 0 && luckyColorOn() ? n * 3 : n; S.recog[ar] = Math.max(0, (S.recog[ar] || 0) + v);
+    if(!S.recog7) S.recog7 = {}; const k = area7(S.pos); S.recog7[k] = Math.max(0, (S.recog7[k] || 0) + v);   // マイページの地区ごとの認知度
+    return v;
+  }
   const rtxt = v => '+' + v + (luckyColorOn() && v > 0 ? '（ラッキーカラーで3倍）' : '');
   const fItem = () => { const f = fortune(); return f ? String(f.item || '').replace(/\uFE0F/g, '') : ''; };
   const bikeDay = () => fItem() === '🚲';
@@ -723,27 +778,48 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     a.querySelector('i').style.transform = 'rotate(' + Math.round(rel) + 'deg)';
   }
   // 「前進」の右：いま受けている用事（最大2件）。矢印と距離つき
+  // フッター：双六と同じ並び（マイページ・前進・アイテム／小説、4枚のカード、江戸川すごろく／目的地）
+  const kmTxt = d => d >= 1000 ? (d / 1000).toFixed(1) + 'km' : Math.round(d) + 'm';
   function tasksPanel(){
-    const box = $('eq-tasks'); if(!box || !S.pos) return;
-    const it = [], t = S.task;
-    if(t) it.push({ cls:'', p:t.type === 'errand' && t.step === 'bring' ? t.home : t.at, tx:taskText(t), q:1, f:() => quitTask() });
-    if(waraVisible().length){ const j = S.wara.i, last = j === WARA.length - 1; it.push({ cls:'wara', p:waraPos(j), tx:WARA[j][5] + 'のために' + (last ? '冷たい水を買って渡そう' : '「' + waraCur()[1] + '」を渡そう'), f:() => toast(WARA[j][5] + ' あと' + Math.round(dist(S.pos, waraPos(j))) + 'm') }); }
-    if(S.coupon) it.push({ cls:'cp', p:S.coupon, tx:'🍽 ' + S.coupon.name + 'でタダ券を使おう', f:() => toast('🍽 ' + S.coupon.name + ' あと' + Math.round(dist(S.pos, S.coupon)) + 'm') });
-    const L = it.slice(0, 2);
-    const key = L.map(x => x.cls + x.tx).join('|');
+    const box = $('eq-cards'); if(!box || !S.pos) return;
+    const c = CH[S.ch] || CH[CH.length - 1], t = S.task, exact = S.found || S.hint >= 3;
+    const cards = [];
+    // ① 本編の目的地
+    { const p = exact ? c.to : hintTarget(), d = dist(S.pos, p); cards.push({ col:'#22c55e', ic:'🏁', p, ds:exact ? kmTxt(Math.round(d / 10) * 10) : '約' + kmTxt(Math.max(100, Math.round(d / 100) * 100)), tx:c.to.name, f:() => toast('🏁 ' + c.to.name + (exact ? '' : '（町の人にヒントを聞こう 🧭' + S.hint + '/3）')) }); }
+    // ② 物々交換の人
+    if(waraVisible().length){ const j = S.wara.i, last = j === WARA.length - 1, p = waraPos(j); cards.push({ col:'#a855f7', ic:WARA[j][5], p, ds:kmTxt(dist(S.pos, p)), tx:last ? '冷たい水' : waraCur()[1], f:() => toast(WARA[j][5] + 'のために「' + (last ? '冷たい水' : waraCur()[1]) + '」を渡そう') }); }
+    else cards.push({ col:'#a855f7', ic:waraOn() ? waraCur()[0] : '🤝', off:1, ds:'', tx:waraOn() ? waraCur()[1] : '物々交換 達成！', f:() => toast(waraOn() ? (waraSkipped() ? waraHint().replace(/[「」]/g, '') : '困っている人は、このあたりにはいないみたい') : '1本の水から始まった50の奇蹟！') });
+    // ③ 困りごと
+    if(t){ const p = t.type === 'errand' && t.step === 'bring' ? t.home : t.at; cards.push({ col:'#f97316', ic:t.who, p, ds:kmTxt(dist(S.pos, p)), tx:t.type === 'escort' ? '🏥 ' + t.name + 'へ' : t.step === 'buy' ? t.kind + (KIND_NAME[t.kind] || 'お店') + 'で' + t.what : t.what + 'を届ける', f:() => quitTask() }); }
+    else cards.push({ col:'#f97316', ic:'🙋', off:1, ds:'', tx:'困りごと なし', f:() => toast('歩いていると、困っている人に出会います') });
+    // ④ タダ券
+    if(S.coupon) cards.push({ col:'#14b8a6', ic:'🍽', p:S.coupon, ds:kmTxt(dist(S.pos, S.coupon)), tx:S.coupon.name, f:() => toast('🍽 ' + S.coupon.name + 'でタダ券を使おう') });
+    else cards.push({ col:'#14b8a6', ic:'🎫', off:1, ds:'', tx:'タダ券 なし', f:() => toast('お礼にタダ券をもらえることがあります') });
+    const key = cards.map(x => x.ic + x.tx + (x.off ? 0 : 1)).join('|');
     if(box._k !== key){
       box._k = key;
-      box.innerHTML = L.map((x, i) => '<div class="eq-ti ' + x.cls + '" data-i="' + i + '"><div class="ar"><i>⬆</i><small></small></div><div class="tx">' + esc(x.tx) + '</div>' + (x.q ? '<b class="x">✕</b>' : '') + '</div>').join('');
-      box.querySelectorAll('.eq-ti').forEach(e => e.onclick = ev => { ev.stopPropagation(); if(!blocked()) L[+e.dataset.i].f(); });
-      box._L = L;
+      box.innerHTML = cards.map((x, i) => '<div class="eq-card' + (x.off ? ' off' : '') + '" style="--c:' + x.col + '" data-i="' + i + '"><div class="hd"><span class="ic">' + x.ic + '</span>' + (x.p ? '<i class="ar">⬆</i>' : '') + '</div><div class="ds"></div><div class="tx">' + esc(x.tx) + '</div></div>').join('');
+      box.querySelectorAll('.eq-card').forEach(e => e.onclick = ev => { ev.stopPropagation(); if(!blocked()) (box._C[+e.dataset.i].f)(); });
     }
-    (box._L || []).forEach((x, i) => {
-      const e = box.children[i]; if(!e) return; x.p = L[i] ? L[i].p : x.p;
-      const rel = (bearing(S.pos, x.p) - (S.head || 0) + 360) % 360, d = dist(S.pos, x.p);
-      e.querySelector('i').style.transform = 'rotate(' + Math.round(rel) + 'deg)';
-      e.querySelector('small').textContent = (d >= 1000 ? (d / 1000).toFixed(1) + 'km' : Math.round(d) + 'm');
+    box._C = cards;
+    cards.forEach((x, i) => {
+      const e = box.children[i]; if(!e) return;
+      e.querySelector('.ds').textContent = x.ds;
+      const ar = e.querySelector('.ar'); if(ar && x.p) ar.style.transform = 'rotate(' + Math.round((bearing(S.pos, x.p) - (S.head || 0) + 360) % 360) + 'deg)';
     });
-    box.classList.toggle('show', L.length > 0);
+    footInfo();
+  }
+  // マイページ枠・目的地・アイテムの数
+  const RECOG_ALL = () => (S.recog.north || 0) + (S.recog.center || 0) + (S.recog.south || 0);
+  function petOn(){ const p = me(); return !!(p && p.items && (p.items.pet | 0) > 0); }
+  function footInfo(){
+    const c = CH[S.ch] || CH[CH.length - 1], pl = me();
+    const av = $('eq-my-av'), h = avatarHtml(); if(av._h !== h){ av.innerHTML = h; av._h = h; }
+    $('eq-my-pt').textContent = petOn() ? '🐶' : '';
+    $('eq-my-nm').textContent = (pl && pl.name) || heroName();
+    $('eq-my-rc').textContent = '認知 ' + RECOG_ALL().toLocaleString();
+    $('eq-dest').innerHTML = '<b>目的地:</b>' + esc(c.to.name);
+    $('eq-bag-n').textContent = bagItems().reduce((a, g) => a + g.rows.length, 0) || '';
   }
   // 前進ボタン：乗りもの（🚲・🚚）は真上に。バス・電車・船に乗っているあいだは 🚌 🚃 ⛴️（グレー）
   let GO_RIDE = null;
@@ -992,16 +1068,20 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       const c = S.pos || P.nishikasaiSta;
       MAP = new maplibregl.Map({ container:box, center:[c.lng, c.lat], zoom:CAM.walk, pitch:CAM.pitch, minPitch:55, bearing:0, maxPitch:85, attributionControl:false, fadeDuration:0, renderWorldCopies:false, dragPan:false, dragRotate:false, touchZoomRotate:false, touchPitch:false, scrollZoom:false, doubleClickZoom:false, keyboard:false, style:{ version:8, sources:src, layers:lay }, pixelRatio:window.EdoQ && EdoQ.mapPR ? EdoQ.mapPR() : undefined });
       await new Promise(res => { MAP.on('load', res); setTimeout(res, 6000); });
-      try{ MAP.setPadding({ top:Math.round(innerHeight * .28), bottom:0, left:0, right:0 }); }catch(e){}   // 自分を画面の少し下に置いて、前の道を広く見せます
+      // 自分は画面のまん中に
       return true;
     }catch(e){ console.warn('[quest] map', e); MAP = null; box.classList.add('nomap'); return false; }
   }
+  let PET = null;
   function paintMe(ease){
     if(!S.pos) return;
     if(MAP){
       if(!ME){ const d = document.createElement('div'); d.className = 'eq-me'; ME = new maplibregl.Marker({ element:d, anchor:'center' }).setLngLat([S.pos.lng, S.pos.lat]).addTo(MAP); }
       const h = avatarHtml(); if(ME.__h !== h){ ME.getElement().innerHTML = h; ME.__h = h; }
       ME.setLngLat([S.pos.lng, S.pos.lat]);
+      // ペット（双六でペットを持っているとき）は、自分の少し後ろをついてきます
+      if(petOn() && !RIDING){ const q = offsetP(S.pos, (S.head || 0) + 140, 9); if(!PET){ const d = document.createElement('div'); d.className = 'eq-pet'; d.textContent = '🐶'; PET = new maplibregl.Marker({ element:d, anchor:'bottom' }).setLngLat([q.lng, q.lat]).addTo(MAP); } else PET.setLngLat([q.lng, q.lat]); }
+      else if(PET){ PET.remove(); PET = null; }
       try{ MAP.easeTo({ center:[S.pos.lng, S.pos.lat], bearing:S.head || 0, pitch:CAM.pitch, zoom:S.truckOn ? CAM.truck : CAM.walk, duration:ease || 0, easing:t => t }); }catch(e){}
     }
     nav(); drawMini(); nearCheck(); turnUI(); scaleMarks();
@@ -1761,15 +1841,91 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       };
     });
   }
+  // アイテム（双六のアイテムと同じアコーディオン。所持金は入れません）
+  function bagItems(){
+    const G = [];
+    const add = (h, rows) => { rows = rows.filter(Boolean); if(rows.length) G.push({ h, rows }); };
+    add('のりもの', [
+      truckDay() ? { e:'🚚', n:'ヒロシの軽トラ', v:'ガソリン ' + Math.round(S.fuel) + '%', d:'占いのラッキーアイテムが🚗の日は、自動で軽トラに乗ります。いちばん速い（ガソリンは章ごとに満タン）。' } : null,
+      bikeDay() ? { e:'🚲', n:'レンタサイクル', v:'今日', d:'占いのラッキーアイテムが🚲の日は、自動で自転車に乗ります。歩くより速い。' } : null
+    ]);
+    const tk = S.task;
+    add('困っている人に渡す品', [
+      waraOn() ? { e:waraCur()[0], n:waraCur()[1], c:1, d:(waraVisible().length ? WARA[S.wara.i][5] + 'がほしがっている（' + waraAr(S.wara.i).n + 'のあたり）。' : waraSkipped() ? waraHint().replace(/[「」]/g, '') + '。' : 'この品を求めている人が、どこかにいるはず。') + 'これまでに' + S.wara.i + '回、品を交換した。' } : { e:WARA_IT[WARA_IT.length - 1][0], n:WARA_IT[WARA_IT.length - 1][1], c:1, d:'1本の水から始まった50回の人助けを、すべてやりとげた！' },
+      tk && tk.type === 'errand' && tk.step === 'bring' ? { e:'📦', n:tk.what, c:1, d:tk.who + 'に届けよう。' } : null
+    ]);
+    add('引換券', [ S.coupon ? { e:'🍽', n:'タダ券', c:1, v:S.coupon.name, d:S.coupon.name + 'で、ただで食べられる（クエストのみ）。体力と運が上がる。' } : null ]);
+    add('双六で使えるアイテム', [
+      S.items.shinko ? { e:'🎫', n:'江戸川地域振興券', c:S.items.shinko, d:'クエストでもらった分。双六で1枚￥100,000として不動産の購入に使えます（双六のアイテムに入っています）。' } : null,
+      S.items.lottery ? { e:'🎁', n:'江戸川ジャンボ宝くじ', c:S.items.lottery, d:'クエストでもらった分。双六の宝くじに入り、当たりは双六の抽選で決まります。' } : null
+    ]);
+    add('物語', [
+      S.allies.length ? { e:'🤝', n:'仲間', c:S.allies.length, d:S.allies.join('・') } : null,
+      S.ev.length ? { e:'🧩', n:'手がかり', c:S.ev.length, d:S.ev.join('／') } : null
+    ]);
+    return G;
+  }
   function bag(){
     if(blocked()) return;
-    const it = [];
-    if(truckDay()) it.push('🚚 ヒロシの軽トラ（今日は🚗の日・ガソリン ' + Math.round(S.fuel) + '%・章ごとに満タン）');
-    if(bikeDay()) it.push('🚲 レンタサイクル（今日は🚲の日）');
-    if(S.coupon) it.push('🍽 ' + S.coupon.name + 'のタダ券（クエストのみ）');
-    if(S.wara) it.push(waraOn() ? waraCur()[0] + ' ' + waraCur()[1] + (waraSkipped() ? '（' + waraAr(S.wara.i).n + '周辺で求めている人がいたらしい）' : '') : WARA_IT[WARA_IT.length - 1][0] + ' ' + WARA_IT[WARA_IT.length - 1][1]);
-    if(S.task && S.task.type === 'errand' && S.task.step === 'bring') it.push('📦 ' + S.task.what + '（' + S.task.who + 'に届ける）');
-    modal('<h3>🎒 アイテム</h3><p>💴 ' + esc(yen(money())) + '</p>' + (it.length ? it.map(x => '<p>' + esc(x) + '</p>').join('') : '<p>（まだ何もない）</p>') + '<p>🤝 仲間：' + esc(S.allies.join('・') || 'まだいない') + '</p><p>🧩 手がかり：' + S.ev.length + 'こ</p>' + (S.items.shinko ? '<p>🎫 クエストでもらった江戸川地域振興券：' + S.items.shinko + '枚（双六のアイテムに）</p>' : '') + (S.items.lottery ? '<p>🎁 クエストでもらった江戸川ジャンボ宝くじ：' + S.items.lottery + '枚（双六の宝くじに）</p>' : '') + '<button type="button" class="btn sec" id="eq-ft">🔯<br>今日の占い</button>' + (S.task ? '<button type="button" class="btn sec" id="eq-q">用事を<br>やめる</button>' : '') + '<button type="button" class="btn" id="eq-ok">閉じる</button>', b => { b.querySelector('#eq-ok').onclick = unmodal; b.querySelector('#eq-ft').onclick = () => showFortune(); const q = b.querySelector('#eq-q'); if(q) q.onclick = () => { unmodal(); quitTask(); }; });
+    const G = bagItems();
+    modal('<h3>🎒 アイテム</h3><div class="eq-acc">' + (G.length ? G.map(g => '<h4>' + esc(g.h) + '</h4>' + g.rows.map(r => '<div class="it"><button type="button"><span class="e">' + r.e + '</span><span class="n">' + esc(r.n) + (r.c ? '<b>×' + r.c + '</b>' : '') + '</span><span class="v">' + esc(r.v || '') + ' ▾</span></button><div class="d">' + esc(r.d || '') + '</div></div>').join('')).join('') : '<p style="color:#cbd5e1">（まだ何もない）</p>') + '</div>' +
+      '<button type="button" class="btn sec" id="eq-ft">🔯<br>今日の占い</button>' + (S.task ? '<button type="button" class="btn sec" id="eq-q">用事を<br>やめる</button>' : '') + '<button type="button" class="btn" id="eq-ok">閉じる</button>', b => {
+      b.querySelectorAll('.eq-acc .it>button').forEach(x => x.onclick = () => x.parentNode.classList.toggle('op'));
+      b.querySelector('#eq-ok').onclick = unmodal; b.querySelector('#eq-ft').onclick = () => showFortune();
+      const q = b.querySelector('#eq-q'); if(q) q.onclick = () => { unmodal(); quitTask(); };
+    });
+  }
+  // 小説：本編で進んだところまで読めます（いまの章は、目的地に着く前の書き出しまで）
+  function chapterList(){
+    const out = [], seen = new Set();
+    for(let i = 0; i <= Math.min(S.ch, CH.length - 1); i++){
+      const c = CH[i], key = c.camp ? '最終章' : c.no; if(seen.has(key)) continue; seen.add(key);
+      out.push({ i, key, title:c.camp ? '選挙戦' : c.title });
+    }
+    const curKey = (CH[S.ch] || {}).camp ? '最終章' : (CH[S.ch] || {}).no;
+    out.forEach(x => { x.now = x.key === curKey && !S.done; });
+    return out;
+  }
+  async function readChapter(x){
+    await loadNovel();
+    const c = CH[x.i], parts = chapterParts(c), sec = NOVEL && NOVEL[x.key];
+    const t = sec && sec[0] ? /^(第[一二三四五六七八九十]+章|最終章)[：:]\s*(.+)$/.exec(sec[0].text) : null;
+    let blocks = x.now ? parts.a.slice() : parts.a.concat(parts.b);
+    if(x.key === '最終章' && S.done && S.result && S.result.win){ blocks = (NOVEL['最終章'] || []).slice(1).concat((NOVEL['エピローグ'] || []).map((y, j) => j ? y : Object.assign({}, y, { art:chArt('エピローグ') }))); }
+    unmodal();
+    openNovel({ art:INTRO_ART[x.key] && x.now ? INTRO_ART[x.key] : chArt(x.key), title:{ no:x.key, title:t ? t[2] : x.title }, region:parts.region, blocks, onEnd:() => { nearCheck(); } });
+  }
+  function chapterButtons(){
+    const L = chapterList().reverse();
+    return '<div class="eq-chs">' + L.map((x, k) => '<button type="button" class="' + (x.now ? 'now' : '') + '" data-k="' + k + '">' + (x.now ? '📖 いまの章：' : '📘 ') + esc(x.key) + '<small>' + esc(nm(x.title)) + (x.now ? '（目的地に着くまでの書き出し）' : '') + '</small></button>').join('') + '</div>';
+  }
+  function bindChapters(b){ const L = chapterList().reverse(); b.querySelectorAll('.eq-chs button').forEach(o => o.onclick = () => readChapter(L[+o.dataset.k])); }
+  function readMenu(){
+    if(blocked()) return;
+    modal('<h3>📖 小説を読む</h3><p style="font-size:12px;color:#64748b">『水脈の記憶』本編で進んだところまで読めます。</p>' + chapterButtons() + '<button type="button" class="btn" id="eq-ok">閉じる</button>', b => { bindChapters(b); b.querySelector('#eq-ok').onclick = unmodal; });
+  }
+  // マイページ：江戸川区の7つの地区ごとの認知度・物々交換の品の歩み・章の履歴
+  const AREA7 = { kn:['小岩北', 60, 10.5], ks:['小岩南', 69, 29], to:['東部', 76, 44], hi:['平井', 13.5, 55], ch:['中央', 45, 52], kk:['葛西北', 42, 73.5], kz:['葛西南', 42, 91] };
+  function area7(p){
+    if(!p) return 'kz';
+    if(p.lng < 139.849 && p.lat > 35.683) return 'hi';
+    if(p.lat >= 35.733 && p.lng >= 139.868) return 'kn';
+    if(p.lat >= 35.722 && p.lng >= 139.872) return 'ks';
+    if(p.lng >= 139.876 && p.lat >= 35.68) return 'to';
+    if(p.lat >= 35.683) return 'ch';
+    return p.lat >= 35.659 ? 'kk' : 'kz';
+  }
+  function myPage(){
+    if(blocked()) return;
+    const f = fortune(), r7 = S.recog7 || {};
+    const hist = []; for(let k = (S.wara ? Math.min(S.wara.i, WARA_IT.length - 1) : 0); k >= 0; k--){ const it = WARA_IT[k]; hist.push('<p>' + it[0] + ' ' + esc(it[1]) + '<small>' + (k === 0 ? 'はじめに持っていた品' : '第' + k + '回・' + esc(WARA_AR[WARA[k - 1][0]].n) + ' ' + WARA[k - 1][5] + 'から') + '</small></p>'); }
+    modal('<div class="sub">👤 マイページ' + (f && f.dir ? '　🧭 ラッキー方角：' + esc(f.dir) : '') + '</div><h3>' + esc((me() && me().name) || heroName()) + '　認知 ' + RECOG_ALL().toLocaleString() + '</h3>' +
+      '<div class="eq-mp"><div class="wl" id="eq-mp-wl">' + hist.join('') + '</div><div><div class="st"><span>🧭' + S.hint + '/3</span><span>🤝' + S.helped + '</span></div><div class="ar7" id="eq-mp-ar"><img src="https://shulavan.github.io/img/area.png" alt="江戸川区の地区">' + Object.keys(AREA7).map(k => '<i style="left:' + AREA7[k][1] + '%;top:' + AREA7[k][2] + '%">' + (r7[k] || 0) + '</i>').join('') + '</div></div></div>' +
+      '<h4 style="margin:10px 0 0;font-size:13px">📖 本編のあゆみ（タップで小説）</h4>' + chapterButtons() + '<button type="button" class="btn" id="eq-ok">閉じる</button>', b => {
+      bindChapters(b); b.querySelector('#eq-ok').onclick = unmodal;
+      const fit = () => { const a = b.querySelector('#eq-mp-ar'), w = b.querySelector('#eq-mp-wl'); if(a && w) w.style.maxHeight = Math.max(120, a.getBoundingClientRect().height + 30) + 'px'; };
+      const im = b.querySelector('#eq-mp-ar img'); if(im){ im.onload = fit; } fit(); setTimeout(fit, 300);
+    });
   }
 
   // ---------- 全体の縮小マップ（双六と同じ江戸川区の地図を、ズームせずに区全体で。歩ける範囲・目的地のあたり・いまの場所） ----------
