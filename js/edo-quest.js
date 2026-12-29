@@ -621,7 +621,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     rowButtons(b);
     if(bind) bind(b);
   }
-  const unmodal = () => { $('eq-md').classList.remove('show'); SCENE = null; $('eq-bx').classList.remove('scene'); };
+  // 閉じたら、近くのボタン（「◯◯を渡す」「◯◯に入る」など）を今の状態に合わせて出し直します（用事が済んだボタンが残らないように）
+  const unmodal = () => { $('eq-md').classList.remove('show'); SCENE = null; $('eq-bx').classList.remove('scene'); try{ if(OPEN && S.pos) nearCheck(); }catch(e){} };
   // 小説の上のウィンドウ
   function win(html, buttons){
     const w = $('eq-win'), b = $('eq-wb');
