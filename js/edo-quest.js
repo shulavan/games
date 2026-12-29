@@ -262,11 +262,12 @@
   function paginate(blocks){
     const ms = $('eq-nv-ms'), RG = nvRegions();
     const fits = (html, g) => { ms.style.height = g.h + 'px'; ms.innerHTML = html; return ms.scrollWidth <= g.w - 4; };
-    const pages = []; let parts = [], ri = 0, cur = '';
-    const flush = () => { if(cur || parts.length){ parts.push(cur); pages.push(parts.map((h, i) => '<div class="rg" style="right:' + (i ? RG[0].w : 0) + 'px;width:' + RG[i].w + 'px;height:' + RG[i].h + 'px">' + h + '</div>').join('')); } parts = []; ri = 0; cur = ''; };
+    const pages = [], arts = []; let parts = [], ri = 0, cur = '', art = null;
+    const flush = () => { if(cur || parts.length){ parts.push(cur); arts.push(art); pages.push(parts.map((h, i) => '<div class="rg" style="right:' + (i ? RG[0].w : 0) + 'px;width:' + RG[i].w + 'px;height:' + RG[i].h + 'px">' + h + '</div>').join('')); } parts = []; ri = 0; cur = ''; };
     const nextRegion = () => { if(ri + 1 < RG.length){ parts.push(cur); cur = ''; ri++; } else flush(); };
     blocks.forEach(blk => {
       if(blk.tag === 'h2' && (cur || parts.length)) flush();
+      if(blk.art) art = blk.art;   // ここから絵を替える（エピローグなど）
       let a = atoms(blk.text), cont = false;
       if(fits(cur + blockHtml(blk, a, cont), RG[ri])){ cur += blockHtml(blk, a, cont); return; }
       while(a.length){
@@ -279,6 +280,7 @@
       }
     });
     flush();
+    pages.arts = arts;
     return pages;
   }
   // spec：{ title:{no,title}, region:{name,text}, blocks:[…], tail:(box)=>{}, onEnd:()=>{} }
@@ -301,13 +303,21 @@
       document.documentElement.style.background = '';
     }
   }
-  // 小説のページの上部3分の1に、章の絵（img/quest/ch-◯◯.svg）。まだ絵のない章は仮で「ゆう」
-  const CH_ART = { 第一章:['ch-yu', '50% 45%'], 第二章:['ch-gyosen', '50% 50%'], 第三章:['ch-india', '50% 40%'], 第四章:['ch-yaoya', '50% 35%'], 第五章:['ch-yu', '50% 45%'], 第六章:['ch-tower', '50% 22%'], 第七章:['ch-boat', '50% 18%'], 第八章:['ch-kingyo', '50% 45%'], 第九章:['ch-flower', '50% 25%'], 第十章:['ch-wheel', '50% 38%'], 第十一章:['ch-enzo', '50% 48%'] };
+  // 小説のページの上部3分の1に、章の絵（img/quest/ch-◯◯.svg）
+  //   第一章は、最初の「西葛西」のページだけ駅前の絵（REGION_ART）、本文は「ゆう」の店内。第五章は「ゆう」の看板
+  const CH_ART = { 第一章:['ch-yuin', '50% 35%'], 第二章:['ch-gyosen', '50% 50%'], 第三章:['ch-india', '50% 40%'], 第四章:['ch-yaoya', '50% 35%'], 第五章:['ch-yu', '50% 45%'], 第六章:['ch-tower', '50% 22%'], 第七章:['ch-boat', '50% 18%'], 第八章:['ch-kingyo', '50% 45%'], 第九章:['ch-flower', '50% 25%'], 第十章:['ch-wheel', '50% 38%'], 第十一章:['ch-enzo', '50% 48%'],
+    第十二章:['ch-nobori', '50% 45%'], 第十三章:['ch-pony', '50% 40%'], 第十四章:['ch-metro7', '50% 30%'], 第十五章:['ch-hall', '50% 40%'], 第十六章:['ch-cityhall', '50% 38%'], 第十七章:['ch-altar', '50% 30%'], 最終章:['ch-speech', '50% 45%'], エピローグ:['ch-kiriko', '50% 68%'] };
+  const REGION_ART = { 第一章:['ch-nishikasai', '50% 50%'] };
   const chArt = no => CH_ART[no] || ['ch-yu', '50% 45%'];
+  function nvArt(art){
+    if(!art) return;
+    const im = $('eq-nv-art').querySelector('img'), src = 'https://shulavan.github.io/img/quest/' + art[0] + '.svg';
+    if(im.getAttribute('src') !== src) im.setAttribute('src', src); im.style.objectPosition = art[1];
+  }
   function openNovel(spec){
     const nv = $('eq-nv'); nv.classList.add('show'); nvTheme(true);
     const art = spec.art; nv.classList.toggle('art', !!art);
-    if(art){ const im = $('eq-nv-art').querySelector('img'); const src = 'https://shulavan.github.io/img/quest/' + art[0] + '.svg'; if(im.getAttribute('src') !== src) im.setAttribute('src', src); im.style.objectPosition = art[1]; } nv.classList.remove('t', 'hz');   // 前の小説の「横書き」の状態を外してから、ページの大きさを測ります
+    nvArt(art); nv.classList.remove('t', 'hz');   // 前の小説の「横書き」の状態を外してから、ページの大きさを測ります
     NV = { pages:[], i:0, spec };
     $('eq-nv-vc').innerHTML = ''; $('eq-nv-pg').textContent = '';
     const ref = NV;
@@ -315,8 +325,8 @@
       if(NV !== ref) return;
       const pages = [];
       if(spec.title) pages.push({ k:'title' });
-      if(spec.region) pages.push({ k:'v', html:'<h2>' + vText('【' + spec.region.name + '】') + '</h2><p class="ind">' + vText(spec.region.text) + '</p>' });
-      if(spec.blocks && spec.blocks.length) paginate(spec.blocks).forEach(h => pages.push({ k:'v', html:h }));
+      if(spec.region) pages.push({ k:'v', html:'<h2>' + vText('【' + spec.region.name + '】') + '</h2><p class="ind">' + vText(spec.region.text) + '</p>', art:spec.regionArt });
+      if(spec.blocks && spec.blocks.length){ const ps = paginate(spec.blocks); ps.forEach((h, j) => pages.push({ k:'v', html:h, art:ps.arts[j] })); }
       if(spec.tail) pages.push({ k:'h' });
       NV.pages = pages.length ? pages : [{ k:'v', html:'' }];
       showPage(0);
@@ -329,6 +339,7 @@
     const pg = NV.pages[i], nv = $('eq-nv'), vc = $('eq-nv-vc'), hb = $('eq-nv-h'), tt = $('eq-nv-title');
     nv.classList.toggle('t', pg.k === 'title'); nvTheme(true, pg.k === 'title' ? ((getComputedStyle(nv).getPropertyValue('--eq-title-bg') || '').trim() || '#000') : null); nv.classList.toggle('hz', pg.k === 'h');
     vc.innerHTML = ''; hb.innerHTML = ''; tt.innerHTML = '';
+    if(NV.spec.art) nvArt(pg.art || NV.spec.art);
     if(pg.k === 'title'){
       const s = NV.spec.title;
       tt.innerHTML = '<div class="bx"><div class="no">' + hText(s.no) + '</div>' + titleLines(nm(s.title)).map(x => '<div class="ln">' + hText(x) + '</div>').join('') + '</div>';
@@ -1579,7 +1590,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const parts = chapterParts(c);
     const key = c.camp ? '最終章' : c.no, sec = NOVEL && NOVEL[key];
     const t = sec && sec[0] ? /^(第[一二三四五六七八九十]+章|最終章)[：:]\s*(.+)$/.exec(sec[0].text) : null;
-    openNovel({ art:chArt(c.camp ? '最終章' : c.no), title:{ no:key, title:t ? t[2] : c.title }, region:parts.region, blocks:parts.a, onEnd:async () => {
+    openNovel({ art:chArt(c.camp ? '最終章' : c.no), regionArt:REGION_ART[key], title:{ no:key, title:t ? t[2] : c.title }, region:parts.region, blocks:parts.a, onEnd:async () => {
       await startMap(c);
     } });
   }
@@ -1679,7 +1690,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         const ep = b.querySelector('#eq-epi'); if(ep) ep.onclick = async () => {
           await loadNovel(); unmodal();
           const fin = NOVEL['最終章'] || [], k = fin.findIndex(x => x.tag === 'h3');
-          const blocks = (k > 0 ? fin.slice(k) : fin).concat(NOVEL['エピローグ'] || []);
+          const epi = (NOVEL['エピローグ'] || []).map((x, j) => j ? x : Object.assign({}, x, { art:chArt('エピローグ') }));   // エピローグからは江戸切子の絵
+          const blocks = (k > 0 ? fin.slice(k) : fin).concat(epi);
           openNovel({ art:chArt('最終章'), blocks:blocks.length ? blocks : [{ tag:'p', text:'乾杯――江戸川区の新しい朝と、二人の新しい一歩に！' }], onLast:() => win('<div class="ws">（完）</div><h3>' + hText('『水脈の記憶 ― 川が繋ぐ、七十万人の明日 ―』') + '</h3>', [{ t:'結果にもどる', f:() => { unwin(); closeNovel(); election(); } }, { t:'閉じる', cls:'go', f:() => { unwin(); closeNovel(); close(); } }]) });
         };
         const rt = b.querySelector('#eq-retry'); if(rt) rt.onclick = async () => { S.done = false; S.result = null; S.ch = CH.findIndex(c => c.camp) - 1; unmodal(); await next(); };
