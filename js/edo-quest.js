@@ -837,12 +837,25 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     pumpRoutes();
     return true;
   }
+  let FOOT_NG = 0;
+  async function footRoute(a, b){
+    if(FOOT_NG >= 3) return null;   // 続けて失敗したら、このあとは車の道順だけに
+    try{
+      const u = 'https://routing.openstreetmap.de/routed-foot/route/v1/foot/' + a.lng + ',' + a.lat + ';' + b.lng + ',' + b.lat + '?overview=full&geometries=geojson';
+      const r = await Promise.race([fetch(u, { cache:'no-store' }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 7000))]);
+      if(!r.ok) throw new Error('HTTP ' + r.status);
+      const c = (await r.json())?.routes?.[0]?.geometry?.coordinates;
+      if(Array.isArray(c) && c.length >= 2){ FOOT_NG = 0; return c.filter(p => Array.isArray(p) && p.length >= 2).map(p => ({ lat:+p[1], lng:+p[0] })); }
+      throw new Error('no route');
+    }catch(e){ FOOT_NG++; return null; }
+  }
   async function pumpRoutes(){
     if(OX.busy) return; OX.busy = true;
     while(OX.q.length){
       const [a, b] = OX.q.shift();
       let r = null;
-      try{ r = app.fetchStreetRouteOSRM ? await Promise.race([app.fetchStreetRouteOSRM(a, b), new Promise(res => setTimeout(() => res(null), 9000))]) : null; }catch(e){ r = null; }
+      r = await footRoute(a, b);   // 歩行者の道順（車の一方通行やUターンのない道）。取れないときは双六と同じ車の道順
+      if(!r){ try{ r = app.fetchStreetRouteOSRM ? await Promise.race([app.fetchStreetRouteOSRM(a, b), new Promise(res => setTimeout(() => res(null), 9000))]) : null; }catch(e){ r = null; } }
       if(Array.isArray(r) && r.length > 1){ rnAdd(r.map(p => [+p.lng, +p.lat])); OX.ok++; roadsChanged(); } else OX.fail++;
       hud();
       await new Promise(res => setTimeout(res, window.__EQ_FAST ? 5 : 1000));   // 公開サーバーに負担をかけないよう、1秒に1回まで
@@ -919,6 +932,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         break;
       }
       if(cand.length >= 2 && cand.some(k => adiff(bearing(N[b], N[k]), segB) > 35)){ cross = true; break; }
+      if(cand.length === 1 && adiff(bearing(N[b], N[cand[0]]), segB) > 110) break;   // その先が折り返し（Uターン）しかないときは、勝手に後ろへ回らず止まります
       let best = cand[0], bd = 999; cand.forEach(k => { const d = adiff(bearing(N[b], N[k]), segB); if(d < bd){ bd = d; best = k; } });
       a = b; b = best; t = 0;
     }
