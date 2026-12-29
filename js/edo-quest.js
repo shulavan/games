@@ -260,11 +260,19 @@
     return [{ w:W - X, h:H, x:X }, { w:X, h:Math.max(60, H - cut), x:0 }];
   }
   function paginate(blocks){
-    const ms = $('eq-nv-ms'), RG = nvRegions();
+    const ms = $('eq-nv-ms'), RG0 = nvRegions();
     const fits = (html, g) => { ms.style.height = g.h + 'px'; ms.innerHTML = html; return ms.scrollWidth <= g.w - 4; };
+    // 2つめの枠（次頁ボタンの上）は、1つめの枠で実際に使った幅のすぐ左から始めます（ただの改行で、行間が空きすぎないように）
+    let RG = RG0.map(g => Object.assign({ r:0 }, g));
     const pages = [], arts = []; let parts = [], ri = 0, cur = '', art = null;
-    const flush = () => { if(cur || parts.length){ parts.push(cur); arts.push(art); pages.push(parts.map((h, i) => '<div class="rg" style="right:' + (i ? RG[0].w : 0) + 'px;width:' + RG[i].w + 'px;height:' + RG[i].h + 'px">' + h + '</div>').join('')); } parts = []; ri = 0; cur = ''; };
-    const nextRegion = () => { if(ri + 1 < RG.length){ parts.push(cur); cur = ''; ri++; } else flush(); };
+    const flush = () => { if(cur || parts.length){ parts.push(cur); arts.push(art); pages.push(parts.map((h, i) => '<div class="rg" style="right:' + RG[i].r + 'px;width:' + RG[i].w + 'px;height:' + RG[i].h + 'px">' + h + '</div>').join('')); } parts = []; ri = 0; cur = ''; RG = RG0.map(g => Object.assign({ r:0 }, g)); };
+    const nextRegion = () => {
+      if(ri + 1 < RG.length){
+        ms.style.height = RG[ri].h + 'px'; ms.innerHTML = cur; const used = Math.min(RG[ri].w, cur ? ms.scrollWidth : 0);
+        const n = RG[ri + 1]; n.r = RG[ri].r + used; n.w = Math.max(n.w, RG[ri].r + RG[ri].w + n.w - n.r);
+        parts.push(cur); cur = ''; ri++;
+      } else flush();
+    };
     blocks.forEach(blk => {
       if((blk.tag === 'h2' || blk.brk) && (cur || parts.length)) flush();   // brk：ここから次のページ
       if(blk.art) art = blk.art;   // ここから絵を替える（エピローグなど）
