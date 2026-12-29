@@ -1113,7 +1113,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     PEOPLE_NOW = [];   // 住民は地図に出さず、歩いていると出会います（遭遇）
     POI_NOW.forEach(p => {
       const d = document.createElement('div'); d.className = 'eq-pw';
-      const ic = document.createElement('div'); ic.className = 'eq-poi' + (S.task && S.task.kind === p.e ? ' hot' : '') + (S.coupon && S.coupon.name === p.name ? ' hot' : ''); ic.textContent = p.e; d.title = p.name; d.appendChild(ic);
+      const ic = document.createElement('div'); ic.className = 'eq-poi' + (taskHot(p) ? ' hot' : '') + (S.coupon && S.coupon.name === p.name ? ' hot' : ''); ic.textContent = p.e; d.title = p.name; d.appendChild(ic);
       d.addEventListener('click', ev => { ev.stopPropagation(); tapPoi(p); }); p.el = d;
       MARKS.push(new maplibregl.Marker({ element:d, anchor:'center' }).setLngLat([p.lng, p.lat]).addTo(MAP));
     });
@@ -1158,7 +1158,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function toast(t){ const n = $('eq-near'); n.classList.remove('hot', 'talk'); n.textContent = t; n.classList.add('show'); NEAR = null; clearTimeout(n._t); n._t = setTimeout(() => nearCheck(), 1800); }
   // いちばん近い人・施設に「話しかける」「入る」ボタン
   // 押せる枠の色：赤＝乗りもの（駅・バス停）・ミニイベントの施設・目的地／オレンジ＝話しかける／白＝ほかの施設（見るだけ）
-  const isHot = p => p.e === '🚉' || p.e === '⛴️' || (p.e === '🚏' && p.bus) || p.e === '♨️' || (S.task && S.task.kind === p.e && (S.task.name === p.name || (S.task.type === 'errand' && S.task.step === 'buy'))) || (S.coupon && S.coupon.name === p.name);
+  // いまの用事の行き先のお店・病院か（お使いは買うまで同じ種類のお店すべて。買ったあとは赤くしません）
+  const taskHot = p => { const t = S.task; if(!t || t.kind !== p.e) return false; return t.type === 'escort' ? t.name === p.name : t.type === 'errand' && t.step === 'buy'; };
+  const isHot = p => p.e === '🚉' || p.e === '⛴️' || (p.e === '🚏' && p.bus) || p.e === '♨️' || taskHot(p) || (S.coupon && S.coupon.name === p.name);
   // 着いたかどうか：道から奥まった建物（道から遠い施設・目的地）は、いちばん近い道の地点まで来たら着いたことに
   const SNAPD = new Map();
   function snapInfo(p){
@@ -1275,7 +1277,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
 
   // ---------- 会話・ミニイベント ----------
   // お礼：ヒントがそろうまでは目的地のヒント。そろったあとは、ときどきアイテム（地域振興券・宝くじ・飲食店のタダ券）
-  const THANKS = ['あなたみたいな人が区長になってくれたらねえ。応援してるよ！', '江戸川区も、まだまだ捨てたもんじゃないね。', '今度うちにも寄ってってね。お茶くらい出すから。', 'このご恩は忘れないよ。近所のみんなにも話しておくね。', '選挙、がんばってね！ 一票入れるからさ。'];
+  const THANKS = ['江戸川区も、まだまだ捨てたもんじゃないね。', '今度うちにも寄ってってね。お茶くらい出すから。', 'このご恩は忘れないよ。近所のみんなにも話しておくね。', 'いい人に会えたなあ。今日はいい日だ。', '困ったときはお互いさまだね。あんたも何かあったら言ってね。'];
+  // 区長選への出馬が決まってから（第十七章〜）のお礼
+  const THANKS_ELECTION = ['あなたみたいな人が区長になってくれたらねえ。応援してるよ！', '選挙、がんばってね！ 一票入れるからさ。'];
+  const thanksPool = () => S.ch >= CH.findIndex(c => c.no === '第十七章') ? THANKS.concat(THANKS_ELECTION) : THANKS;
   // 双六・散歩と同じ「江戸川地域振興券」（アイテム coupon・1枚￥100,000分）。双六を遊んでいないときは、散歩と同じく次に双六を遊ぶときに渡ります
   const SAMPO_ITEMS = 'edogawa_sampo_items_v1', POST_GIFT = 'edogawa_post_gift_v1';
   function giveShinko(n){
@@ -1309,7 +1314,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   function reward(p){
     if(S.hint < 3){ S.hint++; return '<p>' + esc(hintLine(p)) + '</p><p>🧭 ヒント +1（' + S.hint + '/3）</p>'; }
-    const thanks = '<p>「' + esc(THANKS[Math.floor(Math.random() * THANKS.length)]) + '」</p>';
+    const tp = thanksPool(), thanks = '<p>「' + esc(tp[Math.floor(Math.random() * tp.length)]) + '」</p>';
     if(Math.random() < .55) return thanks;
     const k = Math.random();
     if(k < .4) return thanks + giveShinko();
@@ -1580,7 +1585,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       const shop = farEnough((POI_ALL || []).filter(p => p.e === e.shop), x);
       if(!shop) return done(1, '「なんとかするわ、ありがとう」');
       return modal('<div class="say"><i>' + x.face + '</i><p>「' + esc(e.line) + '」</p></div><p>' + e.shop + ' 近くの<b>' + esc(KIND_NAME[e.shop] || 'お店') + '</b>で <b>' + esc(e.what) + '</b>（' + e.price + '円）を買ってきてあげよう。</p><button type="button" class="btn" id="eq-yes">まかせて<br>ください！</button><button type="button" class="btn sec" id="eq-no">ごめんなさい<br>急いでいて</button>', b => {
-        b.querySelector('#eq-yes').onclick = () => { S.task = { type:'errand', step:'buy', who:x.face, id:x.id, home:{ lat:x.lat, lng:x.lng }, at:{ lat:shop.lat, lng:shop.lng }, name:shop.name, kind:e.shop, what:e.what, price:e.price, area:ar }; S.seen[x.id] = 1; save(); unmodal(); hud(); nav(); toast(e.shop + ' 近くの' + (KIND_NAME[e.shop] || 'お店') + 'へ'); rebuild(true); };
+        b.querySelector('#eq-yes').onclick = () => { S.task = { type:'errand', step:'buy', who:x.face, id:x.id, scene:SCENE ? SCENE.img : sceneImg('pergola'), home:{ lat:x.lat, lng:x.lng }, at:{ lat:shop.lat, lng:shop.lng }, name:shop.name, kind:e.shop, what:e.what, price:e.price, area:ar }; S.seen[x.id] = 1; save(); unmodal(); hud(); nav(); toast(e.shop + ' 近くの' + (KIND_NAME[e.shop] || 'お店') + 'へ'); rebuild(true); };
         b.querySelector('#eq-no').onclick = () => done(0, '「そう……気にしないで」');
       });
     }
@@ -1661,6 +1666,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function errandCheck(){
     const t = S.task;
     if(t && t.type === 'errand' && t.step === 'bring' && atPlace(t.home, 40)){
+      SCENE = { img:t.scene || sceneImg('pergola'), face:t.who, x:30 + Math.round(Math.random() * 40), name:'' };   // たのまれた場所の絵で
       S.task = null; S.helped++; const gv = addRecog(t.area, 4); earn(t.price + 200); const rw = reward(S.pos); const sl = statLine([stat('luck', 2), stat('wealth', 1)]); save(); hud(); nav(); rebuild(true);
       modal('<div class="say"><i>' + t.who + '</i><p>「まあ、本当に買ってきてくれたの！ ありがとう。これ、お代とほんの気持ち。」</p></div>' + rw + '<p>🤝 人助け！ 認知度 ' + rtxt(gv) + '・' + (t.price + 200) + '円</p>' + sl + '<button type="button" class="btn" id="eq-ok">どういたしまして</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
     }
@@ -2035,5 +2041,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
