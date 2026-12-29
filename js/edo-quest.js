@@ -403,13 +403,13 @@
 #edo-quest.show{display:block}
 #eq-map{position:absolute;inset:0}
 #eq-map.nomap{background:linear-gradient(#0b1530,#1e3a8a 60%,#e2e8f0)}
-.eq-clock{position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);left:14px;z-index:4;font-family:-apple-system,BlinkMacSystemFont,Hiragino Sans,sans-serif;font-size:17px;font-weight:900;line-height:1.15;letter-spacing:.02em;color:#fff;white-space:nowrap;pointer-events:none;font-variant-numeric:tabular-nums;text-shadow:-1.5px -1.5px 0 #000,1.5px -1.5px 0 #000,-1.5px 1.5px 0 #000,1.5px 1.5px 0 #000,0 -1.5px 0 #000,0 1.5px 0 #000,-1.5px 0 0 #000,1.5px 0 0 #000,0 0 4px rgba(0,0,0,.6)}
-.eq-clock small{font-size:13px;font-weight:900}
-.eq-here{position:absolute;top:calc(env(safe-area-inset-top,0px) + 40px);left:10px;max-width:calc(100% - 170px);z-index:4;background:rgba(2,6,23,.85);color:#fff;border-radius:10px;padding:3px 9px;font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-.eq-here b{color:#fbbf24}
-.eq-top{position:absolute;left:10px;right:152px;top:calc(env(safe-area-inset-top,0px) + 70px);display:flex;gap:8px;align-items:flex-start;pointer-events:none;z-index:3}
-.eq-tt{flex:1;background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.4);border-radius:14px;padding:7px 11px;pointer-events:auto}
-.eq-tt small{display:block;color:#fde68a;font-size:11px;font-weight:800}.eq-tt b{font-size:14px}
+.eq-credit{position:absolute;top:8px;left:14px;z-index:4;font-size:9px;font-weight:700;color:#0f172a;text-shadow:0 0 3px #fff,0 0 2px #fff;white-space:nowrap;pointer-events:none}
+#edo-quest .eq-clock{position:absolute;z-index:4}
+.eq-here{position:absolute;top:17px;right:12px;max-width:calc(100vw - 196px);z-index:4;background:rgba(2,6,23,.9);color:#fff;border-radius:8px;padding:4px 12px;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.eq-here b{color:#fbbf24;margin-right:2px}
+.eq-top{position:absolute;left:12px;right:12px;top:64px;display:flex;gap:8px;align-items:flex-start;pointer-events:none;z-index:3}
+.eq-tt{flex:1;background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.4);border-radius:12px;padding:4px 11px;pointer-events:auto;display:flex;flex-direction:column;justify-content:center;line-height:1.3}
+.eq-tt small{display:block;color:inherit;opacity:.78;font-size:10.5px;font-weight:800}.eq-tt b{font-size:13px}
 .eq-x{pointer-events:auto;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.4);background:rgba(15,23,42,.82);color:#fff;font-size:20px}
 .eq-nav{position:absolute;left:10px;top:calc(env(safe-area-inset-top,0px) + 64px);display:flex;align-items:center;gap:8px;z-index:3;pointer-events:none}
 .eq-arrow{width:62px;height:62px;border-radius:50%;background:rgba(15,122,58,.92);border:3px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.4)}
@@ -590,7 +590,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     css();
     o = document.createElement('div'); o.id = 'edo-quest';
     o.innerHTML = `<div id="eq-map"></div>
-<div class="eq-clock" id="eq-clock"></div><div class="eq-here" id="eq-here"><b>現在地:</b> <span>-</span></div><div class="eq-top"><div class="eq-tt" id="eq-tt"></div></div>
+<div class="eq-credit" id="eq-credit">地理院タイル・3D都市モデル（国交省）・出典</div><div class="edo-clock eq-clock" id="eq-clock" data-edo-norc="1"></div><div class="sticker-btn eq-here" id="eq-here"><b>現在地:</b> <span>-</span></div><div class="eq-top"><div class="sticker-btn eq-tt" id="eq-tt"></div></div>
 <div class="eq-nav"><div class="eq-arrow" id="eq-arrow"><i>⬆</i></div><div class="eq-navt" id="eq-navt"></div></div>
 <div class="eq-mini" id="eq-minimap"><img id="eq-mimg" alt="江戸川区のちず" referrerpolicy="no-referrer" src="${MINI_IMG}"><canvas id="eq-mc"></canvas><span class="zl" id="eq-mzl">拡大</span></div>
 <div class="eq-hud" id="eq-hud"></div>
@@ -614,7 +614,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     $('eq-back').onclick = () => close();
     $('eq-near').onclick = () => { if(NEAR) NEAR.f(); };
     $('eq-turnL').onclick = () => doTurn('left'); $('eq-turnR').onclick = () => doTurn('right');
-    window.addEventListener('resize', () => { if(OPEN){ layoutMini(); drawMini(); } });
+    window.addEventListener('resize', () => { if(OPEN){ layoutMini(); drawMini(); syncHead(); } });
     $('eq-minimap').onclick = () => { $('eq-minimap').classList.toggle('big'); setTimeout(drawMini, 220); };
     $('eq-mimg').addEventListener('error', () => { $('eq-minimap').classList.add('noimg'); drawMini(); });
     $('eq-mimg').addEventListener('load', drawMini);
@@ -1092,6 +1092,39 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     el.querySelector('span').textContent = n ? n.e + ' ' + n.name + '周辺' : '江戸川区内';
   }
   setInterval(() => { if(OPEN) clockTick(); }, 10000);
+  // 双六のヘッダーと同じ場所・同じ見た目に（双六の画面の部品の位置と色を写します。テーマの色にもそろいます）
+  function cpStyle(src, dst, props){ try{ const cs = getComputedStyle(src); props.forEach(p => { const v = cs.getPropertyValue(p); if(v) dst.style.setProperty(p, v, 'important'); }); }catch(e){} }
+  const LOOK = ['background-color', 'background-image', 'color', 'border-top-left-radius', 'border-top-right-radius', 'border-bottom-left-radius', 'border-bottom-right-radius', 'border-top-width', 'border-top-style', 'border-top-color', 'border-bottom-width', 'border-bottom-style', 'border-bottom-color', 'border-left-width', 'border-left-style', 'border-left-color', 'border-right-width', 'border-right-style', 'border-right-color', 'box-shadow', 'font-family', 'font-size', 'font-weight', 'letter-spacing', 'text-shadow', 'backdrop-filter'];
+  const vis = e => { if(!e || e.closest('#edo-quest')) return null; const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 ? r : null; };
+  const place = (el, r) => { ['left', 'top', 'width', 'height'].forEach(k => el.style.setProperty(k, Math.round(r[k]) + 'px', 'important')); el.style.setProperty('right', 'auto', 'important'); el.style.setProperty('max-width', 'none', 'important'); };
+  function syncHead(){
+    const q = $('edo-quest'); if(!q) return;
+    // 出典
+    const cr = [...document.querySelectorAll('body *')].find(e => !e.closest('#edo-quest') && !e.children.length && /^地理院タイル/.test((e.textContent || '').trim()) && vis(e));
+    if(cr){ const r = vis(cr), d = $('eq-credit'); d.textContent = cr.textContent.trim(); place(d, r); d.style.setProperty('height', 'auto', 'important'); d.style.setProperty('width', 'auto', 'important'); cpStyle(cr, d, ['color', 'font-size', 'font-weight', 'font-family', 'text-shadow', 'letter-spacing']); }
+    // 時刻（双六の時刻と同じ場所）
+    const ck = document.getElementById('edo-clock-game'), cr2 = vis(ck);
+    if(cr2){ const d = $('eq-clock'); d.style.setProperty('left', Math.round(cr2.left) + 'px', 'important'); d.style.setProperty('top', Math.round(cr2.top) + 'px', 'important'); cpStyle(ck, d, ['color', 'font-size', 'font-weight', 'font-family', 'text-shadow', 'letter-spacing', 'line-height']); }
+    // 現在地（双六の現在地の枠と同じ場所・同じ色）
+    const nb = document.getElementById('nearby-place-badge'), nr = vis(nb);
+    if(nr){
+      const d = $('eq-here'); d.style.setProperty('right', Math.round(innerWidth - nr.right) + 'px', 'important'); d.style.setProperty('top', Math.round(nr.top) + 'px', 'important'); d.style.setProperty('left', 'auto', 'important');
+      d.style.setProperty('min-height', Math.round(nr.height) + 'px', 'important'); d.style.setProperty('max-width', Math.round(nr.right - 14) + 'px', 'important');
+      cpStyle(nb, d, LOOK.concat(['padding-left', 'padding-right', 'padding-top', 'padding-bottom'])); d.style.setProperty('display', 'flex', 'important'); d.style.setProperty('align-items', 'center', 'important');
+      const lb = [...nb.querySelectorAll('*')].find(e => /現在地/.test(e.textContent || '') && !e.children.length); if(lb) cpStyle(lb, d.querySelector('b'), ['color', 'font-weight']);
+    }
+    // 章の題：双六の「ターン数・オートモード・シェア・♫・全画面・👀」の場所に
+    const tb = vis(document.getElementById('game-turn-badge')), tl = vis(document.getElementById('game-header-tools'));
+    const tp = q.querySelector('.eq-top'), tt = $('eq-tt');
+    if(tb && tl){
+      const top = Math.min(tb.top, tl.top), bot = Math.max(tb.bottom, tl.bottom);
+      tp.style.setProperty('left', Math.round(tb.left) + 'px', 'important'); tp.style.setProperty('right', Math.round(innerWidth - tl.right) + 'px', 'important'); tp.style.setProperty('top', Math.round(top) + 'px', 'important');
+      tt.style.setProperty('min-height', Math.round(bot - top) + 'px', 'important');
+      cpStyle(document.getElementById('game-turn-badge'), tt, LOOK.filter(p => !/font-size/.test(p)));
+    }
+    // 縮小マップは章の題の下に
+    try{ const m = $('eq-minimap'), b = tt.getBoundingClientRect(); if(m && b.height && m.getBoundingClientRect().top < b.bottom + 6) m.style.top = Math.round(b.bottom + 6) + 'px'; }catch(e){}
+  }
   let PET = null;
   function paintMe(ease){
     if(!S.pos) return;
@@ -1967,7 +2000,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     }catch(e){}
     if(L){ m.style.left = L.left + 'px'; m.style.right = 'auto'; m.style.width = L.width + 'px'; m.style.top = L.top + 'px'; }
     const left = L ? L.left : m.getBoundingClientRect().left;
-    if(left > 0){ const tp = document.querySelector('#edo-quest .eq-top'); if(tp) tp.style.right = Math.max(10, Math.round(innerWidth - left + 8)) + 'px'; $('eq-here').style.maxWidth = Math.max(120, Math.round(left - 18)) + 'px'; $('eq-hud').style.right = Math.max(10, Math.round(innerWidth - left + 8)) + 'px'; $('eq-navt').style.maxWidth = Math.max(110, Math.round(left - 92)) + 'px'; }
+    if(left > 0){ $('eq-hud').style.right = Math.max(10, Math.round(innerWidth - left + 8)) + 'px'; $('eq-navt').style.maxWidth = Math.max(110, Math.round(left - 92)) + 'px'; }
   }
   const MB = { west:139.830741, east:139.925727, south:35.633603, north:35.749442 };   // 地図の画像の範囲（双六の縮小マップと同じ）
   // 小さいときは自分のまわりを拡大（双六の縮小マップと同じ）。タップで大きくすると区全体
@@ -2194,7 +2227,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const o = el(); o.classList.add('show'); o.style.display = '';
     document.body.classList.add('edo-quest-open');
     try{ app.tryFullscreen && app.tryFullscreen(); }catch(e){}   // 双六と同じ全画面に
-    clockTick();
+    clockTick(); syncHead(); setTimeout(syncHead, 400); setTimeout(syncHead, 1500);
     try{ const bg = localStorage.getItem('edogawa_quest_title_bg'); if(bg) o.style.setProperty('--eq-title-bg', bg); const fg = localStorage.getItem('edogawa_quest_title_fg'); if(fg) o.style.setProperty('--eq-title-fg', fg); }catch(e){}
     try{ app.hideTutorialHands && app.hideTutorialHands(); }catch(e){}
     if(!S.pos){ const st = startOf(S.ch); S.pos = { lat:st.lat, lng:st.lng }; S.head = bearing(st, CH[S.ch].to); }
