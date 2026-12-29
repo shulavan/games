@@ -315,6 +315,7 @@
   //   第一章は、最初の「西葛西」のページだけ駅前の絵（REGION_ART）、本文は「ゆう」の店内。第五章は「ゆう」の看板
   const CH_ART = { 第一章:['ch-yuin', '50% 35%'], 第二章:['ch-gyosen', '50% 50%'], 第三章:['ch-india', '50% 40%'], 第四章:['ch-yaoya', '50% 35%'], 第五章:['ch-yu', '50% 45%'], 第六章:['ch-tower', '50% 22%'], 第七章:['ch-boat', '50% 18%'], 第八章:['ch-kingyo', '50% 45%'], 第九章:['ch-flower', '50% 25%'], 第十章:['ch-wheel', '50% 38%'], 第十一章:['ch-enzo', '50% 48%'],
     第十二章:['ch-nobori', '50% 45%'], 第十三章:['ch-pony', '50% 40%'], 第十四章:['ch-metro7', '50% 30%'], 第十五章:['ch-hall', '50% 40%'], 第十六章:['ch-cityhall', '50% 38%'], 第十七章:['ch-altar', '50% 30%'], 最終章:['ch-speech', '50% 45%'], エピローグ:['ch-kiriko', '50% 68%'] };
+  const VEND_BLOCK = { tag:'p', indent:true, brk:true, art:['ch-vending', '50% 45%'], text:'のどが渇いたので、アキラは駅前の自販機で冷たいミネラルウォーターを1本買った。この1本が、江戸川区を変えることになる。' };   // 最初から持っている水（人助けの物々交換のはじまり）
   const INTRO_ART = { 第一章:['ch-nishikasai', '50% 50%'] };   // 章の書き出し（目的地に着く前）だけ別の絵の章
   const chArt = no => CH_ART[no] || ['ch-yu', '50% 45%'];
   function nvArt(art){
@@ -402,7 +403,11 @@
 #edo-quest.show{display:block}
 #eq-map{position:absolute;inset:0}
 #eq-map.nomap{background:linear-gradient(#0b1530,#1e3a8a 60%,#e2e8f0)}
-.eq-top{position:absolute;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 8px);display:flex;gap:8px;align-items:flex-start;pointer-events:none;z-index:3}
+.eq-clock{position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);left:14px;z-index:4;font-family:-apple-system,BlinkMacSystemFont,Hiragino Sans,sans-serif;font-size:17px;font-weight:900;line-height:1.15;letter-spacing:.02em;color:#fff;white-space:nowrap;pointer-events:none;font-variant-numeric:tabular-nums;text-shadow:-1.5px -1.5px 0 #000,1.5px -1.5px 0 #000,-1.5px 1.5px 0 #000,1.5px 1.5px 0 #000,0 -1.5px 0 #000,0 1.5px 0 #000,-1.5px 0 0 #000,1.5px 0 0 #000,0 0 4px rgba(0,0,0,.6)}
+.eq-clock small{font-size:13px;font-weight:900}
+.eq-here{position:absolute;top:calc(env(safe-area-inset-top,0px) + 40px);left:10px;max-width:calc(100% - 170px);z-index:4;background:rgba(2,6,23,.85);color:#fff;border-radius:10px;padding:3px 9px;font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.eq-here b{color:#fbbf24}
+.eq-top{position:absolute;left:10px;right:152px;top:calc(env(safe-area-inset-top,0px) + 70px);display:flex;gap:8px;align-items:flex-start;pointer-events:none;z-index:3}
 .eq-tt{flex:1;background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.4);border-radius:14px;padding:7px 11px;pointer-events:auto}
 .eq-tt small{display:block;color:#fde68a;font-size:11px;font-weight:800}.eq-tt b{font-size:14px}
 .eq-x{pointer-events:auto;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.4);background:rgba(15,23,42,.82);color:#fff;font-size:20px}
@@ -493,6 +498,7 @@
 .eq-dest{flex:0 1 auto;min-width:0;background:rgba(2,6,23,.92);border-radius:10px;padding:0 10px;display:flex;align-items:center;font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 3px 8px rgba(0,0,0,.35)}
 .eq-dest b{color:#fbbf24;margin-right:4px}
 .eq-droning .eq-cards{visibility:hidden}
+#eq-nv-go{left:18px;margin-left:0;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:96px;height:96px;font-size:19px}   /* 小説の「次頁」は、これまでどおり左下 */
 .eq-pet{font-size:26px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));pointer-events:none}
 .eq-acc{border:2px solid #e879f9;border-radius:18px;background:#0b1224;padding:6px 8px;max-height:62vh;overflow:auto}
 .eq-acc h4{margin:10px 4px 4px;color:#f0abfc;font-size:13px;font-weight:900}
@@ -584,7 +590,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     css();
     o = document.createElement('div'); o.id = 'edo-quest';
     o.innerHTML = `<div id="eq-map"></div>
-<div class="eq-top"><div class="eq-tt" id="eq-tt"></div><button type="button" class="eq-x" id="eq-x" aria-label="閉じる">✕</button></div>
+<div class="eq-clock" id="eq-clock"></div><div class="eq-here" id="eq-here"><b>現在地:</b> <span>-</span></div><div class="eq-top"><div class="eq-tt" id="eq-tt"></div></div>
 <div class="eq-nav"><div class="eq-arrow" id="eq-arrow"><i>⬆</i></div><div class="eq-navt" id="eq-navt"></div></div>
 <div class="eq-mini" id="eq-minimap"><img id="eq-mimg" alt="江戸川区のちず" referrerpolicy="no-referrer" src="${MINI_IMG}"><canvas id="eq-mc"></canvas><span class="zl" id="eq-mzl">拡大</span></div>
 <div class="eq-hud" id="eq-hud"></div>
@@ -602,7 +608,6 @@ body.edo-quest-open .edo-hand{display:none!important}`;
 <div class="eq-md" id="eq-md"><div class="eq-bx" id="eq-bx"></div></div>
 <div id="eq-nv"><div id="eq-nv-art"><img alt=""></div><div id="eq-nv-title"></div><div class="nv-sheet"><div id="eq-nv-vc"></div></div><div id="eq-nv-h"></div><div class="nv-z nv-zl" id="eq-nv-l"></div><div class="nv-z nv-zr" id="eq-nv-r"></div><div id="eq-nv-pg"></div><div id="eq-nv-hint"></div><button type="button" class="eq-go" id="eq-nv-go" aria-label="次のページ">次頁</button><div id="eq-nv-ms"></div><div id="eq-win"><div class="wb" id="eq-wb"></div></div></div>`;
     document.body.appendChild(o);
-    $('eq-x').onclick = close;
     $('eq-bag').onclick = () => bag();
     $('eq-read').onclick = () => readMenu();
     $('eq-my').onclick = () => myPage();
@@ -1072,6 +1077,21 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       return true;
     }catch(e){ console.warn('[quest] map', e); MAP = null; box.classList.add('nomap'); return false; }
   }
+  // ヘッダー：双六・散歩と同じ時刻と日付、現在地
+  const WDAY = ['日', '月', '火', '水', '木', '金', '土'];
+  function clockTick(){
+    const el = $('eq-clock'); if(!el) return;
+    let d = new Date(); d = new Date(d.getTime() + (d.getTimezoneOffset() + 540) * 6e4);   // 日本時間
+    const h = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ' ' + (d.getMonth() + 1) + '/' + d.getDate() + '<small>(' + WDAY[d.getDay()] + ')</small>';
+    if(el.innerHTML !== h) el.innerHTML = h;
+  }
+  let HERE_T = 0;
+  function hereTick(force){
+    const el = $('eq-here'); if(!el || !S.pos || (!force && Date.now() - HERE_T < 3000)) return; HERE_T = Date.now();
+    let n = null, best = 150; (POI_ALL || []).forEach(p => { const d = dist(S.pos, p); if(d < best){ best = d; n = p; } });
+    el.querySelector('span').textContent = n ? n.e + ' ' + n.name + '周辺' : '江戸川区内';
+  }
+  setInterval(() => { if(OPEN) clockTick(); }, 10000);
   let PET = null;
   function paintMe(ease){
     if(!S.pos) return;
@@ -1084,7 +1104,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       else if(PET){ PET.remove(); PET = null; }
       try{ MAP.easeTo({ center:[S.pos.lng, S.pos.lat], bearing:S.head || 0, pitch:CAM.pitch, zoom:S.truckOn ? CAM.truck : CAM.walk, duration:ease || 0, easing:t => t }); }catch(e){}
     }
-    nav(); drawMini(); nearCheck(); turnUI(); scaleMarks();
+    nav(); drawMini(); nearCheck(); turnUI(); scaleMarks(); hereTick();
   }
   // ---------- 十字路：近くに曲がり角があれば ⬅️ ➡️ を出し、タップで曲がります ----------
   const sdiff = (x, y) => ((x - y) % 360 + 540) % 360 - 180;
@@ -1890,10 +1910,12 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     await loadNovel();
     const c = CH[x.i], parts = chapterParts(c), sec = NOVEL && NOVEL[x.key];
     const t = sec && sec[0] ? /^(第[一二三四五六七八九十]+章|最終章)[：:]\s*(.+)$/.exec(sec[0].text) : null;
-    let blocks = x.now ? parts.a.slice() : parts.a.concat(parts.b);
+    const A = parts.a.slice(); if(x.key === '第一章') A.push(VEND_BLOCK);
+    const B = parts.b.map((y, j) => j || !INTRO_ART[x.key] ? y : Object.assign({}, y, { art:chArt(x.key), brk:true }));
+    let blocks = x.now ? A : A.concat(B);
     if(x.key === '最終章' && S.done && S.result && S.result.win){ blocks = (NOVEL['最終章'] || []).slice(1).concat((NOVEL['エピローグ'] || []).map((y, j) => j ? y : Object.assign({}, y, { art:chArt('エピローグ') }))); }
     unmodal();
-    openNovel({ art:INTRO_ART[x.key] && x.now ? INTRO_ART[x.key] : chArt(x.key), title:{ no:x.key, title:t ? t[2] : x.title }, region:parts.region, blocks, onEnd:() => { nearCheck(); } });
+    openNovel({ art:INTRO_ART[x.key] || chArt(x.key), title:{ no:x.key, title:t ? t[2] : x.title }, region:parts.region, blocks, onEnd:() => { nearCheck(); } });
   }
   function chapterButtons(){
     const L = chapterList().reverse();
@@ -1945,7 +1967,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     }catch(e){}
     if(L){ m.style.left = L.left + 'px'; m.style.right = 'auto'; m.style.width = L.width + 'px'; m.style.top = L.top + 'px'; }
     const left = L ? L.left : m.getBoundingClientRect().left;
-    if(left > 0){ $('eq-hud').style.right = Math.max(10, Math.round(innerWidth - left + 8)) + 'px'; $('eq-navt').style.maxWidth = Math.max(110, Math.round(left - 92)) + 'px'; }
+    if(left > 0){ const tp = document.querySelector('#edo-quest .eq-top'); if(tp) tp.style.right = Math.max(10, Math.round(innerWidth - left + 8)) + 'px'; $('eq-here').style.maxWidth = Math.max(120, Math.round(left - 18)) + 'px'; $('eq-hud').style.right = Math.max(10, Math.round(innerWidth - left + 8)) + 'px'; $('eq-navt').style.maxWidth = Math.max(110, Math.round(left - 92)) + 'px'; }
   }
   const MB = { west:139.830741, east:139.925727, south:35.633603, north:35.749442 };   // 地図の画像の範囲（双六の縮小マップと同じ）
   // 小さいときは自分のまわりを拡大（双六の縮小マップと同じ）。タップで大きくすると区全体
@@ -2049,7 +2071,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const key = c.camp ? '最終章' : c.no, sec = NOVEL && NOVEL[key];
     const t = sec && sec[0] ? /^(第[一二三四五六七八九十]+章|最終章)[：:]\s*(.+)$/.exec(sec[0].text) : null;
     const blocks = parts.a.slice();
-    if(key === '第一章') blocks.push({ tag:'p', indent:true, brk:true, art:['ch-vending', '50% 45%'], text:'のどが渇いたので、アキラは駅前の自販機で冷たいミネラルウォーターを1本買った。この1本が、江戸川区を変えることになる。' });   // 最初から持っている水（人助けの物々交換のはじまり）
+    if(key === '第一章') blocks.push(VEND_BLOCK);   // 最初から持っている水（人助けの物々交換のはじまり）
     openNovel({ art:INTRO_ART[key] || chArt(c.camp ? '最終章' : c.no), title:{ no:key, title:t ? t[2] : c.title }, region:parts.region, blocks, onEnd:async () => {
       await startMap(c);
     } });
@@ -2171,6 +2193,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     load();
     const o = el(); o.classList.add('show'); o.style.display = '';
     document.body.classList.add('edo-quest-open');
+    try{ app.tryFullscreen && app.tryFullscreen(); }catch(e){}   // 双六と同じ全画面に
+    clockTick();
     try{ const bg = localStorage.getItem('edogawa_quest_title_bg'); if(bg) o.style.setProperty('--eq-title-bg', bg); const fg = localStorage.getItem('edogawa_quest_title_fg'); if(fg) o.style.setProperty('--eq-title-fg', fg); }catch(e){}
     try{ app.hideTutorialHands && app.hideTutorialHands(); }catch(e){}
     if(!S.pos){ const st = startOf(S.ch); S.pos = { lat:st.lat, lng:st.lng }; S.head = bearing(st, CH[S.ch].to); }
