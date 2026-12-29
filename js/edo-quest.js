@@ -1079,7 +1079,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       const p = waraPos(j); if(dist(p, S.pos) > 700) return;
       const act = j === S.wara.i, d = document.createElement('div'); d.className = 'eq-req eq-wara' + (act ? '' : ' sub');
       d.innerHTML = '<span class="bb">🗨️ ' + (act ? esc(waraCur()[1]) + 'があれば…' : '困った…') + '<b></b></span><span class="fc">' + WARA[j][5] + '</span>';
-      d.addEventListener('click', ev => { ev.stopPropagation(); if(dist(p, S.pos) < 45) waraTalk(j); else toast(WARA[j][5] + ' もう少し近づいて、話しかけてみよう'); });
+      d.addEventListener('click', ev => { ev.stopPropagation(); if(atPlace(p, 45)) waraTalk(j); else toast(WARA[j][5] + ' もう少し近づいて、話しかけてみよう'); });
       WARA_M.push({ el:d, p, j });
       MARKS.push(new maplibregl.Marker({ element:d, anchor:'bottom' }).setLngLat([p.lng, p.lat]).addTo(MAP));
     });
@@ -1106,18 +1106,42 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // いちばん近い人・施設に「話しかける」「入る」ボタン
   // 押せる枠の色：赤＝乗りもの（駅・バス停）・ミニイベントの施設・目的地／オレンジ＝話しかける／白＝ほかの施設（見るだけ）
   const isHot = p => p.e === '🚉' || (p.e === '🚏' && p.bus) || p.e === '♨️' || (S.task && S.task.name === p.name && S.task.kind === p.e) || (S.coupon && S.coupon.name === p.name);
+  // 着いたかどうか：道から奥まった建物（道から遠い施設・目的地）は、いちばん近い道の地点まで来たら着いたことに
+  const SNAPD = new Map();
+  function snapInfo(p){
+    const k = p.lat.toFixed(5) + ',' + p.lng.toFixed(5) + '#' + RN.nodes.length;
+    if(!SNAPD.has(k)){ if(SNAPD.size > 300) SNAPD.clear(); const s = RN.nodes.length ? rnNearest(p, 300) : null; SNAPD.set(k, s ? { q:s.q, d:s.d } : null); }
+    return SNAPD.get(k);
+  }
+  function atPlace(p, base){
+    if(!p || !S.pos) return false;
+    const d = dist(S.pos, p); if(d <= base) return true;
+    const s = snapInfo(p);
+    return !!s && s.d > base - 25 && dist(S.pos, s.q) <= 30 && d <= s.d + 40;
+  }
+  // 行き先の近くに来たら、今いる所からその行き先までの道を取りよせます（地図に見えている脇道で曲がれるように）
+  function approachRoads(){
+    if(!S.pos) return;
+    const c = CH[S.ch], ts = [];
+    const t = S.task; if(t) ts.push(t.type === 'errand' && t.step === 'bring' ? t.home : t.at);
+    if(S.coupon) ts.push(S.coupon);
+    if(waraVisible().length) ts.push(waraPos(S.wara.i));
+    if(S.found || S.hint >= 1) ts.push(c.to);
+    const cell = Math.round(S.pos.lat / 0.0012) + ',' + Math.round(S.pos.lng / 0.0015);   // 130m ごとに一度
+    ts.forEach(p => { if(p && dist(S.pos, p) < 700 && !atPlace(p, 40)) routeAdd(S.pos, p, true, 'ap>' + p.lat.toFixed(5) + ',' + p.lng.toFixed(5) + '@' + cell); });
+  }
   function nearCheck(){
     const n = $('eq-near'); if(!S.pos){ n.classList.remove('show'); return; }
     let best = null;
     const take = c => { if(!best || c.pri > best.pri || (c.pri === best.pri && c.d < best.d)) best = c; };
     PEOPLE_NOW.forEach(x => { const d = dist(x, S.pos); if(d < 30 && !S.seen[x.id]) take({ pri:2, d, cls:'talk', t:x.face + ' 話しかける', f:() => talk(x) }); });
-    POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 55){ const h = isHot(p); take({ pri:h ? 3 : 1, d, cls:h ? 'hot' : '', t:p.e + ' ' + p.name + (h ? (p.e === '🚉' ? '（電車に乗る）' : p.e === '🚏' ? '（バスに乗る）' : '') : ''), f:() => tapPoi(p) }); } });
-    WARA_M.forEach(m => { const d = dist(m.p, S.pos); if(d < 40) take({ pri:7, d, cls:'hot', t:WARA[m.j][5] + ' 話しかける', f:() => waraTalk(m.j) }); });
+    POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 55 || (isHot(p) && atPlace(p, 55))){ const h = isHot(p); take({ pri:h ? 3 : 1, d, cls:h ? 'hot' : '', t:p.e + ' ' + p.name + (h ? (p.e === '🚉' ? '（電車に乗る）' : p.e === '🚏' ? '（バスに乗る）' : '') : ''), f:() => tapPoi(p) }); } });
+    WARA_M.forEach(m => { const d = dist(m.p, S.pos); if(atPlace(m.p, 40)) take({ pri:7, d, cls:'hot', t:WARA[m.j][5] + ' 話しかける', f:() => waraTalk(m.j) }); });
     const tk = S.task;
-    if(tk && tk.type === 'escort' && dist(S.pos, tk.at) < 45) take({ pri:8, d:0, cls:'hot', t:'🏥 ' + tk.who + 'を' + tk.name + 'へ（到着）', f:() => finishTask() });
-    if(tk && tk.type === 'errand' && tk.step === 'bring' && dist(S.pos, tk.home) < 40) take({ pri:8, d:0, cls:'hot', t:'📦 ' + tk.who + 'に' + tk.what + 'を渡す', f:() => errandCheck() });
+    if(tk && tk.type === 'escort' && atPlace(tk.at, 45)) take({ pri:8, d:0, cls:'hot', t:'🏥 ' + tk.who + 'を' + tk.name + 'へ（到着）', f:() => finishTask() });
+    if(tk && tk.type === 'errand' && tk.step === 'bring' && atPlace(tk.home, 40)) take({ pri:8, d:0, cls:'hot', t:'📦 ' + tk.who + 'に' + tk.what + 'を渡す', f:() => errandCheck() });
     const c = CH[S.ch];
-    if(dist(S.pos, c.to) < 70 && (S.found || S.hint >= 1)) take({ pri:9, d:0, cls:'hot', t:'🏁 ' + c.to.name + 'に入る', f:() => arrive() });
+    if(atPlace(c.to, 70) && (S.found || S.hint >= 1)) take({ pri:9, d:0, cls:'hot', t:'🏁 ' + c.to.name + 'に入る', f:() => arrive() });
     NEAR = best;
     n.classList.remove('hot', 'talk');
     if(best){ n.textContent = best.t; if(best.cls) n.classList.add(best.cls); n.classList.add('show'); } else n.classList.remove('show');
@@ -1164,6 +1188,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   function afterMove(m){
     encounterStep(m);
+    approachRoads();
     needRoads(S.pos, 1);
     if(S.truckOn){ S.fuel = Math.max(0, S.fuel - Math.abs(m) / 40); if(S.fuel <= 0){ S.truckOn = false; toast('軽トラのガソリンが切れた！'); } }
     const c = CH[S.ch];
@@ -1503,9 +1528,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function tapPoi(p){
     if(blocked()) return;
     const d = dist(p, S.pos), c = CH[S.ch];
-    if(d > 60) return toast(p.e + ' ' + p.name + '（' + Math.round(d) + 'm先）');
+    if(!atPlace(p, 60)) return toast(p.e + ' ' + p.name + '（' + Math.round(d) + 'm先）');
     const t = S.task;
-    if(t && t.type === 'escort' && p.e === t.kind && p.name === t.name){ if(d <= 45) return finishTask(); return toast(t.who + '「あと' + Math.round(d) + 'mです……」'); }
+    if(t && t.type === 'escort' && p.e === t.kind && p.name === t.name){ if(atPlace(p, 45)) return finishTask(); return toast(t.who + '「あと' + Math.round(d) + 'mです……」'); }
     // 用事：お店で買う → 届ける
     if(t && t.type === 'errand' && t.step === 'buy' && p.e === t.kind && p.name === t.name){
       if(money() < t.price) return modal('<p>お金が足りない……（' + t.price + '円）</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
@@ -1531,7 +1556,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // 用事の「届ける」：本人の近くに行くと渡せます
   function errandCheck(){
     const t = S.task;
-    if(t && t.type === 'errand' && t.step === 'bring' && dist(S.pos, t.home) < 40){
+    if(t && t.type === 'errand' && t.step === 'bring' && atPlace(t.home, 40)){
       S.task = null; S.helped++; const gv = addRecog(t.area, 4); earn(t.price + 200); const rw = reward(S.pos); const sl = statLine([stat('luck', 2), stat('wealth', 1)]); save(); hud(); nav(); rebuild(true);
       modal('<div class="say"><i>' + t.who + '</i><p>「まあ、本当に買ってきてくれたの！ ありがとう。これ、お代とほんの気持ち。」</p></div>' + rw + '<p>🤝 人助け！ 認知度 ' + rtxt(gv) + '・' + (t.price + 200) + '円</p>' + sl + '<button type="button" class="btn" id="eq-ok">どういたしまして</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
     }
