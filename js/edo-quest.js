@@ -382,6 +382,7 @@
     { shop:'💊', what:'マスク', price:400, line:'風邪気味の家族にマスクを買って帰りたいんだけど、子どもから目が離せなくて……' },
     { shop:'🛒', what:'牛乳', price:230, line:'今夜のシチューの牛乳を買い忘れちゃって。スーパーまで、お願いできる？' }
   ];
+  const KIND_NAME = { '🏣':'郵便局', '🏪':'コンビニ', '💊':'薬局', '🛒':'スーパー' };   // お使いは、この種類のお店ならどこで買ってもよい
   const RIDE = { bus:210, train:180, boat:300 };   // ゲームの中の運賃（実際の運賃とはちがいます）
   // 電車：江戸川区の中の駅（同じ線どうしで乗れます）
   const LINES = [
@@ -1156,7 +1157,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function toast(t){ const n = $('eq-near'); n.classList.remove('hot', 'talk'); n.textContent = t; n.classList.add('show'); NEAR = null; clearTimeout(n._t); n._t = setTimeout(() => nearCheck(), 1800); }
   // いちばん近い人・施設に「話しかける」「入る」ボタン
   // 押せる枠の色：赤＝乗りもの（駅・バス停）・ミニイベントの施設・目的地／オレンジ＝話しかける／白＝ほかの施設（見るだけ）
-  const isHot = p => p.e === '🚉' || p.e === '⛴️' || (p.e === '🚏' && p.bus) || p.e === '♨️' || (S.task && S.task.name === p.name && S.task.kind === p.e) || (S.coupon && S.coupon.name === p.name);
+  const isHot = p => p.e === '🚉' || p.e === '⛴️' || (p.e === '🚏' && p.bus) || p.e === '♨️' || (S.task && S.task.kind === p.e && (S.task.name === p.name || (S.task.type === 'errand' && S.task.step === 'buy'))) || (S.coupon && S.coupon.name === p.name);
   // 着いたかどうか：道から奥まった建物（道から遠い施設・目的地）は、いちばん近い道の地点まで来たら着いたことに
   const SNAPD = new Map();
   function snapInfo(p){
@@ -1237,8 +1238,17 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(!inArea(q)){ toast('この先は、まだ行けません（章が進むと行けるようになります）'); holdStop(); return; }
     S.pos = q; afterMove(Math.abs(m));
   }
+  // お使いの矢印は、いちばん近い同じ種類のお店へ（40m 動くごとに見直し）
+  let SHOP_AT = null;
+  function nearestShop(){
+    const t = S.task; if(!t || t.type !== 'errand' || t.step !== 'buy' || !S.pos) return;
+    if(SHOP_AT && dist(SHOP_AT, S.pos) < 40) return; SHOP_AT = { lat:S.pos.lat, lng:S.pos.lng };
+    let best = null, bd = 1e9; (POI_ALL || []).forEach(p => { if(p.e !== t.kind || !inArea(p)) return; const d = dist(p, S.pos); if(d < bd){ bd = d; best = p; } });
+    if(best && best.name !== t.name){ t.at = { lat:best.lat, lng:best.lng }; t.name = best.name; save(); drawMini(); }
+  }
   function afterMove(m){
     encounterStep(m);
+    nearestShop();
     approachRoads();
     needRoads(S.pos, 1);
     if(S.truckOn){ S.fuel = Math.max(0, S.fuel - Math.abs(m) / 40); if(S.fuel <= 0){ S.truckOn = false; toast('軽トラのガソリンが切れた！'); } }
@@ -1329,8 +1339,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     { n:'篠崎', f:12, t:13 }, { n:'地下鉄博物館（葛西駅）', f:13, t:15 }, { n:'総合文化センター', f:15, t:16 }, { n:'船堀駅', f:16, t:20 }, { n:'西葛西駅', f:16, t:20 }
   ];
   // わらしべの品（0 がはじまりの水。k 回目の交換で WARA_IT[k] を渡して WARA_IT[k+1] をもらう）
-  const WARA_IT = [
-    ['🥤', 'ミネラルウォーター'], ['🔖', '印鑑（佐藤）'], ['🫓', '焼きたてナンの無料券'], ['👜', '折りたたみのエコバッグ'], ['🥬', '朝採れの小松菜'],
+  let WARA_IT = [
+    ['🥤', 'ミネラルウォーター'], ['☂️', '折りたたみ傘'], ['🫓', '焼きたてナンの無料券'], ['👜', '折りたたみのエコバッグ'], ['🥬', '朝採れの小松菜'],
     ['🐠', '手作りの金魚ストラップ'], ['🔭', '双眼鏡'], ['🛶', 'カヌーのパドル'], ['🪑', '折りたたみチェア'], ['🎣', 'コンパクトな釣り竿'],
     ['🛞', '携帯用の空気入れ'], ['📁', '非売品のクリアファイル'], ['🖊️', '高級ボールペン'], ['🫙', '江戸前つくだ煮'], ['🪴', '鉢植えの朝顔'],
     ['👒', '麦わら帽子'], ['🖼️', '絶景のポストカード'], ['🎭', '演劇のチケット'], ['🖋️', '万年筆のインクセット'], ['👛', '革の小銭入れ'],
@@ -1343,9 +1353,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     ['🤝', '1本の水から始まった絆']
   ];
   // [地域, 緯度, 経度, 困りごと, お礼, 住民の顔]
-  const WARA = [
-    [0, 35.66352, 139.85962, 'ベンチにぐったり座りこんだおばあさんが、か細い声で「お水……お水を……」', 'すっかり元気になったおばあさん。「命の恩人だわ。これ、息子が忘れていった未開封の印鑑。持っていって」', '👵'],
-    [0, 35.66560, 139.85850, 'インド食材店の前で、店長さんが「しまった！宅配便の受け取りに要るハンコを家に忘れた！」と焦っている。', '「これはお礼！」と、近くの姉妹店の焼きたてナン無料券を3枚くれた。', '👳'],
+  let WARA = [
+    [0, 35.66352, 139.85962, 'ベンチにぐったり座りこんだおばあさんが、か細い声で「お水……お水を……」', 'すっかり元気になったおばあさん。「命の恩人だわ。雨上がりだから、またひと雨来るかもしれないよ。予備の折りたたみ傘、持っていきなさい」', '👵'],
+    [0, 35.66560, 139.85850, 'インド食材店の前で、配達に出ようとした店長さんが「また降ってきた……傘がない！」と空を見上げている。', '「助かった！これはお礼！」と、近くの姉妹店の焼きたてナン無料券を3枚くれた。', '👳'],
     [0, 35.66050, 139.86100, '公園の近くで、部活帰りの腹ペコな高校生たちが「今日の夕飯、足りるかな……」。', '「マジっすか！」と大喜び。お礼に新品の折りたたみエコバッグをくれた。', '🧑‍🎓'],
     [1, 35.67000, 139.85850, '直売所帰りの人が「袋が破れて、野菜が全部落ちそう！」と困っている。', '「助かったわ！多めに買っちゃった江戸川名産の朝採れ小松菜、お裾分けね」', '👩'],
     [1, 35.67180, 139.85780, '自然動物園の近くで、お弁当を作っていたお母さんが「彩りの緑を忘れちゃった！」と頭を抱えている。', 'そばで和雑貨を広げていたおばあさんが感心して、金魚をかたどった手作りのストラップをくれた。', '👩'],
@@ -1395,6 +1405,44 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     [15, 35.68300, 139.86480, '小松菜スイーツ、泳ぐ金魚、江戸切子の展示――お店はSNSで世界に広まり、海外のバイヤーが訪ねてきた。', '区から感謝状が届き、パリやニューヨークの百貨店とのコラボ契約が決まった！', '🧑‍💼'],
     [16, 35.66352, 139.85962, 'あの日と同じ、西葛西のベンチ。休んでいるおばあさんと目が合った。「あら、あんた。あの日、お水をくれた……」', 'もう1本買っておいた冷たいミネラルウォーターを差し出した。1本の水から始まった50回の奇蹟は、今日も江戸川区のどこかで、新しい物語を生み続けている。', '👵']
   ];
+  // お話は data/warashibe.md から読みこみます（読めないときは、ここに書いてある同じ内容で）
+  function parseWara(md){
+    const lines = String(md).replace(/\r\n/g, '\n').split('\n');
+    let start = null, cur = null, sec = '';
+    const steps = [], item = v => { const m = /^(\S+)\s+(.+)$/.exec(v.trim()); return m ? [m[1], m[2].trim()] : null; };
+    lines.forEach(raw => {
+      const l = raw.trim(), h = /^##\s+(.+)$/.exec(l);
+      if(h){ cur = null; const m = /^第\s*(\d+)\s*回[：:]\s*(.+)$/.exec(h[1]); if(m){ cur = { area:m[2].trim() }; steps.push(cur); sec = 'step'; } else sec = /はじめ/.test(h[1]) ? 'start' : ''; return; }
+      const b = /^[-*]\s+(.*)$/.exec(l); if(!b) return;
+      if(sec === 'start' && !start){ start = item(b[1]); return; }
+      if(!cur) return;
+      const kv = /^(住民|場所|もらう|困りごと|お礼)[：:]\s*(.+)$/.exec(b[1]); if(!kv) return;
+      cur[kv[1]] = kv[2].trim();
+    });
+    const its = [start], ws = []; let prev = 0;
+    for(const st of steps){
+      const ll = /(-?\d+(?:\.\d+)?)\s*[,，]\s*(-?\d+(?:\.\d+)?)/.exec(st['場所'] || ''), got = item(st['もらう'] || '');
+      if(!ll || !got || !st['困りごと'] || !st['お礼']) return null;
+      let a = WARA_AR.findIndex((x, i) => i >= prev && x.n === st.area); if(a < 0) a = WARA_AR.findIndex(x => x.n === st.area); if(a < 0) a = prev;
+      prev = a;
+      ws.push([a, +ll[1], +ll[2], st['困りごと'], st['お礼'], (st['住民'] || '🧑').trim()]); its.push(got);
+    }
+    return start && ws.length ? { its, ws } : null;
+  }
+  let WARA_P = null;
+  function loadWara(){
+    if(WARA_P) return WARA_P;
+    WARA_P = (async () => {
+      for(const u of ['../data/warashibe.md', 'https://shulavan.github.io/data/warashibe.md']){
+        try{
+          const r = await Promise.race([ fetch(u, { cache:'no-cache' }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 8000)) ]);
+          if(r && r.ok){ const o = parseWara(await r.text()); if(o){ WARA = o.ws; WARA_IT = o.its; Object.keys(WSNAP).forEach(k => delete WSNAP[k]); BUILT_AT = null; if(OPEN && S.pos){ rebuild(true); hud(); } return true; } }
+        }catch(e){}
+      }
+      return false;
+    })();
+    return WARA_P;
+  }
   const waraOn = () => !!S.wara && S.wara.i < WARA.length;
   const waraCur = () => WARA_IT[Math.min(S.wara ? S.wara.i : 0, WARA_IT.length - 1)];
   const waraAr = j => WARA_AR[WARA[j][0]];
@@ -1528,8 +1576,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       const e = ERRANDS[x.seed % ERRANDS.length];
       const shop = farEnough((POI_ALL || []).filter(p => p.e === e.shop), x);
       if(!shop) return done(1, '「なんとかするわ、ありがとう」');
-      return modal('<div class="say"><i>' + x.face + '</i><p>「' + esc(e.line) + '」</p></div><p>' + e.shop + ' <b>' + esc(shop.name) + '</b>で <b>' + esc(e.what) + '</b>（' + e.price + '円）を買ってきてあげよう。</p><button type="button" class="btn" id="eq-yes">まかせて<br>ください！</button><button type="button" class="btn sec" id="eq-no">ごめんなさい<br>急いでいて</button>', b => {
-        b.querySelector('#eq-yes').onclick = () => { S.task = { type:'errand', step:'buy', who:x.face, id:x.id, home:{ lat:x.lat, lng:x.lng }, at:{ lat:shop.lat, lng:shop.lng }, name:shop.name, kind:e.shop, what:e.what, price:e.price, area:ar }; S.seen[x.id] = 1; save(); unmodal(); hud(); nav(); toast(e.shop + ' ' + shop.name + 'へ'); rebuild(true); };
+      return modal('<div class="say"><i>' + x.face + '</i><p>「' + esc(e.line) + '」</p></div><p>' + e.shop + ' 近くの<b>' + esc(KIND_NAME[e.shop] || 'お店') + '</b>で <b>' + esc(e.what) + '</b>（' + e.price + '円）を買ってきてあげよう。</p><button type="button" class="btn" id="eq-yes">まかせて<br>ください！</button><button type="button" class="btn sec" id="eq-no">ごめんなさい<br>急いでいて</button>', b => {
+        b.querySelector('#eq-yes').onclick = () => { S.task = { type:'errand', step:'buy', who:x.face, id:x.id, home:{ lat:x.lat, lng:x.lng }, at:{ lat:shop.lat, lng:shop.lng }, name:shop.name, kind:e.shop, what:e.what, price:e.price, area:ar }; S.seen[x.id] = 1; save(); unmodal(); hud(); nav(); toast(e.shop + ' 近くの' + (KIND_NAME[e.shop] || 'お店') + 'へ'); rebuild(true); };
         b.querySelector('#eq-no').onclick = () => done(0, '「そう……気にしないで」');
       });
     }
@@ -1563,7 +1611,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   function taskText(t){
     if(t.type === 'escort') return t.who + ' を 🏥 ' + t.name + ' へ連れていこう';
-    if(t.step === 'buy') return t.who + ' のために ' + t.kind + ' ' + t.name + ' で「' + t.what + '」を買おう';
+    if(t.step === 'buy') return t.who + ' のために ' + t.kind + (KIND_NAME[t.kind] || 'お店') + 'で「' + t.what + '」を買おう';
     return '「' + t.what + '」を ' + t.who + ' に届けよう';
   }
   function finishTask(){
@@ -1583,7 +1631,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const t = S.task;
     if(t && t.type === 'escort' && p.e === t.kind && p.name === t.name){ if(atPlace(p, 45)) return finishTask(); return toast(t.who + '「あと' + Math.round(d) + 'mです……」'); }
     // 用事：お店で買う → 届ける
-    if(t && t.type === 'errand' && t.step === 'buy' && p.e === t.kind && p.name === t.name){
+    if(t && t.type === 'errand' && t.step === 'buy' && p.e === t.kind){
       if(money() < t.price) return modal('<p>お金が足りない……（' + t.price + '円）</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
       pay(t.price); t.step = 'bring'; t.at = t.home; save(); hud(); nav(); rebuild(true);
       return modal('<p>' + p.e + ' ' + esc(p.name) + 'で <b>' + esc(t.what) + '</b> を買った（' + t.price + '円）。</p><p>' + t.who + ' のところへ届けよう（オレンジの矢印）。</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
@@ -1942,7 +1990,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     try{ app.hideTutorialHands && app.hideTutorialHands(); }catch(e){}
     if(!S.pos){ const st = startOf(S.ch); S.pos = { lat:st.lat, lng:st.lng }; S.head = bearing(st, CH[S.ch].to); }
     hud(); layoutMini();
-    loadNovel(); poiAll();
+    loadNovel(); loadWara(); poiAll();
     await ensureMap();
     if(S.done && S.result) return election();
     if(S.ch > 0 || S.talked > 0 || S.hint > 0){
@@ -1978,5 +2026,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, wara:() => S.wara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
