@@ -1497,7 +1497,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   // ---------- 遭遇：歩いていると、町の人に出会います（場面の絵＋住民） ----------
   const WALKERS = (() => { const t = '🧝🧙🧛🧟🧑‍🎄🥷💂🫅🤵👰🧑‍🚀👮🕵️🧑‍✈️🧑‍🔬🧑‍⚕️🧑‍🔧🧑‍🏭🧑‍🚒🧑‍🌾🧑‍🏫🧑‍🎓🧑‍💼🧑‍⚖️🧑‍💻🧑‍🎤🧑‍🎨🧑‍🍳👳🧕👲'; try{ return [...new Intl.Segmenter('ja', { granularity:'grapheme' }).segment(t)].map(x => x.segment); }catch(e){ return Array.from(t); } })();
-  const SCENES = { museum:'魔法の文学館の前', walkway:'公園沿いの散歩道', pergola:'パーゴラの公園', shotengai:'商店街', park:'公園', danchi:'団地', station:'駅前', crosswalk:'横断歩道', shrine:'神社' };
+  const SCENES = { hospital:'病院の待合室', museum:'魔法の文学館の前', walkway:'公園沿いの散歩道', pergola:'パーゴラの公園', shotengai:'商店街', park:'公園', danchi:'団地', station:'駅前', crosswalk:'横断歩道', shrine:'神社' };
   const sceneImg = k => 'https://shulavan.github.io/img/quest/scene-' + k + '.svg';
   // いまいる場所に合う場面を選びます
   const KIKI = { lat:35.6478, lng:139.8770 };
@@ -1624,6 +1624,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       const rw = reward(S.pos);
       const sl = statLine([stat('luck', 3), stat('stamina', -1)]);
       save(); hud(); nav(); rebuild(true);
+      SCENE = { img:sceneImg('hospital'), face:t.who, x:28 + Math.round(Math.random() * 20), name:t.name };   // 病院の待合室
       return modal('<div class="say"><i>' + t.who + '</i><p>「本当に助かりました……！」</p></div>' + rw + '<p>🤝 人助け！ 認知度 ' + rtxt(gv) + '</p>' + sl + '<button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = () => { unmodal(); nearCheck(); });
     }
   }
