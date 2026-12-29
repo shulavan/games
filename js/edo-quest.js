@@ -464,7 +464,8 @@
 .eq-req .bb{position:relative;background:#fff;color:#0f172a;border:3px solid #ea580c;border-radius:14px;padding:4px 10px;font-size:15px;font-weight:900;white-space:nowrap;margin-bottom:6px}
 .eq-req .bb b{color:#ea580c;font-size:12px}
 .eq-req .bb:after{content:"";position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);border:8px solid transparent;border-top-color:#ea580c}
-.eq-droning .eq-req{display:none!important}
+.eq-droning .eq-req,.eq-droning .eq-tasks{display:none!important}
+.eq-hud .br{flex-basis:100%;height:0}
 .eq-wara .fc{font-size:52px}.eq-wara .bb{border-color:#7c3aed}.eq-wara .bb b{color:#7c3aed}.eq-wara .bb:after{border-top-color:#7c3aed}.eq-wara.sub .bb{font-size:13px;opacity:.92}.eq-wara.sub .fc{font-size:42px}
 .eq-pp{font-size:30px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.55));cursor:pointer}.eq-pp.done{opacity:.5;filter:grayscale(.6)}
 .eq-poi{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.92);border:2px solid #475569;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 2px 6px rgba(0,0,0,.35);cursor:pointer}
@@ -689,7 +690,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     $('eq-tt').innerHTML = '<small>江戸川クエスト（試作）・' + esc(c.no) + '</small><b>' + esc(nm(c.title)) + '</b>';
     const r = S.recog;
     const pl = me(), st = pl && pl.stats;
-    $('eq-hud').innerHTML = '<span>' + (pl ? esc((pl.vehicle && pl.vehicle.emoji) || '👤') + ' <b>' + esc(pl.name || '') + '</b> ' : '') + '💴<b>' + esc(yen(money())) + '</b></span>' + (st ? '<span>知<b>' + Math.round(st.intelligence || 0) + '</b> 財<b>' + Math.round(st.wealth || 0) + '</b> 体<b>' + Math.round(st.stamina || 0) + '</b> 運<b>' + Math.round(st.luck || 0) + '</b></span>' : '') + '<span>認知 北<b>' + r.north + '</b> 中<b>' + r.center + '</b> 南<b>' + r.south + '</b>・🧭<b>' + S.hint + '</b>/3・🤝<b>' + S.helped + '</b></span>' + (fortune() ? '<span>🔯 ' + esc(fortune().color) + (luckyColorOn() ? '(3倍)' : '') + '・' + esc(fItem() || '－') + '・' + esc(fortune().dir || '') + '</span>' : '') + (RT.fail && !RT.ok ? '<span>⚠️ 道のデータを取得できません</span>' : '');
+    $('eq-hud').innerHTML = '<span>' + (pl ? esc((pl.vehicle && pl.vehicle.emoji) || '👤') + ' <b>' + esc(pl.name || '') + '</b> ' : '') + '💴<b>' + esc(yen(money())) + '</b></span>' + (fortune() ? '<span>🔯 ' + esc(fortune().color) + (luckyColorOn() ? '(3倍)' : '') + '・' + esc(fItem() || '－') + '・' + esc(fortune().dir || '') + '</span>' : '') + '<i class="br"></i>' + (st ? '<span>知<b>' + Math.round(st.intelligence || 0) + '</b> 財<b>' + Math.round(st.wealth || 0) + '</b> 体<b>' + Math.round(st.stamina || 0) + '</b> 運<b>' + Math.round(st.luck || 0) + '</b></span>' : '') + '<span>認知 北<b>' + r.north + '</b> 中<b>' + r.center + '</b> 南<b>' + r.south + '</b>・🧭<b>' + S.hint + '</b>/3・🤝<b>' + S.helped + '</b></span>' + (RT.fail && !RT.ok ? '<span>⚠️ 道のデータを取得できません</span>' : '');
     // 乗りものは自動：占いが🚗の日は🚚（ガソリンがあるあいだ）、🚲の日は自転車
     S.truckOn = truckAvail() && S.fuel > 0; S.bikeOn = !S.truckOn && bikeDay();
     goLabel();
@@ -1451,6 +1452,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // わらしべの人は、道の上に立っています（道のデータが来たら、近くの道に寄せます）
   const WSNAP = {};
   function waraPos(j){
+    if(j === 0 && S.waraStart) return S.waraStart;
     if(WSNAP[j]) return WSNAP[j];
     const raw = { lat:WARA[j][1], lng:WARA[j][2] };
     if(RN.nodes.length){ const q = rnSnap(raw, 150); if(q){ WSNAP[j] = { lat:q.lat, lng:q.lng }; return WSNAP[j]; } }
@@ -1879,7 +1881,12 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     ON = null; paintMe(0); await rebuild(true); hud();
     await drone(c);
     for(let i = 0; i < 40 && !snapRoad(); i++){ needRoads(S.pos, 1); if(tilesReady(S.pos) === 'ng') break; await new Promise(r => setTimeout(r, window.__EQ_FAST ? 20 : 150)); }
-    paintMe(0); rebuild(true);
+    // はじめの一歩：最初の困りごとの人（水を求めるおばあさん）は、西葛西駅の自分のすぐ目の前に（使い方を覚えるため）
+    if(S.ch === 0 && S.wara && S.wara.i === 0 && !S.waraStart && S.pos){
+      const q = offsetP(S.pos, S.head || 0, 14), sq = RN.nodes.length ? rnSnap(q, 25) : null;
+      S.waraStart = sq && dist(sq, S.pos) > 6 ? { lat:sq.lat, lng:sq.lng } : q; save();
+    }
+    paintMe(0); BUILT_AT = null; await rebuild(true); nearCheck();
     smoke(c);
   }
   // スモーク：「◯◯へ向かおう！」
