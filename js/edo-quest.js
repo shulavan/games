@@ -466,7 +466,7 @@
 .eq-req .bb:after{content:"";position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);border:8px solid transparent;border-top-color:#ea580c}
 .eq-droning .eq-req,.eq-droning .eq-tasks{display:none!important}
 .eq-hud .br{flex-basis:100%;height:0}
-.eq-wara .fc{font-size:52px}.eq-wara .bb{border-color:#7c3aed}.eq-wara .bb b{color:#7c3aed}.eq-wara .bb:after{border-top-color:#7c3aed}.eq-wara.sub .bb{font-size:13px;opacity:.92}.eq-wara.sub .fc{font-size:42px}
+.eq-wara{z-index:4!important}.eq-wara.sub{z-index:3!important}.eq-wara .fc{font-size:52px}.eq-wara .bb{border-color:#7c3aed}.eq-wara .bb b{color:#7c3aed}.eq-wara .bb:after{border-top-color:#7c3aed}.eq-wara.sub .bb{font-size:13px;opacity:.92}.eq-wara.sub .fc{font-size:42px}
 .eq-pp{font-size:30px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.55));cursor:pointer}.eq-pp.done{opacity:.5;filter:grayscale(.6)}
 .eq-poi{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.92);border:2px solid #475569;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 2px 6px rgba(0,0,0,.35);cursor:pointer}
 .eq-poi.hot{border-color:#ea580c;box-shadow:0 0 0 3px rgba(234,88,12,.5)}
@@ -1189,7 +1189,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const take = c => { if(!best || c.pri > best.pri || (c.pri === best.pri && c.d < best.d)) best = c; };
     PEOPLE_NOW.forEach(x => { const d = dist(x, S.pos); if(d < 30 && !S.seen[x.id]) take({ pri:2, d, cls:'talk', t:x.face + ' 話しかける', f:() => talk(x) }); });
     POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 55 || (isHot(p) && atPlace(p, 55))){ const h = isHot(p); take({ pri:h ? 3 : 1, d, cls:h ? 'hot' : '', t:p.e + ' ' + p.name + (h ? (p.e === '🚉' ? '（電車に乗る）' : p.e === '🚏' ? '（バスに乗る）' : p.e === '⛴️' ? '（船に乗る）' : '') : ''), f:() => tapPoi(p) }); } });
-    WARA_M.forEach(m => { const d = dist(m.p, S.pos); if(atPlace(m.p, 40)) take({ pri:7, d, cls:'hot', t:WARA[m.j][5] + ' 話しかける', f:() => waraTalk(m.j) }); });
+    WARA_M.forEach(m => { const d = dist(m.p, S.pos); if(atPlace(m.p, 40)) take({ pri:m.j === S.wara.i ? 7 : 6, d, cls:'hot', t:WARA[m.j][5] + ' 話しかける', f:() => waraTalk(m.j) }); });
     const tk = S.task;
     if(tk && tk.type === 'escort' && atPlace(tk.at, 45)) take({ pri:8, d:0, cls:'hot', t:'🏥 ' + tk.who + 'を' + tk.name + 'へ（到着）', f:() => finishTask() });
     if(tk && tk.type === 'errand' && tk.step === 'bring' && atPlace(tk.home, 40)) take({ pri:8, d:0, cls:'hot', t:'📦 ' + tk.who + 'に' + tk.what + 'を渡す', f:() => errandCheck() });
@@ -1465,6 +1465,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(waraSkipped()) return [i];
     if(S.ch < WARA_AR[a].f) return [];   // 本編がまだこの地域に来ていない
     const out = [i];
+    if(i === 0) return out;   // はじめは水を求める人だけ（ほかの人は、水を渡したあとに出ます）
     for(let j = i + 1; j < WARA.length && WARA[j][0] === a; j++) out.push(j);
     return out;
   }
