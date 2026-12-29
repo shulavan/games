@@ -266,7 +266,7 @@
     const flush = () => { if(cur || parts.length){ parts.push(cur); arts.push(art); pages.push(parts.map((h, i) => '<div class="rg" style="right:' + (i ? RG[0].w : 0) + 'px;width:' + RG[i].w + 'px;height:' + RG[i].h + 'px">' + h + '</div>').join('')); } parts = []; ri = 0; cur = ''; };
     const nextRegion = () => { if(ri + 1 < RG.length){ parts.push(cur); cur = ''; ri++; } else flush(); };
     blocks.forEach(blk => {
-      if(blk.tag === 'h2' && (cur || parts.length)) flush();
+      if((blk.tag === 'h2' || blk.brk) && (cur || parts.length)) flush();   // brk：ここから次のページ
       if(blk.art) art = blk.art;   // ここから絵を替える（エピローグなど）
       let a = atoms(blk.text), cont = false;
       if(fits(cur + blockHtml(blk, a, cont), RG[ri])){ cur += blockHtml(blk, a, cont); return; }
@@ -307,7 +307,7 @@
   //   第一章は、最初の「西葛西」のページだけ駅前の絵（REGION_ART）、本文は「ゆう」の店内。第五章は「ゆう」の看板
   const CH_ART = { 第一章:['ch-yuin', '50% 35%'], 第二章:['ch-gyosen', '50% 50%'], 第三章:['ch-india', '50% 40%'], 第四章:['ch-yaoya', '50% 35%'], 第五章:['ch-yu', '50% 45%'], 第六章:['ch-tower', '50% 22%'], 第七章:['ch-boat', '50% 18%'], 第八章:['ch-kingyo', '50% 45%'], 第九章:['ch-flower', '50% 25%'], 第十章:['ch-wheel', '50% 38%'], 第十一章:['ch-enzo', '50% 48%'],
     第十二章:['ch-nobori', '50% 45%'], 第十三章:['ch-pony', '50% 40%'], 第十四章:['ch-metro7', '50% 30%'], 第十五章:['ch-hall', '50% 40%'], 第十六章:['ch-cityhall', '50% 38%'], 第十七章:['ch-altar', '50% 30%'], 最終章:['ch-speech', '50% 45%'], エピローグ:['ch-kiriko', '50% 68%'] };
-  const REGION_ART = { 第一章:['ch-nishikasai', '50% 50%'] };
+  const INTRO_ART = { 第一章:['ch-nishikasai', '50% 50%'] };   // 章の書き出し（目的地に着く前）だけ別の絵の章
   const chArt = no => CH_ART[no] || ['ch-yu', '50% 45%'];
   function nvArt(art){
     if(!art) return;
@@ -680,7 +680,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     $('eq-tt').innerHTML = '<small>江戸川クエスト（試作）・' + esc(c.no) + '</small><b>' + esc(nm(c.title)) + '</b>';
     const r = S.recog;
     const pl = me(), st = pl && pl.stats;
-    $('eq-hud').innerHTML = '<span>' + (pl ? esc((pl.vehicle && pl.vehicle.emoji) || '👤') + ' <b>' + esc(pl.name || '') + '</b> ' : '') + '💴<b>' + esc(yen(money())) + '</b></span>' + (st ? '<span>知<b>' + Math.round(st.intelligence || 0) + '</b> 財<b>' + Math.round(st.wealth || 0) + '</b> 体<b>' + Math.round(st.stamina || 0) + '</b> 運<b>' + Math.round(st.luck || 0) + '</b></span>' : '') + '<span>認知 北<b>' + r.north + '</b> 中<b>' + r.center + '</b> 南<b>' + r.south + '</b>・🧭<b>' + S.hint + '</b>/3・🤝<b>' + S.helped + '</b></span>' + (waraOn() ? '<span>🧑‍💼わらしべ<b>' + S.wara.i + '</b>/' + WARA.length + ' ' + waraCur()[0] + (waraSkipped() ? '（' + esc(waraAr(S.wara.i).n) + '）' : '') + '</span>' : '<span>🧑‍💼わらしべ 達成！</span>') + (fortune() ? '<span>🔯 ' + esc(fortune().color) + (luckyColorOn() ? '(3倍)' : '') + '・' + esc(fItem() || '－') + '・' + esc(fortune().dir || '') + '</span>' : '') + (RT.fail && !RT.ok ? '<span>⚠️ 道のデータを取得できません</span>' : '');
+    $('eq-hud').innerHTML = '<span>' + (pl ? esc((pl.vehicle && pl.vehicle.emoji) || '👤') + ' <b>' + esc(pl.name || '') + '</b> ' : '') + '💴<b>' + esc(yen(money())) + '</b></span>' + (st ? '<span>知<b>' + Math.round(st.intelligence || 0) + '</b> 財<b>' + Math.round(st.wealth || 0) + '</b> 体<b>' + Math.round(st.stamina || 0) + '</b> 運<b>' + Math.round(st.luck || 0) + '</b></span>' : '') + '<span>認知 北<b>' + r.north + '</b> 中<b>' + r.center + '</b> 南<b>' + r.south + '</b>・🧭<b>' + S.hint + '</b>/3・🤝<b>' + S.helped + '</b></span>' + (fortune() ? '<span>🔯 ' + esc(fortune().color) + (luckyColorOn() ? '(3倍)' : '') + '・' + esc(fItem() || '－') + '・' + esc(fortune().dir || '') + '</span>' : '') + (RT.fail && !RT.ok ? '<span>⚠️ 道のデータを取得できません</span>' : '');
     if(S.truckOn && !truckAvail()) S.truckOn = false;
     if(S.bikeOn && !bikeDay()) S.bikeOn = false;
     $('eq-truck').disabled = !truckAvail();
@@ -1069,8 +1069,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     waraVisible().forEach(j => {
       const p = waraPos(j); if(dist(p, S.pos) > 700) return;
       const act = j === S.wara.i, d = document.createElement('div'); d.className = 'eq-req eq-wara' + (act ? '' : ' sub');
-      d.innerHTML = '<span class="bb">🗨️ ' + (act ? esc(waraCur()[1]) + 'があれば…' : '困った…') + '<b></b></span><span class="fc">🧑‍💼</span>';
-      d.addEventListener('click', ev => { ev.stopPropagation(); if(dist(p, S.pos) < 45) waraTalk(j); else toast('🧑‍💼 もう少し近づいて、話しかけてみよう'); });
+      d.innerHTML = '<span class="bb">🗨️ ' + (act ? esc(waraCur()[1]) + 'があれば…' : '困った…') + '<b></b></span><span class="fc">' + WARA[j][5] + '</span>';
+      d.addEventListener('click', ev => { ev.stopPropagation(); if(dist(p, S.pos) < 45) waraTalk(j); else toast(WARA[j][5] + ' もう少し近づいて、話しかけてみよう'); });
       WARA_M.push({ el:d, p, j });
       MARKS.push(new maplibregl.Marker({ element:d, anchor:'bottom' }).setLngLat([p.lng, p.lat]).addTo(MAP));
     });
@@ -1103,7 +1103,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const take = c => { if(!best || c.pri > best.pri || (c.pri === best.pri && c.d < best.d)) best = c; };
     PEOPLE_NOW.forEach(x => { const d = dist(x, S.pos); if(d < 30 && !S.seen[x.id]) take({ pri:2, d, cls:'talk', t:x.face + ' 話しかける', f:() => talk(x) }); });
     POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 55){ const h = isHot(p); take({ pri:h ? 3 : 1, d, cls:h ? 'hot' : '', t:p.e + ' ' + p.name + (h ? (p.e === '🚉' ? '（電車に乗る）' : p.e === '🚏' ? '（バスに乗る）' : '') : ''), f:() => tapPoi(p) }); } });
-    WARA_M.forEach(m => { const d = dist(m.p, S.pos); if(d < 40) take({ pri:7, d, cls:'hot', t:'🧑‍💼 話しかける（わらしべ）', f:() => waraTalk(m.j) }); });
+    WARA_M.forEach(m => { const d = dist(m.p, S.pos); if(d < 40) take({ pri:7, d, cls:'hot', t:WARA[m.j][5] + ' 話しかける', f:() => waraTalk(m.j) }); });
     const tk = S.task;
     if(tk && tk.type === 'escort' && dist(S.pos, tk.at) < 45) take({ pri:8, d:0, cls:'hot', t:'🏥 ' + tk.who + 'を' + tk.name + 'へ（到着）', f:() => finishTask() });
     if(tk && tk.type === 'errand' && tk.step === 'bring' && dist(S.pos, tk.home) < 40) take({ pri:8, d:0, cls:'hot', t:'📦 ' + tk.who + 'に' + tk.what + 'を渡す', f:() => errandCheck() });
@@ -1233,8 +1233,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(lv === 2) return '「ああ、' + name + 'か。ここからなら歩いて' + Math.max(1, Math.round(d / 80)) + '分くらい、' + dir8(b) + 'のほうだね。行けばすぐ分かるよ。」';
     return '「' + name + 'なら、もう分かってるだろ？ がんばってね！」';
   }
-  // ---------- わらしべ長者（1本の水から始まる50回の物々交換）----------
-  // 本編・困りごとと同時に進みます。わらしべの住民は地図に🧑‍💼。順番どおりにしか交換できません
+  // ---------- 物々交換（1本の水から始まる50回の人助け。中身は「わらしべ長者」）----------
+  // 本編・困りごとと同時に進みます（クリアしなくても本編はクリアできます）。順番どおりにしか助けられません
+  // 画面には「わらしべ」の言葉は出しません。住民の顔は WARA の6番目
   // WARA_AR：地域（f〜t：本編の章の番号でいうと、この地域を通るころ。t を過ぎると「飛ばした」扱い）
   const WARA_AR = [
     { n:'西葛西駅', f:0, t:1 }, { n:'行船公園', f:1, t:2 }, { n:'新左近川', f:2, t:3 }, { n:'葛西駅', f:3, t:4 },
@@ -1256,58 +1257,58 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     ['📜', 'らんちゅうの権利書'], ['🔑', 'クラシックカーの鍵'], ['🗝️', '駅前の空き店舗の鍵'], ['🏪', 'アンテナショップの共同オーナー'], ['🌏', '世界とのコラボ契約'],
     ['🤝', '1本の水から始まった絆']
   ];
-  // [地域, 緯度, 経度, 困りごと, お礼]
+  // [地域, 緯度, 経度, 困りごと, お礼, 住民の顔]
   const WARA = [
-    [0, 35.66352, 139.85962, 'ベンチにぐったり座りこんだおばあさん。「お水……お水を……」', 'すっかり元気になったおばあさん。「命の恩人だわ。これ、息子が忘れていった未開封の印鑑。持っていって」'],
-    [0, 35.66560, 139.85850, 'インド食材店の前で、店長の佐藤さんが「しまった！宅配便の受け取りに要るハンコを家に忘れた！」と焦っている。', '「これはお礼！」と、近くの姉妹店の焼きたてナン無料券を3枚くれた。'],
-    [0, 35.66050, 139.86100, '公園の近くで、部活帰りの腹ペコな高校生たちが「今日の夕飯、足りるかな……」。', '「マジっすか！」と大喜び。お礼に新品の折りたたみエコバッグをくれた。'],
-    [1, 35.67000, 139.85850, '直売所帰りの人が「袋が破れて、野菜が全部落ちそう！」と困っている。', '「助かったわ！多めに買っちゃった江戸川名産の朝採れ小松菜、お裾分けね」'],
-    [1, 35.67180, 139.85780, '自然動物園の近くで、お弁当を作っていたお母さんが「彩りの緑を忘れちゃった！」と頭を抱えている。', 'そばで和雑貨を広げていたおばあさんが感心して、金魚をかたどった手作りのストラップをくれた。'],
-    [1, 35.67120, 139.85600, '平成庭園の池のほとりで、カバンのストラップをなくした女の子が泣いている。', '女の子は満面の笑み。お父さんが「鳥を見ようと持ってきたけど、予備があるから」と双眼鏡をくれた。'],
-    [2, 35.65700, 139.86900, '新左近川親水公園のほとりで、カヌーの指導員が「対岸のブイがずれている気がするけど、よく見えない……」', '「助かった！買い替えて使わなくなったけど、まだまだ使えるパドルだ」'],
-    [2, 35.65600, 139.87200, '川べりでバーベキューの準備をしていた若者たちが「流木に手が届かない！」と騒いでいる。', 'パドルで見事に引き寄せた。お礼に新品同様の折りたたみチェアをくれた。'],
-    [2, 35.65550, 139.86550, '立ったまま釣りをしていたご老人が、腰をさすりながら「椅子を忘れてしまって……もう限界だ」', '「これでゆっくり釣りができる。わしは予備があるから」とコンパクトな釣り竿をくれた。'],
-    [3, 35.66300, 139.87250, '高架下の駐輪場で、排水溝のすき間に鍵を落としたサラリーマンが青い顔をしている。', '釣り竿の先で見事に救出！「さっき買ったばかりの携帯用の空気入れ、どうぞ」'],
-    [3, 35.66400, 139.87350, '駅前で、自転車のタイヤがぺちゃんこになった学生が泣きそうになっている。', '「ありがとうございます！区のイベントでもらった非売品のクリアファイルです」'],
-    [3, 35.66450, 139.87200, 'カフェのテラス席で、風に飛ばされそうな書類を必死に押さえているビジネスマン。', '「神様ですか！？」と、胸ポケットから予備の高級ボールペンをくれた。'],
-    [4, 35.67050, 139.86400, '宇喜田の公園の近くで、回覧板にサインしようとしたおじいさんが「インクが出ない！」', '「書きやすいペンだねぇ」と喜んで、老舗の江戸前つくだ煮の瓶詰めをくれた。'],
-    [4, 35.67200, 139.86650, '畑仕事の手を休めた農家さんが「お昼のおかずを忘れちゃったよ」と笑っている。', '「うまい！これはお礼だ」と、見事な鉢植えの朝顔をくれた。'],
-    [4, 35.67350, 139.86500, '庭先で「緑のカーテンを作りたいのに、苗が売り切れで……」とため息をつく人。', 'お礼に、新品のつば広の麦わら帽子をくれた。'],
-    [5, 35.68460, 139.86500, 'タワーホール船堀の広場で、日差しにクラクラしている旅行者がいる。', '「Thank you!」自分で撮ったスカイツリーと富士山の絶景ポストカードをくれた。'],
-    [5, 35.68420, 139.86450, 'ロビーで「東京のお土産を買い忘れた！」と焦っている出張帰りの人。', '「今日行けなくなってしまったので」と、近くのホールの演劇チケットをくれた。'],
-    [5, 35.68380, 139.86550, '入り口で「チケットが完売で入れない……」と肩を落とすカップル。', '「文具店の福引で当たったけど、使わないので」と美しいボトルインクのセットをくれた。'],
-    [6, 35.69200, 139.86220, 'ボートレース江戸川の外で、手紙を書いていた作家風の人が「インクが切れた……」と絶望している。', 'お礼に、使いこんだ味のある革の小銭入れをくれた。'],
-    [6, 35.69300, 139.86100, '川沿いの売店で、おじさんがお釣りの小銭をポケットからぶちまけている。', '「粋だねぇ！」と喜んで、風情ある江戸扇子をくれた。'],
-    [6, 35.69150, 139.86300, 'レース場から出てきた人が「暑くてたまらん！扇ぐものがない！」と汗だく。', 'お土産に買っていた「小松菜うどん」の箱をくれた。'],
-    [7, 35.68000, 139.87600, '春江町の住宅街で、一人暮らしの青年が「昼ごはん、どうしよう……」と困っている。', '「引っ越すので誰かに譲りたくて」と、金魚の飼育セット（水槽とフィルター）をくれた。'],
-    [7, 35.67850, 139.87350, '金魚の問屋さんの前で、お客さんが「金魚を買うのに、水槽を買い忘れた！」', '店主が「商売繁盛に一役買ってくれたね」と、澄んだ音の江戸風鈴をくれた。'],
-    [7, 35.68100, 139.87450, '古民家風のカフェの軒先で、店主が「夏の飾りがひとつ足りなくて寂しいのよ」', 'さっそく風鈴を吊るして大喜び。お店オリジナルの染め手ぬぐいをくれた。'],
-    [8, 35.73050, 139.88120, 'フラワーロードで、重い荷物を運んで汗まみれの花屋の店員さん。', '「ありがとうございます！」と、色あざやかな季節の花束をくれた。'],
-    [8, 35.73250, 139.88220, '駅の近くで「結婚記念日なのに、花屋が閉まっていた……」と青ざめている人。', '「命の恩人です！」と、いただきものの高級焼海苔の缶をくれた。'],
-    [8, 35.73000, 139.88200, '商店街の片隅で、骨董屋のおじさんが「おにぎりに巻く海苔を忘れた」と笑っている。', '「磨けば光るぞ」と、昭和レトロな手巻きの腕時計をくれた。'],
-    [9, 35.64480, 139.86130, '葛西臨海公園駅で、スマホの電池が切れて時間が分からないカップル。', '「仕事でもらったんですけど」と、ダイヤと花の大観覧車のペア優先券をくれた。'],
-    [9, 35.64350, 139.85750, '観覧車の下で、カメラマンが「列が長すぎて、夕日に間に合わない！」と焦っている。', '「これで最高の1枚が撮れます！」と、予備の軽いカーボン三脚をくれた。'],
-    [9, 35.64200, 139.86000, '海辺の広場で、家族写真を撮りたいのにカメラの置き場がない家族。', '三脚でタイマー撮影を手伝うと、農家のお父さんが江戸川産の枝豆を保冷バッグいっぱいにくれた。'],
-    [10, 35.70450, 139.83800, '旧中川沿いで、日曜大工の休憩中の職人さんが「つまみがないな……」', '「最高だ！」と、買い替えたばかりの電動ドライバーをくれた。'],
-    [10, 35.70620, 139.84300, '平井駅前の商店街で、ガラス工房の若旦那が「棚のネジがゆるんで……」と困っている。', 'ササッと直すと「小さな気泡が入ったB級品ですが、自慢の江戸切子です」と輝くタンブラーをくれた。'],
-    [10, 35.70720, 139.84180, '駅近くの純喫茶のマスターが「大切にしていたグラスを割ってしまった……」と落ちこんでいる。', 'マスターは涙ぐんで喜び、店に飾っていた希少なクラシックの名盤レコードをくれた。'],
-    [11, 35.71250, 139.89550, '鹿骨の静かな通りで、ガレージを整理していた音楽好きのおじさん。', '「探していた盤だ！」と大興奮。軒先の見事な「つりしのぶ」を譲ってくれた。'],
-    [11, 35.71050, 139.89300, '庭先で、茶道の先生が「お茶会に、涼やかな緑が欲しかったのよ」', '「孫が置いていったけど、もう乗らないから」と、ピカピカに整備された自転車をくれた。'],
-    [11, 35.71400, 139.89900, '畑道で、チェーンが切れて動けなくなった配達員さん。', 'お礼にと、余分に届いた高級メロンをくれた。'],
-    [12, 35.70850, 139.90650, '篠崎公園の近くで、親戚への手土産を落として割ってしまった人。', '「本当にありがとう！」と、職人の父が作った江戸組子のコースターをくれた。'],
-    [12, 35.70600, 139.90300, '篠崎駅近くの和菓子屋で、女将さんが「新商品の撮影に、おしゃれな小物が欲しいの」', '「ぴったり！」と、店いちばんの和菓子の詰め合わせをくれた。'],
-    [12, 35.70550, 139.90450, '図書館の前のベンチで、若い起業家がお腹を空かせてぐったりしている。', '元気を取り戻して「自分のスタイルに合わなかった新品のバッグです」と革のビジネスバッグをくれた。'],
-    [13, 35.66280, 139.87420, '地下鉄博物館の近くで、バッグの持ち手がちぎれて資料が散らばった人。', '「実は鉄道模型のメーカーに勤めていまして」と、非売品のNゲージのセットをくれた。'],
-    [13, 35.66240, 139.87370, '博物館の出口で、孫への誕生日プレゼントが売り切れて途方に暮れているおじいさん。', '涙ぐんで感謝し、昔使っていたカメラの望遠レンズをくれた。'],
-    [13, 35.66050, 139.88400, '川沿いで野鳥を撮っていたカメラマンが、レンズを落として割ってしまった。', '「これで仕事が続けられます！」と、家宝の最高級の江戸切子のぐい呑みをくれた。'],
-    [14, 35.71180, 139.86880, '総合文化センターの楽屋口で、プロデューサーが「海外からのお客様へのお土産が……」と悩んでいる。', '「これ以上のものはない！」と、今夜のコンサートのVIPチケットをくれた。'],
-    [14, 35.71100, 139.86780, 'ロビーで「どうしても今日の演奏を聴きたかったのに……」と涙ぐむ音大生。', '「私にはもう新しい楽器があるので」と、丁寧な作りのバイオリンをくれた。'],
-    [14, 35.71250, 139.87000, 'センター裏の公園で、学校の音楽の先生が「バイオリンを壊してしまって……」', '先生の実家は老舗の養魚場。全国大会級の「らんちゅう」を1ペアもらえる権利書をくれた。'],
-    [14, 35.71050, 139.86950, '通りすがりの老紳士が権利書を見て「なんと！伝説の養魚場のらんちゅうか！」と目を丸くした。', '「わしはもう免許を返納する。愛車と交換してくれんか」と、ピカピカのクラシックカーの鍵をくれた。'],
-    [15, 35.68340, 139.86300, '船堀駅前で、不動産会社の会長が「昔、あの車で妻とデートしたんだ……もう一度乗りたい」と目を潤ませている。', '「お礼に、駅前でずっと空いていた小さな店舗を君に譲ろう！」と鍵をくれた。'],
-    [15, 35.68420, 139.86350, '空き店舗の前で、若い建築家が「江戸川の名産を集めて、世界へ発信する店を作りたい」と熱く語っている。', '店舗を提供すると、アンテナショップの共同オーナーに迎えてくれた。'],
-    [15, 35.68300, 139.86480, '小松菜スイーツ、泳ぐ金魚、江戸切子の展示――お店はSNSで世界に広まり、海外のバイヤーが訪ねてきた。', '区から感謝状が届き、パリやニューヨークの百貨店とのコラボ契約が決まった！'],
-    [16, 35.66352, 139.85962, 'あの日と同じ、西葛西のベンチ。休んでいるおばあさんと目が合った。「あら、あんた。あの日、お水をくれた……」', 'もう1本買っておいた冷たいミネラルウォーターを差し出した。1本の水から始まった50回の奇蹟は、今日も江戸川区のどこかで、新しい物語を生み続けている。']
+    [0, 35.66352, 139.85962, 'ベンチにぐったり座りこんだおばあさんが、か細い声で「お水……お水を……」', 'すっかり元気になったおばあさん。「命の恩人だわ。これ、息子が忘れていった未開封の印鑑。持っていって」', '👵'],
+    [0, 35.66560, 139.85850, 'インド食材店の前で、店長さんが「しまった！宅配便の受け取りに要るハンコを家に忘れた！」と焦っている。', '「これはお礼！」と、近くの姉妹店の焼きたてナン無料券を3枚くれた。', '👳'],
+    [0, 35.66050, 139.86100, '公園の近くで、部活帰りの腹ペコな高校生たちが「今日の夕飯、足りるかな……」。', '「マジっすか！」と大喜び。お礼に新品の折りたたみエコバッグをくれた。', '🧑‍🎓'],
+    [1, 35.67000, 139.85850, '直売所帰りの人が「袋が破れて、野菜が全部落ちそう！」と困っている。', '「助かったわ！多めに買っちゃった江戸川名産の朝採れ小松菜、お裾分けね」', '👩'],
+    [1, 35.67180, 139.85780, '自然動物園の近くで、お弁当を作っていたお母さんが「彩りの緑を忘れちゃった！」と頭を抱えている。', 'そばで和雑貨を広げていたおばあさんが感心して、金魚をかたどった手作りのストラップをくれた。', '👩'],
+    [1, 35.67120, 139.85600, '平成庭園の池のほとりで、カバンのストラップをなくした女の子が泣いている。', '女の子は満面の笑み。お父さんが「鳥を見ようと持ってきたけど、予備があるから」と双眼鏡をくれた。', '👧'],
+    [2, 35.65700, 139.86900, '新左近川親水公園のほとりで、カヌーの指導員が「対岸のブイがずれている気がするけど、よく見えない……」', '「助かった！買い替えて使わなくなったけど、まだまだ使えるパドルだ」', '🧔'],
+    [2, 35.65600, 139.87200, '川べりでバーベキューの準備をしていた若者たちが「流木に手が届かない！」と騒いでいる。', 'パドルで見事に引き寄せた。お礼に新品同様の折りたたみチェアをくれた。', '🧑'],
+    [2, 35.65550, 139.86550, '立ったまま釣りをしていたご老人が、腰をさすりながら「椅子を忘れてしまって……もう限界だ」', '「これでゆっくり釣りができる。わしは予備があるから」とコンパクトな釣り竿をくれた。', '👴'],
+    [3, 35.66300, 139.87250, '高架下の駐輪場で、排水溝のすき間に鍵を落としたサラリーマンが青い顔をしている。', '釣り竿の先で見事に救出！「さっき買ったばかりの携帯用の空気入れ、どうぞ」', '🧑‍💼'],
+    [3, 35.66400, 139.87350, '駅前で、自転車のタイヤがぺちゃんこになった学生が泣きそうになっている。', '「ありがとうございます！区のイベントでもらった非売品のクリアファイルです」', '🧑‍🎓'],
+    [3, 35.66450, 139.87200, 'カフェのテラス席で、風に飛ばされそうな書類を必死に押さえているビジネスマン。', '「神様ですか！？」と、胸ポケットから予備の高級ボールペンをくれた。', '👨‍💼'],
+    [4, 35.67050, 139.86400, '宇喜田の公園の近くで、回覧板にサインしようとしたおじいさんが「インクが出ない！」', '「書きやすいペンだねぇ」と喜んで、老舗の江戸前つくだ煮の瓶詰めをくれた。', '👴'],
+    [4, 35.67200, 139.86650, '畑仕事の手を休めた農家さんが「お昼のおかずを忘れちゃったよ」と笑っている。', '「うまい！これはお礼だ」と、見事な鉢植えの朝顔をくれた。', '🧑‍🌾'],
+    [4, 35.67350, 139.86500, '庭先で「緑のカーテンを作りたいのに、苗が売り切れで……」とため息をつく人。', 'お礼に、新品のつば広の麦わら帽子をくれた。', '👩‍🦰'],
+    [5, 35.68460, 139.86500, 'タワーホール船堀の広場で、日差しにクラクラしている旅行者がいる。', '「Thank you!」自分で撮ったスカイツリーと富士山の絶景ポストカードをくれた。', '👱'],
+    [5, 35.68420, 139.86450, 'ロビーで「東京のお土産を買い忘れた！」と焦っている出張帰りの人。', '「今日行けなくなってしまったので」と、近くのホールの演劇チケットをくれた。', '👩‍💼'],
+    [5, 35.68380, 139.86550, '入り口で「チケットが完売で入れない……」と肩を落とすカップル。', '「文具店の福引で当たったけど、使わないので」と美しいボトルインクのセットをくれた。', '💑'],
+    [6, 35.69200, 139.86220, 'ボートレース江戸川の外で、手紙を書いていた作家風の人が「インクが切れた……」と絶望している。', 'お礼に、使いこんだ味のある革の小銭入れをくれた。', '🧑‍🎨'],
+    [6, 35.69300, 139.86100, '川沿いの売店で、おじさんがお釣りの小銭をポケットからぶちまけている。', '「粋だねぇ！」と喜んで、風情ある江戸扇子をくれた。', '👨‍🦲'],
+    [6, 35.69150, 139.86300, 'レース場から出てきた人が「暑くてたまらん！扇ぐものがない！」と汗だく。', 'お土産に買っていた「小松菜うどん」の箱をくれた。', '🧔'],
+    [7, 35.68000, 139.87600, '春江町の住宅街で、一人暮らしの青年が「昼ごはん、どうしよう……」と困っている。', '「引っ越すので誰かに譲りたくて」と、金魚の飼育セット（水槽とフィルター）をくれた。', '🧑'],
+    [7, 35.67850, 139.87350, '金魚の問屋さんの前で、お客さんが「金魚を買うのに、水槽を買い忘れた！」', '店主が「商売繁盛に一役買ってくれたね」と、澄んだ音の江戸風鈴をくれた。', '👨‍🦳'],
+    [7, 35.68100, 139.87450, '古民家風のカフェの軒先で、店主が「夏の飾りがひとつ足りなくて寂しいのよ」', 'さっそく風鈴を吊るして大喜び。お店オリジナルの染め手ぬぐいをくれた。', '👩‍🍳'],
+    [8, 35.73050, 139.88120, 'フラワーロードで、重い荷物を運んで汗まみれの花屋の店員さん。', '「ありがとうございます！」と、色あざやかな季節の花束をくれた。', '💁'],
+    [8, 35.73250, 139.88220, '駅の近くで「結婚記念日なのに、花屋が閉まっていた……」と青ざめている人。', '「命の恩人です！」と、いただきものの高級焼海苔の缶をくれた。', '🤵'],
+    [8, 35.73000, 139.88200, '商店街の片隅で、骨董屋のおじさんが「おにぎりに巻く海苔を忘れた」と笑っている。', '「磨けば光るぞ」と、昭和レトロな手巻きの腕時計をくれた。', '🧓'],
+    [9, 35.64480, 139.86130, '葛西臨海公園駅で、スマホの電池が切れて時間が分からないカップル。', '「仕事でもらったんですけど」と、ダイヤと花の大観覧車のペア優先券をくれた。', '💑'],
+    [9, 35.64350, 139.85750, '観覧車の下で、カメラマンが「列が長すぎて、夕日に間に合わない！」と焦っている。', '「これで最高の1枚が撮れます！」と、予備の軽いカーボン三脚をくれた。', '🧔‍♂️'],
+    [9, 35.64200, 139.86000, '海辺の広場で、家族写真を撮りたいのにカメラの置き場がない家族。', '三脚でタイマー撮影を手伝うと、農家のお父さんが江戸川産の枝豆を保冷バッグいっぱいにくれた。', '👨‍👩‍👧'],
+    [10, 35.70450, 139.83800, '旧中川沿いで、日曜大工の休憩中の職人さんが「つまみがないな……」', '「最高だ！」と、買い替えたばかりの電動ドライバーをくれた。', '👷'],
+    [10, 35.70620, 139.84300, '平井駅前の商店街で、ガラス工房の若旦那が「棚のネジがゆるんで……」と困っている。', 'ササッと直すと「小さな気泡が入ったB級品ですが、自慢の江戸切子です」と輝くタンブラーをくれた。', '🧑‍🔧'],
+    [10, 35.70720, 139.84180, '駅近くの純喫茶のマスターが「大切にしていたグラスを割ってしまった……」と落ちこんでいる。', 'マスターは涙ぐんで喜び、店に飾っていた希少なクラシックの名盤レコードをくれた。', '👨‍🍳'],
+    [11, 35.71250, 139.89550, '鹿骨の静かな通りで、ガレージを整理していた音楽好きのおじさん。', '「探していた盤だ！」と大興奮。軒先の見事な「つりしのぶ」を譲ってくれた。', '🧔'],
+    [11, 35.71050, 139.89300, '庭先で、茶道の先生が「お茶会に、涼やかな緑が欲しかったのよ」', '「孫が置いていったけど、もう乗らないから」と、ピカピカに整備された自転車をくれた。', '👵'],
+    [11, 35.71400, 139.89900, '畑道で、チェーンが切れて動けなくなった配達員さん。', 'お礼にと、余分に届いた高級メロンをくれた。', '👨‍🔧'],
+    [12, 35.70850, 139.90650, '篠崎公園の近くで、親戚への手土産を落として割ってしまった人。', '「本当にありがとう！」と、職人の父が作った江戸組子のコースターをくれた。', '🙇'],
+    [12, 35.70600, 139.90300, '篠崎駅近くの和菓子屋で、女将さんが「新商品の撮影に、おしゃれな小物が欲しいの」', '「ぴったり！」と、店いちばんの和菓子の詰め合わせをくれた。', '👩‍🦳'],
+    [12, 35.70550, 139.90450, '図書館の前のベンチで、若い起業家がお腹を空かせてぐったりしている。', '元気を取り戻して「自分のスタイルに合わなかった新品のバッグです」と革のビジネスバッグをくれた。', '🧑‍💻'],
+    [13, 35.66280, 139.87420, '地下鉄博物館の近くで、バッグの持ち手がちぎれて資料が散らばった人。', '「実は鉄道模型のメーカーに勤めていまして」と、非売品のNゲージのセットをくれた。', '👨‍💼'],
+    [13, 35.66240, 139.87370, '博物館の出口で、孫への誕生日プレゼントが売り切れて途方に暮れているおじいさん。', '涙ぐんで感謝し、昔使っていたカメラの望遠レンズをくれた。', '👴'],
+    [13, 35.66050, 139.88400, '川沿いで野鳥を撮っていたカメラマンが、レンズを落として割ってしまった。', '「これで仕事が続けられます！」と、家宝の最高級の江戸切子のぐい呑みをくれた。', '🧑‍🦱'],
+    [14, 35.71180, 139.86880, '総合文化センターの楽屋口で、プロデューサーが「海外からのお客様へのお土産が……」と悩んでいる。', '「これ以上のものはない！」と、今夜のコンサートのVIPチケットをくれた。', '🕴️'],
+    [14, 35.71100, 139.86780, 'ロビーで「どうしても今日の演奏を聴きたかったのに……」と涙ぐむ音大生。', '「私にはもう新しい楽器があるので」と、丁寧な作りのバイオリンをくれた。', '👩‍🎓'],
+    [14, 35.71250, 139.87000, 'センター裏の公園で、学校の音楽の先生が「バイオリンを壊してしまって……」', '先生の実家は老舗の養魚場。全国大会級の「らんちゅう」を1ペアもらえる権利書をくれた。', '👩‍🏫'],
+    [14, 35.71050, 139.86950, '通りすがりの老紳士が権利書を見て「なんと！伝説の養魚場のらんちゅうか！」と目を丸くした。', '「わしはもう免許を返納する。愛車と交換してくれんか」と、ピカピカのクラシックカーの鍵をくれた。', '🧓'],
+    [15, 35.68340, 139.86300, '船堀駅前で、不動産会社の会長が「昔、あの車で妻とデートしたんだ……もう一度乗りたい」と目を潤ませている。', '「お礼に、駅前でずっと空いていた小さな店舗を君に譲ろう！」と鍵をくれた。', '👨‍🦳'],
+    [15, 35.68420, 139.86350, '空き店舗の前で、若い建築家が「江戸川の名産を集めて、世界へ発信する店を作りたい」と熱く語っている。', '店舗を提供すると、アンテナショップの共同オーナーに迎えてくれた。', '👷'],
+    [15, 35.68300, 139.86480, '小松菜スイーツ、泳ぐ金魚、江戸切子の展示――お店はSNSで世界に広まり、海外のバイヤーが訪ねてきた。', '区から感謝状が届き、パリやニューヨークの百貨店とのコラボ契約が決まった！', '🧑‍💼'],
+    [16, 35.66352, 139.85962, 'あの日と同じ、西葛西のベンチ。休んでいるおばあさんと目が合った。「あら、あんた。あの日、お水をくれた……」', 'もう1本買っておいた冷たいミネラルウォーターを差し出した。1本の水から始まった50回の奇蹟は、今日も江戸川区のどこかで、新しい物語を生み続けている。', '👵']
   ];
   const waraOn = () => !!S.wara && S.wara.i < WARA.length;
   const waraCur = () => WARA_IT[Math.min(S.wara ? S.wara.i : 0, WARA_IT.length - 1)];
@@ -1335,51 +1336,45 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // 町の人のうわさ（飛ばしてしまったとき）
   function waraHint(){ const c = waraCur(); return '「' + waraAr(S.wara.i).n + '周辺で、' + c[1] + 'を求めている人がいたなぁ」'; }
   const waraRumor = () => waraSkipped() && Math.random() < .7 ? '<p>💬 ' + esc(waraHint()) + '</p>' : '';
-  function waraIntro(next){
-    modal('<div class="sub">🧑‍💼 わらしべ長者</div><p>のどが渇いたので、駅前の自販機で冷たいミネラルウォーターを1本買った。</p><p>🥤 この1本が「わらしべ長者」のはじまり。地図の<b>🧑‍💼</b>の人の困りごとを、持っている品で助けると、お礼の品と交換できます（全50回）。</p><p>本編の物語・町の人の困りごとと同時に進みます。本編が先の地域へ進むと、その地域の🧑‍💼は通りすぎたことに……（町の人がうわさを教えてくれます）</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = () => { unmodal(); if(next) next(); else nearCheck(); });
-  }
   function waraTalk(j){
     if(!waraOn() || blocked()) return;
-    const w = WARA[j], ar = waraAr(j), cur = waraCur(), i = S.wara.i;
-    SCENE = { img:sceneImg(pickScene()), face:'🧑‍💼', x:50, name:ar.n };
-    const head = '<div class="sub">🧑‍💼 わらしべ長者・' + esc(ar.n) + '周辺</div>';
+    const w = WARA[j], cur = waraCur(), i = S.wara.i, face = w[5], ar = areaOf(waraPos(j));
+    SCENE = { img:sceneImg(pickScene()), face, x:30 + Math.round(Math.random() * 40), name:waraAr(j).n };
     if(j !== i){
-      return modal(head + '<div class="say"><i>🧑‍💼</i><p>「' + esc(WARA_IT[j][1]) + 'があったらなぁ……」</p></div><p>（いま持っているわらしべ：' + cur[0] + ' ' + esc(cur[1]) + '）</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = () => { unmodal(); nearCheck(); });
+      return modal('<div class="say"><i>' + face + '</i><p>「' + esc(WARA_IT[j][1]) + 'があったらなぁ……」</p></div><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = () => { unmodal(); nearCheck(); });
     }
     const last = i === WARA.length - 1;
-    modal(head + '<div class="say"><i>🧑‍💼</i><p>' + esc(w[3]) + '</p></div><p>🎒 持っているわらしべ：' + cur[0] + ' <b>' + esc(cur[1]) + '</b>（' + (i + 1) + '/' + WARA.length + '回目）</p>' +
-      '<button type="button" class="btn" id="eq-yes">' + (last ? '🥤 水を買って<br>差し出す' : cur[0] + 'を渡す') + '</button><button type="button" class="btn sec" id="eq-no">やめておく</button>', b => {
+    modal('<div class="say"><i>' + face + '</i><p>' + esc(w[3]) + '</p></div><p>' + (last ? '🥤 自販機で冷たい水を買って、渡してあげよう。' : '🎒 持っている' + cur[0] + ' <b>' + esc(cur[1]) + '</b>で、助けられそう。') + '</p>' +
+      '<button type="button" class="btn" id="eq-yes">' + (last ? '水を<br>渡す' : '助ける') + '</button><button type="button" class="btn sec" id="eq-no">ごめんなさい<br>急いでいて</button>', b => {
       b.querySelector('#eq-no').onclick = () => { unmodal(); nearCheck(); };
       b.querySelector('#eq-yes').onclick = () => {
-        S.wara.i++;
-        const got = WARA_IT[S.wara.i], gv = addRecog(areaOf(waraPos(j)), 2), sl = statLine([stat(S.wara.i % 2 ? 'luck' : 'wealth', 1)]);
+        S.wara.i++; S.helped++;
+        const got = WARA_IT[S.wara.i], gv = addRecog(ar, 5), sl = statLine([stat(S.wara.i % 2 ? 'luck' : 'wealth', 1)]);
         let ex = '';
-        if(S.wara.i === WARA.length) ex = '<h3>🎉 わらしべ長者、達成！</h3>' + giveShinko(3) + giveLottery(10, 0);
+        if(S.wara.i === WARA.length) ex = '<h3>🎉 1本の水から始まった、50の奇蹟！</h3>' + giveShinko(3) + giveLottery(10, 0);
         else if(S.wara.i % 10 === 0) ex = giveShinko(1);
-        let nx = '';
-        if(waraOn()){
-          const na = waraAr(S.wara.i);
-          nx = '<p>🧑‍💼 ' + (WARA[S.wara.i][0] === w[0] ? 'このあたりに、まだ困っている人がいるみたい（地図の🧑‍💼）' : '次は<b>' + esc(na.n) + '</b>のあたりで、' + esc(got[1]) + 'を求めている人がいるかも') + '</p>';
-        }
+        const nx = waraOn() && WARA[S.wara.i][0] === w[0] ? '<p>このあたりに、まだ困っている人がいるみたい。</p>' : '';
         save(); hud(); BUILT_AT = null; rebuild(true); drawMini();
-        modal(head + '<div class="say"><i>🧑‍💼</i><p>' + esc(w[4]) + '</p></div><p>' + got[0] + ' <b>' + esc(got[1]) + '</b>を手に入れた！（わらしべ ' + S.wara.i + '/' + WARA.length + '）</p>' + ex + sl + '<p>認知度（' + esc(AREA_NAME[areaOf(waraPos(j))]) + '）' + rtxt(gv) + '</p>' + nx + '<button type="button" class="btn" id="eq-ok">OK</button>', b2 => b2.querySelector('#eq-ok').onclick = () => { unmodal(); nearCheck(); });
+        modal('<div class="say"><i>' + face + '</i><p>' + esc(w[4]) + '</p></div><p>' + got[0] + ' お礼に<b>' + esc(got[1]) + '</b>をもらった！</p>' + ex + '<p>🤝 人助け！ 認知度（' + esc(AREA_NAME[ar]) + '）' + rtxt(gv) + '</p>' + sl + nx + '<button type="button" class="btn" id="eq-ok">OK</button>', b2 => b2.querySelector('#eq-ok').onclick = () => { unmodal(); nearCheck(); });
       };
     });
   }
   // ---------- 遭遇：歩いていると、町の人に出会います（場面の絵＋住民） ----------
-  const WALKERS = (() => { const t = '🧝🧙🧛🧟🧑‍🎄🥷💂🫅🤵👰🧑‍🚀👮🕵️🧑‍✈️🧑‍🔬🧑‍⚕️🧑‍🔧🧑‍🏭🧑‍🚒🧑‍🌾🧑‍🏫🧑‍🎓🧑‍⚖️🧑‍💻🧑‍🎤🧑‍🎨🧑‍🍳👳🧕👲'; try{ return [...new Intl.Segmenter('ja', { granularity:'grapheme' }).segment(t)].map(x => x.segment); }catch(e){ return Array.from(t); } })();
-  const SCENES = { pergola:'パーゴラの公園', shotengai:'商店街', park:'公園', danchi:'団地', station:'駅前', crosswalk:'横断歩道', shrine:'神社' };
+  const WALKERS = (() => { const t = '🧝🧙🧛🧟🧑‍🎄🥷💂🫅🤵👰🧑‍🚀👮🕵️🧑‍✈️🧑‍🔬🧑‍⚕️🧑‍🔧🧑‍🏭🧑‍🚒🧑‍🌾🧑‍🏫🧑‍🎓🧑‍💼🧑‍⚖️🧑‍💻🧑‍🎤🧑‍🎨🧑‍🍳👳🧕👲'; try{ return [...new Intl.Segmenter('ja', { granularity:'grapheme' }).segment(t)].map(x => x.segment); }catch(e){ return Array.from(t); } })();
+  const SCENES = { museum:'魔法の文学館の前', walkway:'公園沿いの散歩道', pergola:'パーゴラの公園', shotengai:'商店街', park:'公園', danchi:'団地', station:'駅前', crosswalk:'横断歩道', shrine:'神社' };
   const sceneImg = k => 'https://shulavan.github.io/img/quest/scene-' + k + '.svg';
   // いまいる場所に合う場面を選びます
+  const KIKI = { lat:35.6478, lng:139.8770 };
   function pickScene(){
     const P = POI_ALL || [], near = (es, m) => P.some(p => es.includes(p.e) && dist(p, S.pos) < m), cnt = (es, m) => P.filter(p => es.includes(p.e) && dist(p, S.pos) < m).length;
     const opts = [];
     if(near(['🚉'], 200) || near(['🚏'], 45)) opts.push('station');
     if(near(['⛩️'], 110)) opts.push('shrine');
-    if(near(['⛲️', '🛝', '🌿', '🏞️', '🌸'], 90)) opts.push('park');
+    if(near(['⛲️', '🛝', '🌿', '🏞️', '🌸'], 90)) opts.push('park', 'walkway');
+    if(dist(S.pos, KIKI) < 600) opts.push('museum', 'museum');   // 魔法の文学館（角野栄子児童文学館・なぎさ公園）のまわり
     if(cnt(['🍽', '🛒', '🏪', '☕️', '💊'], 110) >= 4) opts.push('shotengai');
     if(ON){ const N = RN.nodes, k = ON.t >= .5 ? ON.b : ON.a; if(N[k] && N[k].adj.length >= 3 && dist(N[k], S.pos) < 25) opts.push('crosswalk'); }
-    if(!opts.length) opts.push(Math.random() < .5 ? 'danchi' : 'crosswalk');
+    if(!opts.length) opts.push(['danchi', 'crosswalk', 'walkway'][Math.floor(Math.random() * 3)]);
     return opts[Math.floor(Math.random() * opts.length)];
   }
   const LEAD = { guide:'このあたりの地理にくわしそうな人がいます', hint:'目的地のことを知っていそうな人がいます', sick:'具合が悪そうな人がいます', errand:'困ってそうな人がいます', secret:'何か言いたそうな人がいます', chat:'話したそうな人がいます' };
@@ -1423,7 +1418,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       let tgt = null, nm2 = '', what = '';
       if(t){ if(t.type === 'errand' && t.step === 'bring'){ tgt = t.home; nm2 = t.who + 'さんの家'; what = t.what + 'をたのんだ' + t.who + 'さん'; } else { tgt = t.at; nm2 = t.name; what = t.kind + ' ' + t.name; } }
       else if(cp){ tgt = cp; nm2 = cp.name; what = '🍽 ' + cp.name; }
-      else if(waraSkipped()){ tgt = waraPos(S.wara.i); nm2 = waraCur()[1] + 'を求めている人'; what = '🧑‍💼 ' + waraAr(S.wara.i).n + 'の人'; }
+      else if(waraSkipped()){ tgt = waraPos(S.wara.i); nm2 = waraCur()[1] + 'を求めている人'; what = WARA[S.wara.i][5] + ' ' + waraAr(S.wara.i).n + 'の人'; }
       if(!tgt) return done(1, '「このあたりは住みやすいよ。」');
       const d = dist(x, tgt), lm = (POI_ALL || []).filter(p => p.name !== nm2 && dist(p, tgt) < 160 && /🚉|🏣|🏫|🏪|⛩️|🚨|⛲️|🏥|🛒/.test(p.e)).sort((p, q) => dist(p, tgt) - dist(q, tgt))[0];
       const line = d < 40 ? '「' + nm2 + 'なら、もう目の前だよ！」' : '「' + nm2 + '？ ここから' + dir8(bearing(x, tgt)) + 'へ' + Math.max(50, Math.round(d / 50) * 50) + 'mくらい行ったところだよ。' + (lm ? lm.e + '「' + lm.name + '」' + (dist(lm, tgt) < 50 ? 'のすぐそば' : 'の近く') + 'さ。' : '') + '」';
@@ -1615,7 +1610,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(bikeDay()) it.push('🚲 レンタサイクル（今日は🚲の日）');
     if(S.unlocked.boat) it.push('🛥️ 親方の船（川のある章で、川の近くで呼べる）');
     if(S.coupon) it.push('🍽 ' + S.coupon.name + 'のタダ券（クエストのみ）');
-    if(S.wara) it.push(waraOn() ? '🧑‍💼 わらしべ：' + waraCur()[0] + ' ' + waraCur()[1] + '（' + (S.wara.i + 1) + '/' + WARA.length + '回目の交換に使う' + (waraSkipped() ? '・' + waraAr(S.wara.i).n + '周辺で求めている人がいる' : '') + '）' : '🤝 わらしべ長者 達成（' + WARA_IT[WARA_IT.length - 1][1] + '）');
+    if(S.wara) it.push(waraOn() ? waraCur()[0] + ' ' + waraCur()[1] + (waraSkipped() ? '（' + waraAr(S.wara.i).n + '周辺で求めている人がいたらしい）' : '') : WARA_IT[WARA_IT.length - 1][0] + ' ' + WARA_IT[WARA_IT.length - 1][1]);
     if(S.task && S.task.type === 'errand' && S.task.step === 'bring') it.push('📦 ' + S.task.what + '（' + S.task.who + 'に届ける）');
     modal('<h3>🎒 持ち物</h3><p>💴 ' + esc(yen(money())) + '</p>' + (it.length ? it.map(x => '<p>' + esc(x) + '</p>').join('') : '<p>（まだ何もない）</p>') + '<p>🤝 仲間：' + esc(S.allies.join('・') || 'まだいない') + '</p><p>🧩 手がかり：' + S.ev.length + 'こ</p>' + (S.items.shinko ? '<p>🎫 クエストでもらった江戸川地域振興券：' + S.items.shinko + '枚（双六のアイテムに）</p>' : '') + (S.items.lottery ? '<p>🎁 クエストでもらった江戸川ジャンボ宝くじ：' + S.items.lottery + '枚（双六の宝くじに）</p>' : '') + '<button type="button" class="btn sec" id="eq-ft">🔯<br>今日の占い</button>' + (S.task ? '<button type="button" class="btn sec" id="eq-q">用事を<br>やめる</button>' : '') + '<button type="button" class="btn" id="eq-ok">閉じる</button>', b => { b.querySelector('#eq-ok').onclick = unmodal; b.querySelector('#eq-ft').onclick = () => showFortune(); const q = b.querySelector('#eq-q'); if(q) q.onclick = () => { unmodal(); quitTask(); }; });
   }
@@ -1668,7 +1663,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(S.found || S.hint >= 1) pin(c.to, '🏁', '#16a34a');
     else { ell(hintTarget(), Math.max(HINT_ERR[Math.min(3, S.hint)], 120)); g.fillStyle = 'rgba(22,163,74,.35)'; g.fill(); pin(hintTarget(), '❓', '#16a34a'); }
     if(S.coupon) pin(S.coupon, '🍽', '#ea580c');
-    if(waraVisible().length) pin(waraPos(S.wara.i), '🧑‍💼', '#7c3aed');
+    if(waraVisible().length) pin(waraPos(S.wara.i), WARA[S.wara.i][5], '#7c3aed');
     const t = S.task;
     if(t){ if(t.type === 'errand' && t.step === 'bring') pin(t.home, t.who, '#ea580c'); else pin(t.at, t.kind || '📍', '#ea580c'); if(t.type === 'errand' && t.step === 'buy' && t.home) pin(t.home, t.who, '#94a3b8'); }
     const px = X(S.pos.lng), py = Y(S.pos.lat);
@@ -1740,7 +1735,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const parts = chapterParts(c);
     const key = c.camp ? '最終章' : c.no, sec = NOVEL && NOVEL[key];
     const t = sec && sec[0] ? /^(第[一二三四五六七八九十]+章|最終章)[：:]\s*(.+)$/.exec(sec[0].text) : null;
-    openNovel({ art:chArt(c.camp ? '最終章' : c.no), regionArt:REGION_ART[key], title:{ no:key, title:t ? t[2] : c.title }, region:parts.region, blocks:parts.a, onEnd:async () => {
+    const blocks = parts.a.slice();
+    if(key === '第一章') blocks.push({ tag:'p', indent:true, brk:true, art:['ch-vending', '50% 45%'], text:'のどが渇いたので、アキラは駅前の自販機で冷たいミネラルウォーターを1本買った。この1本が、江戸川区を変えることになる。' });   // 最初から持っている水（人助けの物々交換のはじまり）
+    openNovel({ art:INTRO_ART[key] || chArt(c.camp ? '最終章' : c.no), title:{ no:key, title:t ? t[2] : c.title }, region:parts.region, blocks, onEnd:async () => {
       await startMap(c);
     } });
   }
@@ -1761,7 +1758,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     s.innerHTML = '<div class="w"><div class="a" style="font-size:' + fs + 'px">' + esc(main) + '</div>' + (sub ? '<div class="s">（' + esc(sub) + '）</div>' : '') + '<div class="b">へ向かおう！</div><div class="c">歩いていると出会う町の人から、場所のヒントを集めよう</div></div>';
     s.classList.add('show');
     clearTimeout(s._t);
-    const off = () => { s.classList.remove('show'); s.onclick = null; nearCheck(); const ft = () => { const f = fortune(), td = new Date().toDateString(); if(f && S.fortuneDay !== td && !$('eq-md').classList.contains('show')){ S.fortuneDay = td; save(); showFortune(); } }; if(!S.waraIntro && !$('eq-md').classList.contains('show')){ S.waraIntro = 1; save(); waraIntro(ft); } else ft(); const h = $('eq-swipe'); h.classList.remove('off'); clearTimeout(h._t); h._t = setTimeout(() => h.classList.add('off'), 7000); };
+    const off = () => { s.classList.remove('show'); s.onclick = null; nearCheck(); { const f = fortune(), td = new Date().toDateString(); if(f && S.fortuneDay !== td && !$('eq-md').classList.contains('show')){ S.fortuneDay = td; save(); showFortune(); } } const h = $('eq-swipe'); h.classList.remove('off'); clearTimeout(h._t); h._t = setTimeout(() => h.classList.add('off'), 7000); };
     s.onclick = off; s._t = setTimeout(off, window.__EQ_FAST ? 1 : 3200);
   }
   async function arrive(){
