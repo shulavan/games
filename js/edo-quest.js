@@ -56,7 +56,7 @@
       story:['カウンターには、区のハザードマップと、タカババ開発のピカピカのパンフレット。','パンフレットに地図はない。あるのは完成予想図が4枚だけ。アーシャのタブレットには、師匠から届いた昔の江戸川区の空中写真。','ママ「気になるなら、まずは自分の足で歩いてみることね」'],
       quiz:{ q:'予想図の背景に描かれているのは？ 建つ場所を割り出す手がかりになるものを選ぼう', a:['タワーホール船堀・観覧車・荒川の鉄橋・東西線の高架','富士山・東京タワー・海','雲・夕焼け・鳥'], ok:0, ev:'予想図の背景（計画地は昔の水路の上）', exp:'背景の建物の向きと大きさから場所を割り出すと、計画地は昔の水路の上・浸水しやすい土地に重なっていた。' },
       allies:['ヒロシ','アーシャ','ママ'] },
-    { no:'第二章', title:'親水公園の記憶 ― 蓋をされた川の呼吸 ―', to:P.gyosen, dir:'行船公園', unlock:'truck', intro:'週末。ヒロシの軽トラ🚚で親水公園をめぐろう（🚚ボタンで軽トラに乗れます）。',
+    { no:'第二章', title:'親水公園の記憶 ― 蓋をされた川の呼吸 ―', to:P.gyosen, dir:'行船公園', intro:'週末。親水公園をめぐろう。',
       story:['道のカーブ、周りより低い空き地、「雨水」のマンホール。昔の水路は、街にちゃんと残っている。','公園の外れに『開発調査区域　株式会社タカババ開発』の看板。','低い土地に立つと、子どものころの雨の夜――膝まで来た水と、だれかの大きな手を思い出した。'],
       quiz:{ q:'昔の水路の「名残り」でないものは？', a:['不自然にカーブした道','周りより低い空き地','新しいコンビニの看板'], ok:2, ev:'水路の名残り（調査区域は水が集まる場所）', exp:'道のカーブ・低い土地・「雨水」のマンホールが、昔の水路の名残り。調査区域は水が集まる曲がり角だった。' },
       mini:{ k:'fishing', label:'🎣 行船公園の釣り池' } },
@@ -302,7 +302,7 @@
     }
   }
   // 小説のページの上部3分の1に、章の絵（img/quest/ch-◯◯.svg）。まだ絵のない章は仮で「ゆう」
-  const CH_ART = { 第一章:['ch-yu', '50% 45%'], 第二章:['ch-gyosen', '50% 50%'], 第三章:['ch-india', '50% 40%'], 第四章:['ch-yaoya', '50% 35%'], 第五章:['ch-yu', '50% 45%'], 第六章:['ch-tower', '50% 22%'], 第七章:['ch-boat', '50% 18%'], 第八章:['ch-kingyo', '50% 45%'], 第九章:['ch-flower', '50% 25%'], 第十章:['ch-wheel', '50% 38%'] };
+  const CH_ART = { 第一章:['ch-yu', '50% 45%'], 第二章:['ch-gyosen', '50% 50%'], 第三章:['ch-india', '50% 40%'], 第四章:['ch-yaoya', '50% 35%'], 第五章:['ch-yu', '50% 45%'], 第六章:['ch-tower', '50% 22%'], 第七章:['ch-boat', '50% 18%'], 第八章:['ch-kingyo', '50% 45%'], 第九章:['ch-flower', '50% 25%'], 第十章:['ch-wheel', '50% 38%'], 第十一章:['ch-enzo', '50% 48%'] };
   const chArt = no => CH_ART[no] || ['ch-yu', '50% 45%'];
   function openNovel(spec){
     const nv = $('eq-nv'); nv.classList.add('show'); nvTheme(true);
@@ -584,7 +584,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const tail = kids.slice(i);
     if(tail.length < 2 || tail.length > 3) return;
     if(tail.length === 3 && tail.some(x => x.textContent.replace(/\s/g, '').length > 9)) return;
-    const row = document.createElement('div'); row.className = 'eq-btns'; tail.forEach(x => { if(x.textContent.replace(/\s/g, '').length > 9) x.classList.add('lt'); row.appendChild(x); }); b.appendChild(row);
+    const row = document.createElement('div'); row.className = 'eq-btns'; tail.forEach(x => { const lines = x.innerHTML.split(/<br\s*\/?>/i).map(h => h.replace(/<[^>]*>/g, '').replace(/\s|&nbsp;/g, '').length); if(Math.max(...lines) > 9) x.classList.add('lt'); row.appendChild(x); }); b.appendChild(row);   // 1行が長いボタンだけ左揃え（2行に分けた短いボタンは中央）
   }
   // 遭遇中は、上に場面の絵（正方形）と住民を出します
   let SCENE = null;
@@ -1138,10 +1138,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(++TICK % 12 === 0){ save(); rebuild(); }
   }
   // 🚚ヒロシの軽トラ：占いのラッキーアイテムが🚗の日（と選挙戦の章）に使えます
-  const truckAvail = () => !!S.unlocked.truck && (truckDay() || !!(CH[S.ch] && CH[S.ch].camp));
+  const truckAvail = () => truckDay();   // 🚚は占いのラッキーアイテムが🚗の日だけ
   function toggleTruck(){
     if(blocked()) return;
-    if(!truckAvail()){ toast(S.unlocked.truck ? '🚚は、占いのラッキーアイテムが🚗の日に使えます' : '🚚ヒロシの軽トラは、まだ借りられません'); return; }
+    if(!truckAvail()){ toast('🚚ヒロシの軽トラは、占いのラッキーアイテムが🚗の日に使えます'); return; }
     if(!S.truckOn && S.fuel <= 0){ toast('ガソリンがありません（章が進むと、ヒロシが入れてくれます）'); return; }
     S.truckOn = !S.truckOn; if(S.truckOn) S.bikeOn = false; hud(); paintMe(300); save();
   }
@@ -1210,7 +1210,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   // ---------- 遭遇：歩いていると、町の人に出会います（場面の絵＋住民） ----------
   const WALKERS = (() => { const t = '🧝🧙🧛🧟🧑‍🎄🥷💂🫅🤵👰🧑‍🚀👮🕵️🧑‍✈️🧑‍🔬🧑‍⚕️🧑‍🔧🧑‍🏭🧑‍🚒🧑‍🌾🧑‍🏫🧑‍🎓🧑‍💼🧑‍⚖️🧑‍💻🧑‍🎤🧑‍🎨🧑‍🍳👳🧕👲'; try{ return [...new Intl.Segmenter('ja', { granularity:'grapheme' }).segment(t)].map(x => x.segment); }catch(e){ return Array.from(t); } })();
-  const SCENES = { shotengai:'商店街', park:'公園', danchi:'団地', station:'駅前', crosswalk:'横断歩道', shrine:'神社' };
+  const SCENES = { pergola:'パーゴラの公園', shotengai:'商店街', park:'公園', danchi:'団地', station:'駅前', crosswalk:'横断歩道', shrine:'神社' };
   const sceneImg = k => 'https://shulavan.github.io/img/quest/scene-' + k + '.svg';
   // いまいる場所に合う場面を選びます
   function pickScene(){
@@ -1236,7 +1236,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     } else if(S.coupon && r < .2) role = 'guide';
     else { const q = Math.random(); role = S.hint < 3 && q < .38 ? 'hint' : q < .53 ? 'sick' : q < .70 ? 'errand' : q < .80 && !S.coupon ? 'secret' : 'chat'; }
     const x = { id:'e' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), lat:S.pos.lat, lng:S.pos.lng, face:WALKERS[Math.floor(Math.random() * WALKERS.length)], role, seed:Math.floor(Math.random() * 1e6) };
-    const k = pickScene();
+    const k = (role === 'errand' || role === 'sick') ? 'pergola' : pickScene();   // 困りごとの人は、パーゴラの公園で
     SCENE = { img:sceneImg(k), face:x.face, x:30 + Math.round(Math.random() * 40), name:SCENES[k] };
     const f = $('eq-flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
     setTimeout(() => {
@@ -1452,7 +1452,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function bag(){
     if(blocked()) return;
     const it = [];
-    if(S.unlocked.truck) it.push('🚚 ヒロシの軽トラ（ガソリン ' + Math.round(S.fuel) + '%・章ごとに満タン）');
+    if(truckDay()) it.push('🚚 ヒロシの軽トラ（今日は🚗の日・ガソリン ' + Math.round(S.fuel) + '%・章ごとに満タン）');
+    if(bikeDay()) it.push('🚲 レンタサイクル（今日は🚲の日）');
     if(S.unlocked.boat) it.push('🛥️ 親方の船（川のある章で、川の近くで呼べる）');
     if(S.coupon) it.push('🍽 ' + S.coupon.name + 'のタダ券（クエストのみ）');
     if(S.task && S.task.type === 'errand' && S.task.step === 'bring') it.push('📦 ' + S.task.what + '（' + S.task.who + 'に届ける）');
@@ -1570,8 +1571,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // ---------- 章の流れ ----------
   async function intro(){
     const c = CH[S.ch];
-    const unlockTruck = c.unlock === 'truck' && !S.unlocked.truck;
-    if(c.unlock === 'truck'){ if(!S.unlocked.truck) S.fuel = 100; S.unlocked.truck = true; }
+    if(!(S.fuel > 0)) S.fuel = 100;
     save(); hud();
     const first = c.camp && CH.findIndex(x => x.camp) === S.ch;
     if(c.camp && !first){ return startMap(c); }
@@ -1581,7 +1581,6 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const t = sec && sec[0] ? /^(第[一二三四五六七八九十]+章|最終章)[：:]\s*(.+)$/.exec(sec[0].text) : null;
     openNovel({ art:chArt(c.camp ? '最終章' : c.no), title:{ no:key, title:t ? t[2] : c.title }, region:parts.region, blocks:parts.a, onEnd:async () => {
       await startMap(c);
-      if(unlockTruck) modal('<p>🚚 <b>ヒロシの軽トラ</b>を借りられるようになった！（占いのラッキーアイテムが🚗の日に、右の「🚚軽トラ」で乗れます。ガソリンは章ごとに満タン）</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
     } });
   }
   async function startMap(c){
@@ -1649,10 +1648,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   async function next(){
     unmodal(); unwin(); closeNovel();
     S.ch++; S.hint = 0; S.found = false; S.task = null; S.truckOn = false; S.bikeOn = false;
-    if(S.unlocked.truck) S.fuel = 100;
+    S.fuel = 100;
     if(S.ch >= CH.length) return election();
     const st = startOf(S.ch); S.pos = { lat:st.lat, lng:st.lng }; S.head = bearing(st, CH[S.ch].to); ON = null;
-    if(CH[S.ch].camp && S.unlocked.truck){ S.truckOn = true; S.found = true; }
+    if(CH[S.ch].camp){ S.found = true; if(truckDay()) S.truckOn = true; }
     clearDest(); save(); paintGoal(); BUILT_AT = null;
     await intro();
   }
