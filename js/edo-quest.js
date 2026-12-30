@@ -878,9 +878,29 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     E:{ name:'江戸川・旧江戸川の水上バス', path:BOAT_EDOGAWA.map(q => [q.lat, q.lng]) }
   };
   const FERRIES = [
-    { name:'小松川の船着場', line:'W', i:0 }, { name:'船堀の船着場（荒川）', line:'W', i:2 }, { name:'清新町の船着場（荒川河口）', line:'W', i:7 },
-    { name:'小岩の船着場（江戸川）', line:'E', i:0 }, { name:'篠崎の船着場（江戸川）', line:'E', i:3 }, { name:'瑞江・春江の船着場（江戸川）', line:'E', i:6 }, { name:'葛西臨海の船着場（旧江戸川）', line:'E', i:10 }
-  ].map(f => { const q = FERRY_LINES[f.line].path[f.i]; return Object.assign(f, { lat:q[0], lng:q[1], e:'⛴️' }); });
+    { name:'小松川の船着場', line:'W', i:0 }, { name:'船堀の船着場（荒川）', line:'W', i:2 }, { name:'清新町の船着場（荒川河口）', line:'W', i:7, at:[35.6450, 139.8545] },
+    { name:'小岩の船着場（江戸川）', line:'E', i:0 }, { name:'篠崎の船着場（江戸川）', line:'E', i:3, at:[35.7065, 139.9118] }, { name:'瑞江・春江の船着場（新中川）', line:'E', i:6, at:[35.6850, 139.8868] }, { name:'葛西臨海の船着場（旧江戸川）', line:'E', i:10 }
+  ].map(f => { const q = f.at || FERRY_LINES[f.line].path[f.i]; return Object.assign(f, { lat:q[0], lng:q[1], e:'⛴️' }); });
+  // 船着場から陸へ：船着場は川の上にあるので、いちばん近い道（区の内側）まで歩いて上がる地点を探します
+  const LAND = {};
+  const WARD_C = { lat:35.6900, lng:139.8700 };
+  async function landPoint(q){
+    const key = q.lat.toFixed(5) + ',' + q.lng.toFixed(5);
+    if(LAND[key]) return LAND[key];
+    let land = null;
+    const s0 = RN.nodes.length ? rnNearest(q, 250) : null;
+    if(s0) land = s0.q;
+    if(!land){
+      try{
+        const inland = offsetP(q, bearing(q, WARD_C), 350);
+        const r = await Promise.race([app.fetchStreetRouteOSRM ? app.fetchStreetRouteOSRM(q, inland) : null, new Promise(res => setTimeout(() => res(null), window.__EQ_FAST ? 300 : 7000))]);
+        if(Array.isArray(r) && r.length > 1){ rnAdd(r.map(x => [+x.lng, +x.lat])); land = { lat:+r[0].lat, lng:+r[0].lng }; }
+      }catch(e){}
+    }
+    if(!land){ const s1 = RN.nodes.length ? rnNearest(q, 600) : null; if(s1) land = s1.q; }
+    if(land && dist(land, q) < 900){ LAND[key] = land; return land; }
+    return null;
+  }
   function ferryMenu(p){
     const ln = FERRY_LINES[p.line], sts = FERRIES.filter(q => q.line === p.line && q.name !== p.name && inArea(q));
     if(!sts.length) return modal('<p>⛴️ ' + esc(p.name) + '</p><p>ここから、いま行ける船着場はないみたい（章が進むと行けるようになります）。</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
@@ -890,6 +910,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         if(!pay(RIDE.boat)) return toast('お金が足りない……');
         unmodal(); const q = sts[+o.dataset.i], P = ln.path.map(x => ({ lat:x[0], lng:x[1] }));
         const seq = p.i < q.i ? P.slice(p.i, q.i + 1) : P.slice(q.i, p.i + 1).reverse();
+        seq[seq.length - 1] = { lat:q.lat, lng:q.lng };
         boatRide({ lat:S.pos.lat, lng:S.pos.lng }, seq, '⛴️', ln.name + '　' + q.name + 'まで');
       });
     });
@@ -922,6 +943,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     drawMini(); await wait(900); fd.classList.remove('show'); await wait(400);
     // 3) 降り場へゆっくり着く
     await glide(p2, to, 30, 130, 17.4);
+    // 4) 上陸：いちばん近い道まで歩いて上がる（川の上で止まって動けなくならないように）
+    needRoads(to, 1);
+    const ld = await landPoint(to);
+    if(ld && dist(ld, to) > 3){ drone.innerHTML = '<span>🚶 上陸します</span>'; await glide(to, ld, Math.max(8, Math.min(30, Math.round(dist(to, ld) / 8))), 110, 17.4); }
     if(ME) ME.__h = null;
     drone.classList.remove('show'); RIDING = false; goRide(null);
     needRoads(S.pos, 1); for(let i = 0; i < 30 && !snapRoad(); i++){ if(tilesReady(S.pos) === 'ng') break; await wait(120); }
@@ -2439,5 +2464,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
