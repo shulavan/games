@@ -234,6 +234,9 @@
     }
     return out;
   }
+  const NO_HEAD = /^[、。，．,.・：；？！?!ー－〜～」』）)】〕〉》ゝゞ々ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ…‥]/;
+  const NO_TAIL = /^[「『（(【〔〈《]/;
+  const atomCh = x => x ? String(x.h).replace(/<rt>.*?<\/rt>/g, '').replace(/<[^>]+>/g, '').replace(/&[a-z]+;/g, '&') : '';
   function atomsHtml(a){ let h = '', b = false; a.forEach(x => { if(x.b !== b){ h += x.b ? '<strong>' : '</strong>'; b = x.b; } h += x.h; }); if(b) h += '</strong>'; return h; }
   const blockHtml = (blk, a, cont) => '<' + blk.tag + (blk.indent && !cont ? ' class="ind"' : '') + '>' + atomsHtml(a) + '</' + blk.tag + '>';
   const vText = t => atomsHtml(atoms(t));          // 縦書き用（英数字は全角）
@@ -289,6 +292,12 @@
         let lo = 1, hi = a.length, best = 0;
         while(lo <= hi){ const mid = (lo + hi) >> 1; if(fits(cur + blockHtml(blk, a.slice(0, mid), cont), RG[ri])){ best = mid; lo = mid + 1; } else hi = mid - 1; }
         if(best === 0){ if(cur || ri > 0 || parts.length){ nextRegion(); continue; } best = 1; }
+        // 禁則：次の行（枠・ページ）の先頭に「、」「。」「」」などが来ないように、前の字ごと送ります（「「」で終わらないようにも）
+        if(best < a.length){
+          let k = best;
+          while(k > 1 && (NO_HEAD.test(atomCh(a[k])) || NO_TAIL.test(atomCh(a[k - 1])))) k--;
+          if(k > 1 || !NO_HEAD.test(atomCh(a[best]))) best = k;
+        }
         cur += blockHtml(blk, a.slice(0, best), cont);
         a = a.slice(best); cont = true;
         if(a.length) nextRegion();
@@ -603,7 +612,7 @@
 #eq-nv-ms{position:fixed;left:-99999px;top:0;visibility:hidden;width:auto}
 #eq-nv h2{font-size:1.18em;font-weight:700;margin:0 0 0 .9em;border-right:2px solid var(--nv-ac,#7c5c3e);padding-right:.35em;color:var(--nv-ac,#7c5c3e)}
 #eq-nv h3{font-size:1.05em;font-weight:700;margin:0 0 0 .6em;color:var(--nv-ac,#7c5c3e)}
-#eq-nv p{margin:0 0 0 .45em}#eq-nv p.ind{text-indent:1em}
+#eq-nv p{margin:0}#eq-nv p.ind{text-indent:1em}
 #eq-nv rt{font-size:.4em;line-height:1;letter-spacing:0}
 #eq-nv .sw{display:inline-block;transform:rotate(90deg)}
 #eq-nv strong{font-weight:700}
