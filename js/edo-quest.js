@@ -565,6 +565,7 @@
 .eq-mps{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0 8px;padding:8px 12px;border-radius:14px;background:rgba(148,163,184,.15)}
 .eq-mps .m{display:flex;flex-direction:column;line-height:1.25;min-width:0}.eq-mps .m small{font-size:12px;font-weight:800;opacity:.8}.eq-mps .m b{font-size:clamp(16px,5vw,21px);font-weight:900;white-space:nowrap}
 .eq-mps .s{display:grid;grid-template-columns:auto auto;gap:2px 14px;font-size:13px;white-space:nowrap}.eq-mps .s b{font-weight:900}
+.eq-row2{display:flex;gap:8px;align-items:stretch}.eq-bx .eq-row2 .btn{flex:1 1 0;width:auto;min-width:0;margin-left:0;margin-right:0;padding-left:6px;padding-right:6px}
 .eq-mgoff{visibility:hidden!important;pointer-events:none!important}
 .eq-mpf{position:sticky;bottom:-16px;display:flex;gap:8px;margin:12px -16px -16px;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:#fff;border-top:1px solid #e2e8f0;z-index:2}
 .eq-mpf button{flex:1;height:44px;border-radius:12px;border:0;font-size:15px;font-weight:900;color:#fff;background:linear-gradient(#f43f5e,#be123c)}.eq-mpf button+button{background:linear-gradient(#f59e0b,#b45309)}
@@ -2014,7 +2015,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       save(); hud(); nav(); rebuild(true);
       SCENE = { img:sceneImg('hospital'), face:t.who, x:28 + Math.round(Math.random() * 20), name:t.name };   // 病院の待合室
       badgeHelp();
-      return modal('<div class="say"><i>' + t.who + '</i><p>「本当に助かりました……！」</p></div>' + rw + '<p>🤝 人助け！ 認知度 ' + rtxt(gv) + '</p>' + sl + '<button type="button" class="btn" id="eq-ok">どういたしまして</button><button type="button" class="btn sec" id="eq-mg">🏥 ミニゲームをする</button>', b => { b.querySelector('#eq-ok').onclick = () => { unmodal(); nearCheck(); }; b.querySelector('#eq-mg').onclick = () => { unmodal(); playMini('clinic'); }; });
+      return modal('<div class="say"><i>' + t.who + '</i><p>「本当に助かりました……！」</p></div>' + rw + '<p>🤝 人助け！ 認知度 ' + rtxt(gv) + '</p>' + sl + '<div class="eq-row2"><button type="button" class="btn" id="eq-ok">どういたしまして</button><button type="button" class="btn sec" id="eq-mg">🏥 ミニゲームをする</button></div>', b => { b.querySelector('#eq-ok').onclick = () => { unmodal(); nearCheck(); }; b.querySelector('#eq-mg').onclick = () => { unmodal(); playMini('clinic'); }; });
     }
   }
   function tapPoi(p){
@@ -2033,7 +2034,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(S.coupon && p.name === S.coupon.name){
       S.coupon = null; const gv = addRecog(areaOf(p), 3); const rw = reward(p); const sl = statLine([stat('stamina', 3), stat('luck', 1)]); save(); hud(); nav(); rebuild(true);
       SCENE = { img:sceneImg('kitchen'), face:'🧑‍🍳', x:58 };   // 厨房の絵
-      return modal('<div class="say"><i>🧑‍🍳</i><p>「タダ券？ ああ、あの人の紹介か！ 遠慮しないで、たんと食べていきな！」</p></div><p>おなかいっぱい。帰りぎわ、店主が――</p>' + rw + '<p>🍽 認知度 ' + rtxt(gv) + '</p>' + sl + '<button type="button" class="btn" id="eq-ok">ごちそうさま！</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
+      return modal('<div class="say"><i>🧑‍🍳</i><p>「タダ券？ ああ、あの人の紹介か！ 遠慮しないで、たんと食べていきな！」</p></div><p>おなかいっぱい。帰りぎわ、店主が――</p>' + rw + '<p>🍽 認知度 ' + rtxt(gv) + '</p>' + sl + '<div class="eq-row2"><button type="button" class="btn" id="eq-ok">ごちそうさま！</button><button type="button" class="btn sec" id="eq-mg">🛵 ミニゲームをする</button></div>', b => { b.querySelector('#eq-ok').onclick = unmodal; b.querySelector('#eq-mg').onclick = () => { unmodal(); playMini('delivery'); }; });
     }
     if(p.e === '♨️'){
       if(S.sento[S.ch]) return modal('<p>♨️ ' + esc(p.name) + '。さっぱりした！</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
@@ -2054,7 +2055,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(t && t.type === 'errand' && t.step === 'bring' && atPlace(t.home, 40)){
       SCENE = { img:t.scene || sceneImg('pergola'), face:t.who, x:30 + Math.round(Math.random() * 40), name:'' };   // たのまれた場所の絵で
       S.task = null; S.helped++; const gv = addRecog(t.area, 4); earn(t.price + 200); const rw = reward(S.pos); const sl = statLine([stat('luck', 2), stat('wealth', 1)]); save(); hud(); nav(); rebuild(true);
-      modal('<div class="say"><i>' + t.who + '</i><p>「まあ、本当に買ってきてくれたの！ ありがとう。これ、お代とほんの気持ち。」</p></div>' + rw + '<p>🤝 人助け！ 認知度 ' + rtxt(gv) + '・' + (t.price + 200) + '円</p>' + sl + '<button type="button" class="btn" id="eq-ok">どういたしまして</button><button type="button" class="btn sec" id="eq-mg">🛒 ミニゲームをする</button>', b => { b.querySelector('#eq-ok').onclick = unmodal; b.querySelector('#eq-mg').onclick = () => { unmodal(); playMini('mart'); }; });
+      modal('<div class="say"><i>' + t.who + '</i><p>「まあ、本当に買ってきてくれたの！ ありがとう。これ、お代とほんの気持ち。」</p></div>' + rw + '<p>🤝 人助け！ 認知度 ' + rtxt(gv) + '・' + (t.price + 200) + '円</p>' + sl + '<div class="eq-row2"><button type="button" class="btn" id="eq-ok">どういたしまして</button><button type="button" class="btn sec" id="eq-mg">🛒 ミニゲームをする</button></div>', b => { b.querySelector('#eq-ok').onclick = unmodal; b.querySelector('#eq-mg').onclick = () => { unmodal(); playMini('mart'); }; });
       badgeHelp();
     }
   }
@@ -2088,7 +2089,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // ===================== 双六のミニゲームを、クエストから遊びます =====================
   //   本番のプレーヤー（me）で遊ぶので、所持金・バッジ・ランキングは双六と同じように増えます（双六の番は進めません）
   const MG = { quiz:['🧠', '江戸川クイズ'], shiritori:['🔤', 'しりとり'], fight:['🥊', '江戸川街道 闘魂ロード'], bus:['🚌', '江戸川GoGoバス乗車'], train:['🚃', '電車シミュレーター'],
-    bicycle:['🚴', '爆走！親水緑道SeSeラギー'], clinic:['🏥', '江戸川診療所'], mart:['🛒', 'Edogawaマート'], wheel:['🎡', 'ダイヤと花の大観覧車'], bowling:['🎳', '江戸川ボーリング部'],
+    bicycle:['🚴', '爆走！親水緑道SeSeラギー'], clinic:['🏥', '江戸川診療所'], mart:['🛒', 'Edogawaマート'], delivery:['🛵', '出前バイク配達'], wheel:['🎡', 'ダイヤと花の大観覧車'], bowling:['🎳', '江戸川ボーリング部'],
     boat:['🚤', '江戸川競艇'], tower:['🏗', '増築船堀タワー'], kingyo:['🐟', '江戸川金魚すくい'], fishing:['🎣', 'えどがわ釣りスポット'], toilet:['🚻', '公園トイレ脱出大作戦'], lunch:['🍱', 'えどがわ給食当番'] };
   const MG_PRIZE = 1000, MG_RECOG = 3;   // クエストからの参加賞（ゲームの賞金とは別に）
   let MG_ON = false;
@@ -2242,7 +2243,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const iv = setInterval(() => { const g = document.getElementById(id); n++; if((n > 4 && (!g || !g.classList.contains('show'))) || n > 2400){ clearInterval(iv); qHide(false); } }, 250);
   }
   // バッジ「人助け」「認知」
-  function badgeHelp(){ try{ const B = window.__EDOGAWA_BADGES, p = me(); if(B && p) B.bump(p, 'help', 1); }catch(e){} }
+  function badgeHelp(){ badgeCheck(); }   // 人助けの数（S.helped）でバッジを見直します
   let BD_T = 0;
   function badgeCheck(){ clearTimeout(BD_T); BD_T = setTimeout(() => { try{ window.__EDOGAWA_BADGES && window.__EDOGAWA_BADGES.check(); }catch(e){} }, 800); }
   // ミニゲームに誘う住民：🥳ジュゲーム（場所に合ったミニゲーム）
@@ -2717,7 +2718,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     for(let i = 0; i < 60 && !me(); i++) await new Promise(r => setTimeout(r, 150));
     return !!me();
   }
-  app.__edoQuestRecog = () => { try{ return RECOG_ALL(); }catch(e){ return 0; } };   // バッジ「認知」
+  app.__edoQuestRecog = () => { try{ return OPEN && S ? RECOG_ALL() : null; }catch(e){ return null; } };   // バッジ「認知」（開いていないときは保存データから）
+  app.__edoQuestHelped = () => { try{ return OPEN && S ? (S.helped || 0) : null; }catch(e){ return null; } };   // バッジ「人助け」
   async function open(){
     if(OPEN) return; OPEN = true;
     const linked = await resumeSugoroku();
