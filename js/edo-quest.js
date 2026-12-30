@@ -519,6 +519,9 @@
 .eq-ftb{margin-left:8px;border:1px solid #fcd34d;background:#fffbeb;color:#b45309;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:900;vertical-align:middle}
 .eq-mp .st{display:flex;gap:6px;margin-bottom:5px;font-size:12px;font-weight:900}.eq-mp .st span{background:#f1f5f9;border-radius:999px;padding:2px 8px}
 .eq-bx{position:relative}
+.eq-mps{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:8px;padding:6px 10px;border-radius:12px;background:rgba(148,163,184,.15);font-size:12px}.eq-mps b{margin-left:3px}
+.eq-cxl{position:fixed;z-index:20;width:200px;height:44px;border-radius:999px;border:3px solid #fff;background:#dc2626;color:#fff;font-size:14px;font-weight:900;box-shadow:0 6px 18px rgba(0,0,0,.45);display:none}
+.eq-cxl.show{display:block;animation:eqpop .2s ease}
 .eq-mx{position:absolute;top:8px;right:8px;width:34px;height:34px;border-radius:10px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:17px;z-index:3}
 .eq-chs button{display:block;width:100%;text-align:left;border:1px solid #e2e8f0;background:#fff;border-radius:10px;padding:7px 10px;margin-top:5px;font-size:13px;color:#0f172a}
 .eq-chs button.now{border:2px solid #16a34a;background:#f0fdf4;font-weight:900}.eq-chs button small{display:block;color:#64748b;font-size:11px}
@@ -624,7 +627,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     $('eq-dest').onclick = () => { if(!blocked() && MAP) drone(CH[S.ch]); };   // 双六と同じく、目的地のドローン撮影
     $('eq-read').onclick = () => readMenu();
     $('eq-my').onclick = () => myPage();
-    $('eq-back').onclick = () => close();
+    $('eq-back').onclick = async () => { close(); await resumeSugoroku(); };   // 江戸川すごろく（前回の続きから）
     $('eq-near').onclick = () => { if(NEAR) NEAR.f(); };
     $('eq-turnL').onclick = () => doTurn('left'); $('eq-turnR').onclick = () => doTurn('right');
     window.addEventListener('resize', () => { if(OPEN){ layoutMini(); drawMini(); syncHead(); } });
@@ -811,7 +814,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(waraVisible().length){ const j = S.wara.i, last = j === WARA.length - 1, p = waraPos(j); cards.push({ col:'#a855f7', ic:WARA[j][5], p, ds:kmTxt(dist(S.pos, p)), tx:last ? '冷たい水' : waraCur()[1], f:() => toast(WARA[j][5] + 'のために「' + (last ? '冷たい水' : waraCur()[1]) + '」を渡そう') }); }
     else cards.push({ col:'#a855f7', ic:waraOn() ? waraCur()[0] : '🤝', off:1, ds:'', tx:waraOn() ? waraCur()[1] : '物々交換 達成！', f:() => toast(waraOn() ? (waraSkipped() ? waraHint().replace(/[「」]/g, '') : '困っている人は、このあたりにはいないみたい') : '1本の水から始まった50の奇蹟！') });
     // ③ 困りごと
-    if(t){ const p = t.type === 'errand' && t.step === 'bring' ? t.home : t.at; cards.push({ col:'#f97316', ic:t.who, p, ds:kmTxt(dist(S.pos, p)), tx:t.type === 'escort' ? '🏥 ' + t.name + 'へ' : t.step === 'buy' ? t.kind + (KIND_NAME[t.kind] || 'お店') + 'で' + t.what : t.what + 'を届ける', f:() => quitTask() }); }
+    if(t){ const p = t.type === 'errand' && t.step === 'bring' ? t.home : t.at; cards.push({ col:'#f97316', ic:t.who, p, task:1, ds:kmTxt(dist(S.pos, p)), tx:t.type === 'escort' ? '🏥 ' + t.name + 'へ' : t.step === 'buy' ? t.kind + (KIND_NAME[t.kind] || 'お店') + 'で' + t.what : t.what + 'を届ける', f:() => quitTask() }); }
     else cards.push({ col:'#f97316', ic:'🙋', off:1, ds:'', tx:'困りごと なし', f:() => toast('歩いていると、困っている人に出会います') });
     // ④ タダ券
     if(S.coupon) cards.push({ col:'#14b8a6', ic:'🍽', p:S.coupon, ds:kmTxt(dist(S.pos, S.coupon)), tx:S.coupon.name, f:() => toast('🍽 ' + S.coupon.name + 'でタダ券を使おう') });
@@ -820,7 +823,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(box._k !== key){
       box._k = key;
       box.innerHTML = cards.map((x, i) => '<div class="eq-card' + (x.off ? ' off' : '') + '" style="--c:' + x.col + '" data-i="' + i + '"><div class="hd"><span class="ic">' + x.ic + '</span>' + (x.p ? '<i class="ar">⬆</i>' : '') + '</div><div class="ds"></div><div class="tx">' + esc(x.tx) + '</div></div>').join('');
-      box.querySelectorAll('.eq-card').forEach(e => e.onclick = ev => { ev.stopPropagation(); if(blocked()) return; const x = box._C[+e.dataset.i]; x.p ? peek(x.jump || x.p, x.ic, x.tx) : x.f(); });
+      box.querySelectorAll('.eq-card').forEach(e => e.onclick = ev => { ev.stopPropagation(); if(blocked()) return; const x = box._C[+e.dataset.i]; if(x.task && S.task){ showCancel(e); return; } x.p ? peek(x.jump || x.p, x.ic, x.tx) : x.f(); });
     }
     box._C = cards;
     cards.forEach((x, i) => {
@@ -1820,6 +1823,24 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     return f ? f.p : null;
   }
   // 困りごとの途中で、やめることもできます（たのんだ地域の認知度が下がります）
+  // 困りごとカードをタップ：「この依頼をキャンセルします」ボタンを3秒だけ出します（ボタンの外をタップで消えます）
+  function cancelTask(){
+    const t = S.task; if(!t) return;
+    S.recog[t.area] = Math.max(0, (S.recog[t.area] || 0) - 3); S.task = null; save(); hud(); nav(); rebuild(true); drawMini();
+    toast(t.who + '「そう……仕方ないね」（認知度 -3）');
+  }
+  let CXL_T = 0;
+  function showCancel(card){
+    const o = $('edo-quest'); let bt = $('eq-cxl');
+    if(!bt){ bt = document.createElement('button'); bt.type = 'button'; bt.id = 'eq-cxl'; bt.className = 'eq-cxl'; bt.textContent = 'この依頼をキャンセルします'; o.appendChild(bt);
+      bt.addEventListener('click', ev => { ev.stopPropagation(); hideCancel(); cancelTask(); });
+      document.addEventListener('pointerdown', ev => { const b = $('eq-cxl'); if(b && b.classList.contains('show') && ev.target !== b) hideCancel(); }, true);
+    }
+    const r = card.getBoundingClientRect();
+    bt.style.left = Math.max(8, Math.min(innerWidth - 210, r.left + r.width / 2 - 100)) + 'px'; bt.style.top = Math.round(r.top - 52) + 'px';
+    bt.classList.add('show'); clearTimeout(CXL_T); CXL_T = setTimeout(hideCancel, 3000);
+  }
+  function hideCancel(){ const b = $('eq-cxl'); if(b) b.classList.remove('show'); clearTimeout(CXL_T); }
   function quitTask(){
     const t = S.task; if(!t || blocked()) return;
     modal('<div class="sub">用事をやめる</div><p>' + esc(taskText(t)) + '</p><p>この用事をやめますか？<br>' + esc(AREA_NAME[t.area]) + 'の認知度が <b>3</b> 下がります。</p><button type="button" class="btn sec" id="eq-q">やめる</button><button type="button" class="btn" id="eq-c">続ける</button>', b => {
@@ -1975,6 +1996,11 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       S.items.shinko ? { e:'🎫', n:'江戸川地域振興券', c:S.items.shinko, d:'クエストでもらった分。双六で1枚￥100,000として不動産の購入に使えます（双六のアイテムに入っています）。' } : null,
       S.items.lottery ? { e:'🎁', n:'江戸川ジャンボ宝くじ', c:S.items.lottery, d:'クエストでもらった分。双六の宝くじに入り、当たりは双六の抽選で決まります。' } : null
     ]);
+    // 双六の本番プレーヤーが持っているアイテム（双六の🎒と同じもの）
+    try{
+      const pl = me(), IT = window.__EDOGAWA_ITEMS, defs = IT && IT.defs ? IT.defs() : [];
+      if(pl && pl.items) add((pl.name || '') + 'の持ち物（双六）', Object.keys(pl.items).filter(k => pl.items[k] > 0).map(k => { const d = defs.find(x => x.id === k || x.key === k) || {}; return { e:d.ic || '🎒', n:d.n || k, c:pl.items[k], d:(d.d || '') + '（双六で使えます）' }; }));
+    }catch(e){}
     add('物語', [
       S.allies.length ? { e:'🤝', n:'仲間', c:S.allies.length, d:S.allies.join('・') } : null,
       S.ev.length ? { e:'🧩', n:'手がかり', c:S.ev.length, d:S.ev.join('／') } : null
@@ -2050,7 +2076,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const hist = []; for(let k = (S.wara ? Math.min(S.wara.i, WARA_IT.length - 1) : 0); k >= 0; k--){ const it = WARA_IT[k]; hist.push('<p>' + it[0] + ' ' + esc(it[1]) + '<small>' + (k === 0 ? 'はじめに持っていた品' : esc(WARA_AR[WARA[k - 1][0]].n) + ' ' + WARA[k - 1][5] + 'から') + '</small></p>'); }
     modal('<button type="button" class="eq-mx" id="eq-mx" aria-label="閉じる">✕</button><div class="sub">👤 マイページ' + (f && f.dir ? '<button type="button" class="eq-ftb" id="eq-ftb">🧭 ラッキー方角：' + esc(f.dir) + '</button>' : '') + '</div>' +
       '<div class="eq-mp"><div class="wl" id="eq-mp-wl">' + hist.join('') + '</div><div><div class="st"><span>🧭' + S.hint + '/3</span><span>🤝' + S.helped + '</span></div><div class="ar7" id="eq-mp-ar"><img src="https://shulavan.github.io/img/area.png" alt="江戸川区の地区">' + Object.keys(AREA7).map(k => '<i style="left:' + AREA7[k][1] + '%;top:' + AREA7[k][2] + '%">' + (r7[k] || 0) + '</i>').join('') + '<div class="tot">認知<b>' + RECOG_ALL().toLocaleString() + '</b></div></div></div></div>' +
-      '<h4 style="margin:10px 0 0;font-size:13px">📖 本編のあゆみ（タップで小説）</h4>' + chapterButtons(), b => {
+      (() => { const pl = me(), st = pl && pl.stats; return pl ? '<div class="eq-mps">💴<b>' + esc(yen(money())) + '</b>' + (st ? Object.keys(STAT_NAME).map(k => '<span>' + STAT_NAME[k] + '<b>' + Math.round(Number(st[k]) || 0) + '</b></span>').join('') : '') + '</div>' : ''; })() + '<h4 style="margin:10px 0 0;font-size:13px">📖 本編のあゆみ（タップで小説）</h4>' + chapterButtons(), b => {
       bindChapters(b); b.querySelector('#eq-mx').onclick = unmodal; { const fb = b.querySelector('#eq-ftb'); if(fb) fb.onclick = () => showFortune(true); } $('eq-md').dataset.out = '1';   // 枠の外をタップしても閉じます
       const fit = () => { const a = b.querySelector('#eq-mp-ar'), w = b.querySelector('#eq-mp-wl'); if(a && w) w.style.maxHeight = Math.max(120, a.getBoundingClientRect().height + 30) + 'px'; };
       const im = b.querySelector('#eq-mp-ar img'); if(im){ im.onload = fit; } fit(); setTimeout(fit, 300);
@@ -2318,9 +2344,19 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
 
   // ---------- 開く・閉じる ----------
+  // 双六の保存データ（前回の続き）があれば、それを開いて本番のプレーヤー（所持金・能力値・アイテム）とつなげます
+  const hasSave = () => { try{ return !!(app._hasSave && app._hasSave(typeof SOLO_SAVE_KEY !== 'undefined' ? SOLO_SAVE_KEY : 'edogawa_sugoroku_state')); }catch(e){ return false; } };
+  async function resumeSugoroku(){
+    if(me() || !hasSave() || !app.resumeSoloFromLobby) return false;
+    try{ await app.resumeSoloFromLobby(); }catch(e){ return false; }
+    for(let i = 0; i < 60 && !me(); i++) await new Promise(r => setTimeout(r, 150));
+    return !!me();
+  }
   async function open(){
     if(OPEN) return; OPEN = true;
+    const linked = await resumeSugoroku();
     load();
+    if(!linked && !me()) setTimeout(() => toast('双六の保存データがないため、クエストだけの所持金で遊びます'), 1200);
     const o = el(); o.classList.add('show'); o.style.display = '';
     document.body.classList.add('edo-quest-open');
     try{ app.tryFullscreen && app.tryFullscreen(); }catch(e){}   // 双六と同じ全画面に
