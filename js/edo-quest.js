@@ -1318,7 +1318,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       const p = waraPos(j); if(dist(p, S.pos) > 700) return;
       const act = j === S.wara.i, d = document.createElement('div'); d.className = 'eq-req eq-wara' + (act ? '' : ' sub');
       d.innerHTML = '<span class="bb">🗨️ ' + (act ? esc(waraCur()[1]) + 'があれば…' : '困った…') + '<b></b></span><span class="fc">' + WARA[j][5] + '</span>';
-      d.addEventListener('click', ev => { ev.stopPropagation(); if(atPlace(p, 45)) waraTalk(j); else toast(WARA[j][5] + ' もう少し近づいて、話しかけてみよう'); });
+      d.addEventListener('click', ev => { ev.stopPropagation(); if(atPlace(p, 60)) waraTalk(j); else toast(WARA[j][5] + ' もう少し近づいて、話しかけてみよう'); });
       WARA_M.push({ el:d, p, j });
       MARKS.push(new maplibregl.Marker({ element:d, anchor:'bottom' }).setLngLat([p.lng, p.lat]).addTo(MAP));
     });
@@ -1377,7 +1377,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const take = c => { if(!best || c.pri > best.pri || (c.pri === best.pri && c.d < best.d)) best = c; };
     PEOPLE_NOW.forEach(x => { const d = dist(x, S.pos); if(d < 30 && !S.seen[x.id]) take({ pri:2, d, cls:'talk', t:x.face + ' 話しかける', f:() => talk(x) }); });
     POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 55 || (isHot(p) && atPlace(p, 55))){ const h = isHot(p); take({ pri:h ? 3 : 1, d, cls:h ? 'hot' : '', t:p.e + ' ' + p.name + (h ? (p.e === '🚉' ? '（電車に乗る）' : p.e === '🚏' ? '（バスに乗る）' : p.e === '⛴️' ? '（船に乗る）' : '') : ''), f:() => tapPoi(p) }); } });
-    WARA_M.forEach(m => { const d = dist(m.p, S.pos); if(atPlace(m.p, 40)) take({ pri:m.j === S.wara.i ? 7 : 6, d, cls:'hot', t:WARA[m.j][5] + ' 話しかける', f:() => waraTalk(m.j) }); });
+    WARA_M.forEach(m => { const d = dist(m.p, S.pos); if(atPlace(m.p, 55)) take({ pri:m.j === S.wara.i ? 7 : 6, d, cls:'hot', t:WARA[m.j][5] + ' 話しかける', f:() => waraTalk(m.j) }); });
     const tk = S.task;
     if(tk && tk.type === 'escort' && atPlace(tk.at, 45)) take({ pri:8, d:0, cls:'hot', t:'🏥 ' + tk.who + 'を' + tk.name + 'へ（到着）', f:() => finishTask() });
     if(tk && tk.type === 'errand' && tk.step === 'bring' && atPlace(tk.home, 40)) take({ pri:8, d:0, cls:'hot', t:'📦 ' + tk.who + 'に' + tk.what + 'を渡す', f:() => errandCheck() });
@@ -1573,7 +1573,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     [8, 35.73050, 139.88120, 'フラワーロードで、重い荷物を運んで汗まみれの花屋の店員さん。', '「ありがとうございます！」と、色あざやかな季節の花束をくれた。', '💁'],
     [8, 35.73250, 139.88220, '駅の近くで「結婚記念日なのに、花屋が閉まっていた……」と青ざめている人。', '「命の恩人です！」と、いただきものの高級焼海苔の缶をくれた。', '🤵'],
     [8, 35.73000, 139.88200, '商店街の片隅で、骨董屋のおじさんが「おにぎりに巻く海苔を忘れた」と笑っている。', '「磨けば光るぞ」と、昭和レトロな手巻きの腕時計をくれた。', '🧓'],
-    [9, 35.64480, 139.86130, '葛西臨海公園駅で、スマホの電池が切れて時間が分からないカップル。', '「仕事でもらったんですけど」と、ダイヤと花の大観覧車のペア優先券をくれた。', '💑'],
+    [9, 35.64370, 139.86150, '葛西臨海公園駅前の広場で、スマホの電池が切れて時間が分からないカップル。', '「仕事でもらったんですけど」と、ダイヤと花の大観覧車のペア優先券をくれた。', '💑'],
     [9, 35.64350, 139.85750, '観覧車の下で、カメラマンが「列が長すぎて、夕日に間に合わない！」と焦っている。', '「これで最高の1枚が撮れます！」と、予備の軽いカーボン三脚をくれた。', '🧔‍♂️'],
     [9, 35.64200, 139.86000, '海辺の広場で、家族写真を撮りたいのにカメラの置き場がない家族。', '三脚でタイマー撮影を手伝うと、農家のお父さんが江戸川産の枝豆を保冷バッグいっぱいにくれた。', '👨‍👩‍👧'],
     [10, 35.70450, 139.83800, '旧中川沿いで、日曜大工の休憩中の職人さんが「つまみがないな……」', '「最高だ！」と、買い替えたばかりの電動ドライバーをくれた。', '👷'],
@@ -1644,10 +1644,34 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   const WSNAP = {};
   function waraPos(j){
     if(j === 0 && S.waraStart) return S.waraStart;
-    if(WSNAP[j]) return WSNAP[j];
+    if(WSNAP[j] && WSNAP[j].n === RN.nodes.length) return WSNAP[j];
     const raw = { lat:WARA[j][1], lng:WARA[j][2] };
-    if(RN.nodes.length){ const q = rnSnap(raw, 150); if(q){ WSNAP[j] = { lat:q.lat, lng:q.lng }; return WSNAP[j]; } }
-    return raw;
+    if(RN.nodes.length){ const q = reachSnap(raw, 160) || rnSnap(raw, 150); if(q){ WSNAP[j] = { lat:q.lat, lng:q.lng, n:RN.nodes.length }; return WSNAP[j]; } }
+    return WSNAP[j] || raw;
+  }
+  // 道のつながり（自分のいる道から歩いて行ける道だけ）。線路の上や川の向こうなど、たどり着けない所に人を立たせないため
+  let COMP = null, COMP_N = -1;
+  function comps(){
+    if(COMP && COMP_N === RN.nodes.length) return COMP;
+    const N = RN.nodes, c = new Int32Array(N.length).fill(-1); let id = 0;
+    for(let i = 0; i < N.length; i++){ if(c[i] >= 0) continue; const st = [i]; c[i] = id; while(st.length){ const k = st.pop(); N[k].adj.forEach(m => { if(c[m] < 0){ c[m] = id; st.push(m); } }); } id++; }
+    COMP = c; COMP_N = N.length; return c;
+  }
+  function reachSnap(p, maxM){
+    if(!RN.nodes.length || !S.pos) return null;
+    const c = comps(); let me = ON ? c[ON.a] : -1;
+    if(me < 0){ const s0 = rnNearest(S.pos, 120); me = s0 ? c[s0.a] : -1; }
+    if(me < 0) return null;
+    let best = null; const i = Math.floor(p.lat / SC), j = Math.floor(p.lng / SC), r = Math.max(1, Math.ceil(maxM / 50));
+    for(let di = -r; di <= r; di++) for(let dj = -r; dj <= r; dj++){
+      const l = RN.seg.get(ck(i + di, j + dj)); if(!l) continue;
+      for(let k = 0; k < l.length; k += 2){
+        const a = l[k], b = l[k + 1]; if(c[a] !== me || !RN.nodes[a].adj.includes(b)) continue;
+        const A = RN.nodes[a], B = RN.nodes[b], q = lerp(A, B, rnPrj(p, A, B)), d = dist(p, q);
+        if(d <= maxM && (!best || d < best.d)) best = { d, q };
+      }
+    }
+    return best ? best.q : null;
   }
   // 地図に出す🧑‍💼：いまの交換相手と、同じ地域のこの先の人。飛ばしたあとは、いまの交換相手だけ（この先の人は出しません）
   function waraVisible(){
