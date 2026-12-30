@@ -275,6 +275,7 @@
     };
     blocks.forEach(blk => {
       if((blk.tag === 'h2' || blk.brk) && (cur || parts.length)) flush();   // brk：ここから次のページ
+      { const tx = String(blk.text || '').replace(/\*/g, ''), aa = ART_AT.find(x => tx.startsWith(x.s)); if(aa){ if(cur || parts.length) flush(); art = aa.art; } }   // この文のページから絵を替える
       if(blk.art) art = blk.art;   // ここから絵を替える（エピローグなど）
       let a = atoms(blk.text), cont = false;
       if(fits(cur + blockHtml(blk, a, cont), RG[ri])){ cur += blockHtml(blk, a, cont); return; }
@@ -316,6 +317,12 @@
   const CH_ART = { 第一章:['ch-yuin', '50% 35%'], 第二章:['ch-gyosen', '50% 50%'], 第三章:['ch-india', '50% 40%'], 第四章:['ch-yaoya', '50% 35%'], 第五章:['ch-yu', '50% 45%'], 第六章:['ch-tower', '50% 22%'], 第七章:['ch-boat', '50% 18%'], 第八章:['ch-kingyo', '50% 45%'], 第九章:['ch-flower', '50% 25%'], 第十章:['ch-wheel', '50% 38%'], 第十一章:['ch-enzo', '50% 48%'],
     第十二章:['ch-nobori', '50% 45%'], 第十三章:['ch-pony', '50% 40%'], 第十四章:['ch-metro7', '50% 30%'], 第十五章:['ch-hall', '50% 40%'], 第十六章:['ch-cityhall', '50% 38%'], 第十七章:['ch-altar', '50% 30%'], 最終章:['ch-speech', '50% 45%'], エピローグ:['ch-kiriko', '50% 68%'] };
   const VEND_BLOCK = { tag:'p', indent:true, brk:true, art:['ch-vending', '50% 45%'], text:'のどが渇いたので、アキラは駅前の自販機で冷たいミネラルウォーターを1本買った。この1本が、江戸川区を変えることになる。' };   // 最初から持っている水（人助けの物々交換のはじまり）
+  // 章の途中で絵を替える所（この文から始まるページ以降）
+  const ART_AT = [
+    { s:'画面の向こうに現れたのは', art:['ch-remote', '50% 15%'] },   // 第十五章：オンラインで現れた「謎の日本人」
+    { s:'翌日。満席となった', art:['ch-hall', '50% 40%'] },           // 第十六章：総合文化センターの大ホール
+    { s:'壇上で、マツモトはその拍手', art:['ch-yuin', '50% 35%'] }    // 第十六章：その夜の「ゆう」
+  ];
   const INTRO_ART = { 第一章:['ch-nishikasai', '50% 50%'] };   // 章の書き出し（目的地に着く前）だけ別の絵の章
   const chArt = no => CH_ART[no] || ['ch-yu', '50% 45%'];
   function nvArt(art){
