@@ -519,7 +519,11 @@
 .eq-ftb{margin-left:8px;border:1px solid #fcd34d;background:#fffbeb;color:#b45309;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:900;vertical-align:middle}
 .eq-mp .st{display:flex;gap:6px;margin-bottom:5px;font-size:12px;font-weight:900}.eq-mp .st span{background:#f1f5f9;border-radius:999px;padding:2px 8px}
 .eq-bx{position:relative}
-.eq-mps{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:8px;padding:6px 10px;border-radius:12px;background:rgba(148,163,184,.15);font-size:12px}.eq-mps b{margin-left:3px}
+.eq-fade{position:absolute;inset:0;z-index:15;background:rgba(2,6,23,.92);display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px;font-weight:900;opacity:0;pointer-events:none;transition:opacity .45s}
+.eq-fade.show{opacity:1;pointer-events:auto}
+.eq-mps{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0 8px;padding:8px 12px;border-radius:14px;background:rgba(148,163,184,.15)}
+.eq-mps .m{display:flex;flex-direction:column;line-height:1.25;min-width:0}.eq-mps .m small{font-size:12px;font-weight:800;opacity:.8}.eq-mps .m b{font-size:clamp(16px,5vw,21px);font-weight:900;white-space:nowrap}
+.eq-mps .s{display:grid;grid-template-columns:auto auto;gap:2px 14px;font-size:13px;white-space:nowrap}.eq-mps .s b{font-weight:900}
 .eq-cxl{position:fixed;z-index:20;width:200px;height:44px;border-radius:999px;border:3px solid #fff;background:#dc2626;color:#fff;font-size:14px;font-weight:900;box-shadow:0 6px 18px rgba(0,0,0,.45);display:none}
 .eq-cxl.show{display:block;animation:eqpop .2s ease}
 .eq-mx{position:absolute;top:8px;right:8px;width:34px;height:34px;border-radius:10px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:17px;z-index:3}
@@ -886,9 +890,42 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         if(!pay(RIDE.boat)) return toast('お金が足りない……');
         unmodal(); const q = sts[+o.dataset.i], P = ln.path.map(x => ({ lat:x[0], lng:x[1] }));
         const seq = p.i < q.i ? P.slice(p.i, q.i + 1) : P.slice(q.i, p.i + 1).reverse();
-        ride([{ lat:S.pos.lat, lng:S.pos.lng }].concat(seq), '⛴️', ln.name + '　' + q.name + 'まで', 16.4);
+        boatRide({ lat:S.pos.lat, lng:S.pos.lng }, seq, '⛴️', ln.name + '　' + q.name + 'まで');
       });
     });
+  }
+  // 船：川の形どおりには走れないので、少し進んで → 地図を一気に飛ばして → 船着場へゆっくり着く演出にします
+  async function boatRide(from, seq, icon, label){
+    RIDING = true; holdStop(); goRide(icon);
+    const wait = ms => new Promise(r => setTimeout(r, window.__EQ_FAST ? 1 : ms));
+    const to = seq[seq.length - 1], nx = seq.find(q => dist(from, q) > 40) || to, pv = seq.slice().reverse().find(q => dist(to, q) > 40) || from;
+    const off = (a, b, m) => { const d = dist(a, b) || 1, t = Math.min(1, m / d); return lerp(a, b, t); };
+    const drone = $('eq-drone'); drone.innerHTML = '<span>' + icon + ' ' + esc(label) + '</span>'; drone.classList.add('show');
+    if(ME){ ME.getElement().innerHTML = icon; ME.__h = icon; }
+    const glide = async (a, b, n, ms, zoom) => {
+      S.head = bearing(a, b);
+      for(let f = 1; f <= n; f++){
+        const t = f / n, e = t * t * (3 - 2 * t), q = lerp(a, b, e); S.pos = q;
+        if(MAP && ME){ ME.setLngLat([q.lng, q.lat]); try{ MAP.easeTo({ center:[q.lng, q.lat], bearing:S.head, pitch:CAM.pitch, zoom, duration:ms, easing:x => x }); }catch(e2){} }
+        drawMini(); await wait(ms);
+      }
+    };
+    // 1) 出航：船着場から少しだけ進む
+    const p1 = off(from, nx, 70); await glide(from, p1, 18, 110, 17);
+    // 2) 地図を一気に飛ばす（暗転して、降り場の手前へ）
+    const p2 = off(to, pv, 120), ov = $('edo-quest');
+    let fd = $('eq-fade'); if(!fd){ fd = document.createElement('div'); fd.id = 'eq-fade'; fd.className = 'eq-fade'; ov.appendChild(fd); }
+    fd.innerHTML = '<span>' + icon + ' ～～～ ' + esc(label) + '</span>';
+    fd.classList.add('show'); await wait(500);
+    S.pos = p2; S.head = bearing(p2, to);
+    if(MAP && ME){ ME.setLngLat([p2.lng, p2.lat]); try{ MAP.jumpTo({ center:[p2.lng, p2.lat], bearing:S.head, pitch:CAM.pitch, zoom:17 }); }catch(e2){} }
+    drawMini(); await wait(900); fd.classList.remove('show'); await wait(400);
+    // 3) 降り場へゆっくり着く
+    await glide(p2, to, 30, 130, 17.4);
+    if(ME) ME.__h = null;
+    drone.classList.remove('show'); RIDING = false; goRide(null);
+    needRoads(S.pos, 1); for(let i = 0; i < 30 && !snapRoad(); i++){ if(tilesReady(S.pos) === 'ng') break; await wait(120); }
+    save(); paintMe(200); hud(); rebuild(true);
   }
   function nav(){
     if(!S.pos) return;
@@ -2075,8 +2112,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const f = fortune(), r7 = S.recog7 || {};
     const hist = []; for(let k = (S.wara ? Math.min(S.wara.i, WARA_IT.length - 1) : 0); k >= 0; k--){ const it = WARA_IT[k]; hist.push('<p>' + it[0] + ' ' + esc(it[1]) + '<small>' + (k === 0 ? 'はじめに持っていた品' : esc(WARA_AR[WARA[k - 1][0]].n) + ' ' + WARA[k - 1][5] + 'から') + '</small></p>'); }
     modal('<button type="button" class="eq-mx" id="eq-mx" aria-label="閉じる">✕</button><div class="sub">👤 マイページ' + (f && f.dir ? '<button type="button" class="eq-ftb" id="eq-ftb">🧭 ラッキー方角：' + esc(f.dir) + '</button>' : '') + '</div>' +
-      '<div class="eq-mp"><div class="wl" id="eq-mp-wl">' + hist.join('') + '</div><div><div class="st"><span>🧭' + S.hint + '/3</span><span>🤝' + S.helped + '</span></div><div class="ar7" id="eq-mp-ar"><img src="https://shulavan.github.io/img/area.png" alt="江戸川区の地区">' + Object.keys(AREA7).map(k => '<i style="left:' + AREA7[k][1] + '%;top:' + AREA7[k][2] + '%">' + (r7[k] || 0) + '</i>').join('') + '<div class="tot">認知<b>' + RECOG_ALL().toLocaleString() + '</b></div></div></div></div>' +
-      (() => { const pl = me(), st = pl && pl.stats; return pl ? '<div class="eq-mps">💴<b>' + esc(yen(money())) + '</b>' + (st ? Object.keys(STAT_NAME).map(k => '<span>' + STAT_NAME[k] + '<b>' + Math.round(Number(st[k]) || 0) + '</b></span>').join('') : '') + '</div>' : ''; })() + '<h4 style="margin:10px 0 0;font-size:13px">📖 本編のあゆみ（タップで小説）</h4>' + chapterButtons(), b => {
+      (() => { const st = (me() || {}).stats || {}, v = k => Math.round(Number(st[k]) || 0), c = (k, lb) => '<span>' + lb + '：<b>' + v(k) + '</b></span>';
+        return '<div class="eq-mps"><div class="m"><small>💴 所持金</small><b>￥' + Math.round(money()).toLocaleString() + '</b></div><div class="s">' + c('intelligence', '知力') + c('stamina', '体力') + c('wealth', '財力') + c('luck', '運\u3000') + '</div></div>'; })() + '<div class="eq-mp"><div class="wl" id="eq-mp-wl">' + hist.join('') + '</div><div><div class="st"><span>🧭' + S.hint + '/3</span><span>🤝' + S.helped + '</span></div><div class="ar7" id="eq-mp-ar"><img src="https://shulavan.github.io/img/area.png" alt="江戸川区の地区">' + Object.keys(AREA7).map(k => '<i style="left:' + AREA7[k][1] + '%;top:' + AREA7[k][2] + '%">' + (r7[k] || 0) + '</i>').join('') + '<div class="tot">認知<b>' + RECOG_ALL().toLocaleString() + '</b></div></div></div></div>' +
+      '<h4 style="margin:10px 0 0;font-size:13px">📖 本編のあゆみ（タップで小説）</h4>' + chapterButtons(), b => {
       bindChapters(b); b.querySelector('#eq-mx').onclick = unmodal; { const fb = b.querySelector('#eq-ftb'); if(fb) fb.onclick = () => showFortune(true); } $('eq-md').dataset.out = '1';   // 枠の外をタップしても閉じます
       const fit = () => { const a = b.querySelector('#eq-mp-ar'), w = b.querySelector('#eq-mp-wl'); if(a && w) w.style.maxHeight = Math.max(120, a.getBoundingClientRect().height + 30) + 'px'; };
       const im = b.querySelector('#eq-mp-ar img'); if(im){ im.onload = fit; } fit(); setTimeout(fit, 300);
