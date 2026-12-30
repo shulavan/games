@@ -790,7 +790,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const ctr = { lat:(a.lat + b.lat) / 2, lng:(a.lng + b.lng) / 2 };
     return { c:ctr, r:dist(a, b) / 2 + 1200 };
   }
-  const inArea = p => dist(p, area().c) <= area().r;
+  // 章の範囲で、しかも江戸川区の中だけ（橋を渡って区外へは出られません）
+  const inArea = p => (window.__EQ_NOAREA || dist(p, area().c) <= area().r) && wardOk(p);
+  function wardOk(p){ try{ return !window.__EDOGAWA_IN_WARD || window.__EDOGAWA_IN_WARD(p.lat, p.lng); }catch(e){ return true; } }
   // 目的地のヒント：ヒントが増えるほど、矢印が目的地に近づきます（最初はおおまかな方向だけ）
   const HINT_ERR = [520, 260, 110, 0];
   function hintTarget(){
@@ -1113,6 +1115,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       a = b; b = best; t = 0;
     }
     const q = lerp(N[a], N[b], t);
+    if(!wardOk(q)) return 'ward';
     if(!inArea(q)) return 'out';
     const moved = dist(S.pos, q);
     ON = { a, b, t }; S.pos = q;
@@ -1503,6 +1506,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const m = k === 'up' ? speed() : speed() * .7;
     if(ON || snapRoad()){
       const r = roadStep(m, k === 'down');
+      if(r === 'ward'){ toast('この先は江戸川区の外です。引き返そう'); holdStop(); paintMe(100); return; }
       if(r === 'out'){ toast('この先は、まだ行けません（章が進むと行けるようになります）'); holdStop(); return; }
       if(r === 'dead'){
         if(routeAdd(S.pos, offsetP(S.pos, S.head, 450), true)) toast('この先の道を調べています…');
@@ -1522,6 +1526,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function walk(m){
     const h = rad(S.head || 0);
     const q = { lat:S.pos.lat + m * Math.cos(h) / 111000, lng:S.pos.lng + m * Math.sin(h) / (111000 * Math.cos(rad(S.pos.lat))) };
+    if(!wardOk(q)){ toast('この先は江戸川区の外です。引き返そう'); holdStop(); return; }
     if(!inArea(q)){ toast('この先は、まだ行けません（章が進むと行けるようになります）'); holdStop(); return; }
     S.pos = q; afterMove(Math.abs(m));
   }
