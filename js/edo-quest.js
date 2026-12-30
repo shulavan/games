@@ -409,6 +409,8 @@
 .eq-here b{color:#fbbf24;margin-right:2px}
 .eq-top{position:absolute;left:12px;right:12px;top:64px;display:flex;gap:8px;align-items:flex-start;pointer-events:none;z-index:3}
 .eq-tt{flex:1;background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.4);border-radius:12px;padding:4px 11px;pointer-events:auto;display:flex;flex-direction:column;justify-content:center;line-height:1.3}
+.eq-tb{flex:none;pointer-events:auto;width:44px;align-self:stretch;min-height:40px;border-radius:10px;border:0;background:rgba(15,23,42,.9);color:#fbbf24;font-size:20px;font-weight:900;display:flex;align-items:center;justify-content:center;padding:0}
+.eq-tb.off{opacity:.55}
 .eq-tt small{display:block;color:inherit;opacity:.78;font-size:10.5px;font-weight:800}.eq-tt b{font-size:13px}
 .eq-x{pointer-events:auto;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.4);background:rgba(15,23,42,.82);color:#fff;font-size:20px}
 .eq-nav{position:absolute;left:10px;top:calc(env(safe-area-inset-top,0px) + 64px);display:flex;align-items:center;gap:8px;z-index:3;pointer-events:none}
@@ -594,7 +596,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     css();
     o = document.createElement('div'); o.id = 'edo-quest';
     o.innerHTML = `<div id="eq-map"></div>
-<div class="eq-credit" id="eq-credit">地理院タイル・3D都市モデル（国交省）・出典</div><div class="edo-clock eq-clock" id="eq-clock" data-edo-norc="1"></div><div class="sticker-btn eq-here" id="eq-here"><b>現在地:</b> <span>-</span></div><div class="eq-top"><div class="sticker-btn eq-tt" id="eq-tt"></div></div>
+<div class="eq-credit" id="eq-credit">地理院タイル・3D都市モデル（国交省）・出典</div><div class="edo-clock eq-clock" id="eq-clock" data-edo-norc="1"></div><div class="sticker-btn eq-here" id="eq-here"><b>現在地:</b> <span>-</span></div><div class="eq-top"><div class="sticker-btn eq-tt" id="eq-tt"></div><button type="button" class="sticker-btn eq-tb" id="eq-bgm" title="BGM ON/OFF">♫︎</button><button type="button" class="sticker-btn eq-tb" id="eq-fs" title="全画面モード"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0-4l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg></button></div>
 <div class="eq-nav"><div class="eq-arrow" id="eq-arrow"><i>⬆</i></div><div class="eq-navt" id="eq-navt"></div></div>
 <div class="eq-mini" id="eq-minimap"><img id="eq-mimg" alt="江戸川区のちず" referrerpolicy="no-referrer" src="${MINI_IMG}"><canvas id="eq-mc"></canvas><span class="zl" id="eq-mzl">拡大</span></div>
 <div class="eq-hud" id="eq-hud"></div>
@@ -613,6 +615,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
 <div id="eq-nv"><div id="eq-nv-art"><img alt=""></div><div id="eq-nv-title"></div><div class="nv-sheet"><div id="eq-nv-vc"></div></div><div id="eq-nv-h"></div><div class="nv-z nv-zl" id="eq-nv-l"></div><div class="nv-z nv-zr" id="eq-nv-r"></div><div id="eq-nv-pg"></div><div id="eq-nv-hint"></div><button type="button" class="eq-go" id="eq-nv-go" aria-label="次のページ">次頁</button><button type="button" class="eq-nv-x" id="eq-nv-x" aria-label="閉じる">✕</button><div id="eq-nv-ms"></div><div id="eq-win"><div class="wb" id="eq-wb"></div></div></div>`;
     document.body.appendChild(o);
     $('eq-bag').onclick = () => bag();
+    $('eq-bgm').onclick = () => { try{ app.toggleBGM && app.toggleBGM(); }catch(e){} bgmLabel(); };
+    $('eq-fs').onclick = () => { try{ const fs = document.fullscreenElement || document.webkitFullscreenElement; if(fs){ (document.exitFullscreen || document.webkitExitFullscreen).call(document); } else if(app.toggleFullscreen) app.toggleFullscreen(); else app.tryFullscreen && app.tryFullscreen(); }catch(e){} setTimeout(() => { layoutMini(); syncHead(); }, 400); };
     $('eq-md').addEventListener('click', e => { if(e.target === $('eq-md') && $('eq-md').dataset.out) unmodal(); });
     $('eq-dest').onclick = () => { if(!blocked() && MAP) drone(CH[S.ch]); };   // 双六と同じく、目的地のドローン撮影
     $('eq-read').onclick = () => readMenu();
@@ -797,7 +801,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const c = CH[S.ch] || CH[CH.length - 1], t = S.task, exact = S.found || S.hint >= 3;
     const cards = [];
     // ① 本編の目的地
-    { const p = exact ? c.to : hintTarget(), d = dist(S.pos, p); cards.push({ col:'#22c55e', ic:'🏁', p, ds:exact ? kmTxt(Math.round(d / 10) * 10) : '約' + kmTxt(Math.max(100, Math.round(d / 100) * 100)), tx:c.to.name, f:() => toast('🏁 ' + c.to.name + (exact ? '' : '（町の人にヒントを聞こう 🧭' + S.hint + '/3）')) }); }
+    { const p = exact ? c.to : hintTarget(), d = dist(S.pos, p); cards.push({ col:'#22c55e', ic:'🏁', p, jump:c.to, ds:exact ? kmTxt(Math.round(d / 10) * 10) : '約' + kmTxt(Math.max(100, Math.round(d / 100) * 100)), tx:c.to.name, f:() => toast('🏁 ' + c.to.name + (exact ? '' : '（町の人にヒントを聞こう 🧭' + S.hint + '/3）')) }); }
     // ② 物々交換の人
     if(waraVisible().length){ const j = S.wara.i, last = j === WARA.length - 1, p = waraPos(j); cards.push({ col:'#a855f7', ic:WARA[j][5], p, ds:kmTxt(dist(S.pos, p)), tx:last ? '冷たい水' : waraCur()[1], f:() => toast(WARA[j][5] + 'のために「' + (last ? '冷たい水' : waraCur()[1]) + '」を渡そう') }); }
     else cards.push({ col:'#a855f7', ic:waraOn() ? waraCur()[0] : '🤝', off:1, ds:'', tx:waraOn() ? waraCur()[1] : '物々交換 達成！', f:() => toast(waraOn() ? (waraSkipped() ? waraHint().replace(/[「」]/g, '') : '困っている人は、このあたりにはいないみたい') : '1本の水から始まった50の奇蹟！') });
@@ -811,7 +815,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(box._k !== key){
       box._k = key;
       box.innerHTML = cards.map((x, i) => '<div class="eq-card' + (x.off ? ' off' : '') + '" style="--c:' + x.col + '" data-i="' + i + '"><div class="hd"><span class="ic">' + x.ic + '</span>' + (x.p ? '<i class="ar">⬆</i>' : '') + '</div><div class="ds"></div><div class="tx">' + esc(x.tx) + '</div></div>').join('');
-      box.querySelectorAll('.eq-card').forEach(e => e.onclick = ev => { ev.stopPropagation(); if(blocked()) return; const x = box._C[+e.dataset.i]; x.p ? peek(x.p, x.ic, x.tx) : x.f(); });
+      box.querySelectorAll('.eq-card').forEach(e => e.onclick = ev => { ev.stopPropagation(); if(blocked()) return; const x = box._C[+e.dataset.i]; x.p ? peek(x.jump || x.p, x.ic, x.tx) : x.f(); });
     }
     box._C = cards;
     cards.forEach((x, i) => {
@@ -1117,7 +1121,12 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   const LOOK = ['background-color', 'background-image', 'color', 'border-top-left-radius', 'border-top-right-radius', 'border-bottom-left-radius', 'border-bottom-right-radius', 'border-top-width', 'border-top-style', 'border-top-color', 'border-bottom-width', 'border-bottom-style', 'border-bottom-color', 'border-left-width', 'border-left-style', 'border-left-color', 'border-right-width', 'border-right-style', 'border-right-color', 'box-shadow', 'font-family', 'font-size', 'font-weight', 'letter-spacing', 'text-shadow', 'backdrop-filter'];
   const vis = e => { if(!e || e.closest('#edo-quest')) return null; const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 ? r : null; };
   const place = (el, r) => { ['left', 'top', 'width', 'height'].forEach(k => el.style.setProperty(k, Math.round(r[k]) + 'px', 'important')); el.style.setProperty('right', 'auto', 'important'); el.style.setProperty('max-width', 'none', 'important'); };
+  function bgmLabel(){ const n = document.getElementById('bgm-label'), off = n ? /OFF/.test(n.textContent) : false, b = $('eq-bgm'); if(b){ b.classList.toggle('off', off); b.textContent = off ? '🔇' : '♫︎'; } }
   function syncHead(){
+    bgmLabel();
+    { const sb = document.getElementById('bgm-toggle-btn'), sf = document.querySelector('[onclick*="toggleFullscreen"]');
+      [[sb, $('eq-bgm')], [sf, $('eq-fs')]].forEach(([src, d]) => { const r = vis(src); if(!r || !d) return; cpStyle(src, d, LOOK); d.style.setProperty('width', Math.round(r.width) + 'px', 'important'); d.style.setProperty('min-height', Math.round(r.height) + 'px', 'important'); }); }
+    { const bi = document.getElementById('bgm-icon'); if(vis(bi)) cpStyle(bi, $('eq-bgm'), ['font-size', 'color', 'font-weight']); }
     const q = $('edo-quest'); if(!q) return;
     // 出典
     const cr = [...document.querySelectorAll('body *')].find(e => !e.closest('#edo-quest') && !e.children.length && /^地理院タイル/.test((e.textContent || '').trim()) && vis(e));
@@ -2070,38 +2079,62 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
 
   // ---------- 目的地の建物を赤く（双六のドローン撮影と同じ。建物が見つからないときは赤い箱） ----------
-  let DEST = null;
+  // 行き先の建物を赤く（本編の目的地・困りごとの病院やお店・タダ券のお店。双六のドローン撮影と同じ赤）
+  //   建物が見つからないときは赤い箱。歩いているあいだも、ずっと赤いまま
+  let DEST = null, RED_KEY = '', RED_BUSY = false;
+  const RED_IDS = new Map();
+  function redList(){
+    const L = [], c = CH[S.ch], t = S.task;
+    if(c) L.push(c.to);
+    if(t && t.at && !(t.type === 'errand' && t.step === 'bring')) L.push(t.at);
+    if(S.coupon) L.push(S.coupon);
+    return L.filter(p => p && isFinite(p.lat) && isFinite(p.lng));
+  }
   function clearDest(){
-    if(!MAP || !DEST) return;
-    try{ MAP.getLayer('eq-dest') && MAP.removeLayer('eq-dest'); }catch(e){}
+    if(!MAP) return;
+    ['eq-dest', 'eq-destc'].forEach(l => { try{ MAP.getLayer(l) && MAP.removeLayer(l); }catch(e){} });
     try{ MAP.getSource('eq-destcube') && MAP.removeSource('eq-destcube'); }catch(e){}
     try{ MAP.getLayer('b') && MAP.setFilter('b', null); }catch(e){}
-    DEST = null;
+    DEST = null; RED_KEY = '';
+  }
+  async function paintRed(){
+    if(!MAP || RED_BUSY) return; RED_BUSY = true;
+    try{
+      const col = app.__edoDestColor ? app.__edoDestColor() : '#dc2626';
+      let ready = false; try{ ready = !!(MAP.getSource('plateau') && app.__edoFindBuilding && MAP.isSourceLoaded('plateau')); }catch(e){}
+      const ids = [], cubes = [];
+      redList().forEach(p => {
+        const k = p.lat.toFixed(6) + ',' + p.lng.toFixed(6);
+        let id = RED_IDS.get(k);
+        if(!id && ready){ try{ id = app.__edoFindBuilding(MAP, { lat:p.lat, lng:p.lng, c:col }) || null; }catch(e){ id = null; } if(id) RED_IDS.set(k, id); }
+        if(id){ if(!ids.includes(id)) ids.push(id); } else if(app.__edoCube) cubes.push(app.__edoCube({ lat:p.lat, lng:p.lng, c:col }));
+      });
+      const key = ids.join('|') + '#' + JSON.stringify(cubes.map(f => f && f.geometry && f.geometry.coordinates && f.geometry.coordinates[0] && f.geometry.coordinates[0][0]));
+      if(key === RED_KEY) return;
+      clearDest(); RED_KEY = key;
+      if(ids.length && MAP.getLayer('b')){
+        MAP.setFilter('b', ['match', ['get', '建物ID'], ids, false, true]);
+        MAP.addLayer({ id:'eq-dest', type:'fill-extrusion', source:'plateau', 'source-layer':'bldg', filter:['match', ['get', '建物ID'], ids, true, false], paint:{ 'fill-extrusion-color':col, 'fill-extrusion-opacity':1, 'fill-extrusion-height':['coalesce', ['get', 'measuredHeight'], 10] } });
+      }
+      if(cubes.length){
+        MAP.addSource('eq-destcube', { type:'geojson', data:{ type:'FeatureCollection', features:cubes } });
+        MAP.addLayer({ id:'eq-destc', type:'fill-extrusion', source:'eq-destcube', paint:{ 'fill-extrusion-color':['get', 'c'], 'fill-extrusion-opacity':1, 'fill-extrusion-height':['get', 'h'] } });
+      }
+      DEST = ids.length ? 'bldg' : cubes.length ? 'cube' : null;
+    }catch(e){ console.warn('[quest] red', e); }
+    finally{ RED_BUSY = false; }
   }
   async function showDest(to){
     if(!MAP) return;
-    clearDest();
-    const se = { lat:to.lat, lng:to.lng, c:app.__edoDestColor ? app.__edoDestColor() : '#dc2626' };
-    let id = null;
-    if(MAP.getSource('plateau') && app.__edoFindBuilding){
-      for(let i = 0; i < 30; i++){   // 建物のタイルが読みこまれるまで待ちます
-        if(DRONE_SKIP) break;
-        let ready = false; try{ ready = MAP.isSourceLoaded('plateau'); }catch(e){}
-        if(ready){ id = app.__edoFindBuilding(MAP, se); if(id) break; if(i >= 8) break; }
-        await new Promise(r => setTimeout(r, window.__EQ_FAST ? 10 : 150));
-      }
+    for(let i = 0; i < 20; i++){   // 建物のタイルが読みこまれるまで待ちます
+      if(DRONE_SKIP) break;
+      let ready = false; try{ ready = MAP.isSourceLoaded('plateau'); }catch(e){ ready = true; }
+      if(ready) break;
+      await new Promise(r => setTimeout(r, window.__EQ_FAST ? 10 : 150));
     }
-    try{
-      if(id){
-        MAP.setFilter('b', ['!=', ['get', '建物ID'], id]);
-        MAP.addLayer({ id:'eq-dest', type:'fill-extrusion', source:'plateau', 'source-layer':'bldg', filter:['==', ['get', '建物ID'], id], paint:{ 'fill-extrusion-color':se.c, 'fill-extrusion-opacity':1, 'fill-extrusion-height':['coalesce', ['get', 'measuredHeight'], 0] } });
-      } else if(app.__edoCube){
-        MAP.addSource('eq-destcube', { type:'geojson', data:{ type:'FeatureCollection', features:[app.__edoCube(se)] } });
-        MAP.addLayer({ id:'eq-dest', type:'fill-extrusion', source:'eq-destcube', paint:{ 'fill-extrusion-color':['get', 'c'], 'fill-extrusion-opacity':1, 'fill-extrusion-height':['get', 'h'] } });
-      }
-      DEST = id ? 'bldg' : 'cube';
-    }catch(e){ console.warn('[quest] dest', e); }
+    RED_KEY = ''; await paintRed();
   }
+  setInterval(() => { if(OPEN && MAP && !NV) paintRed(); }, 2000);
 
   // ---------- ドローン撮影（目的地の赤い建物を中心に、空からぐるっと） ----------
   // ドローン撮影中は、赤い◯が「スキップ」になります
@@ -2118,7 +2151,6 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       if(DRONE_SKIP){ try{ MAP.stop(); }catch(e){} MAP.jumpTo({ center:[S.pos.lng, S.pos.lat], zoom:CAM.walk, pitch:CAM.pitch, bearing:S.head || 0 }); }
       else { MAP.flyTo({ center:[S.pos.lng, S.pos.lat], zoom:CAM.walk, pitch:CAM.pitch, bearing:S.head || 0, duration:window.__EQ_FAST ? 0 : 2200 }); await W(2300); if(DRONE_SKIP){ try{ MAP.stop(); }catch(e){} MAP.jumpTo({ center:[S.pos.lng, S.pos.lat], zoom:CAM.walk, pitch:CAM.pitch, bearing:S.head || 0 }); } }
     }catch(e){}
-    if(!S.found) clearDest();   // 探す楽しみのため、見つけるまでは赤くしません
     DRONING = false; DRONE_SKIP = false; goLabel();
     $('edo-quest').classList.remove('eq-droning');
   }
@@ -2299,5 +2331,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
