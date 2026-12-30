@@ -229,6 +229,7 @@
       const m = RUBY.exec(s.slice(i));
       if(m){ out.push({ h:'<ruby>' + esc(m[1]) + '<rt>' + esc(m[2]) + '</rt></ruby>', b:bold }); i += m[0].length; continue; }
       const cp = s.codePointAt(i), ch = String.fromCodePoint(cp);
+      if(full !== false && /[-‐−－]/.test(ch) && /[0-9A-Za-z０-９Ａ-Ｚａ-ｚ]/.test(s[i - 1] || '')){ out.push({ h:'<span class="sw">－</span>', b:bold }); i += ch.length; continue; }   // 「K-0715」の「-」は縦書きで縦の線に
       out.push({ h:esc(full === false ? ch : toFull(ch)), b:bold }); i += ch.length;
     }
     return out;
@@ -241,10 +242,14 @@
   function loadFont(){
     if(FONT_P) return FONT_P;
     try{
-      if(!document.getElementById('eq-font')){ const l = document.createElement('link'); l.id = 'eq-font'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;700;800&display=swap'; document.head.appendChild(l); }
+      if(!document.getElementById('eq-font')){ const l = document.createElement('link'); l.id = 'eq-font'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;700;800&display=swap'; l.onload = l.onerror = () => { l.dataset.ok = 1; }; document.head.appendChild(l); }
     }catch(e){}
     FONT_P = Promise.race([
-      (async () => { try{ await new Promise(r => setTimeout(r, 50)); if(document.fonts){ await document.fonts.load('19px "Shippori Mincho"'); await document.fonts.load('bold 19px "Shippori Mincho"'); } }catch(e){} })(),
+      (async () => { try{
+        const l = document.getElementById('eq-font');
+        for(let i = 0; i < 60 && l && !l.dataset.ok; i++) await new Promise(r => setTimeout(r, 50));   // 文字の設定（CSS）が届くまで待ってから
+        if(document.fonts){ await document.fonts.load('19px "Shippori Mincho"', '江戸川'); await document.fonts.load('bold 19px "Shippori Mincho"', '江戸川'); await document.fonts.ready; }
+      }catch(e){} })(),
       new Promise(r => setTimeout(r, 2500))
     ]);
     return FONT_P;
@@ -274,6 +279,7 @@
       } else flush();
     };
     blocks.forEach(blk => {
+      if(blk.tag === 'h3'){ if(cur || parts.length) flush(); return; }   // 小見出し（###）は出さずに、ページだけ替えます
       if((blk.tag === 'h2' || blk.brk) && (cur || parts.length)) flush();   // brk：ここから次のページ
       { const tx = String(blk.text || '').replace(/\*/g, ''), aa = ART_AT.find(x => tx.startsWith(x.s)); if(aa){ if(cur || parts.length) flush(); art = aa.art; } }   // この文のページから絵を替える
       if(blk.art) art = blk.art;   // ここから絵を替える（エピローグなど）
@@ -339,15 +345,30 @@
     const ref = NV;
     loadFont().then(() => requestAnimationFrame(() => {
       if(NV !== ref) return;
-      const pages = [];
-      if(spec.title) pages.push({ k:'title' });
-      if(spec.region) pages.push({ k:'v', html:'<h2>' + vText('【' + spec.region.name + '】') + '</h2><p class="ind">' + vText(spec.region.text) + '</p>', art:spec.regionArt });
-      if(spec.blocks && spec.blocks.length){ const ps = paginate(spec.blocks); ps.forEach((h, j) => pages.push({ k:'v', html:h, art:ps.arts[j] })); }
-      if(spec.tail) pages.push({ k:'h' });
-      NV.pages = pages.length ? pages : [{ k:'v', html:'' }];
+      NV.pages = buildPages(spec); NV.fx = 0;
       showPage(0);
     }));
   }
+  function buildPages(spec){
+    const pages = [];
+    if(spec.title) pages.push({ k:'title' });
+    if(spec.region) pages.push({ k:'v', html:'<h2>' + vText('【' + spec.region.name + '】') + '</h2><p class="ind">' + vText(spec.region.text) + '</p>', art:spec.regionArt });
+    if(spec.blocks && spec.blocks.length){ const ps = paginate(spec.blocks); ps.forEach((h, j) => pages.push({ k:'v', html:h, art:ps.arts[j] })); }
+    if(spec.tail) pages.push({ k:'h' });
+    return pages.length ? pages : [{ k:'v', html:'' }];
+  }
+  // 文字（フォント）があとから読みこまれて字の大きさが変わったときは、ページを分け直します（いま読んでいる所はそのまま）
+  const pgText = h => String(h || '').replace(/<rt>.*?<\/rt>/g, '').replace(/<[^>]+>/g, '');
+  function rebuildNV(){
+    if(!NV || !NV.pages.length) return;
+    const cur = NV.pages[NV.i] || {}, key = cur.k === 'v' ? pgText(cur.html).slice(0, 14) : null;
+    NV.pages = buildPages(NV.spec);
+    let j = NV.i;
+    if(cur.k === 'title') j = 0; else if(cur.k === 'h') j = NV.pages.length - 1;
+    else if(key){ const f = NV.pages.findIndex(p => p.k === 'v' && pgText(p.html).includes(key)); if(f >= 0) j = f; }
+    showPage(j);
+  }
+  try{ document.fonts && document.fonts.addEventListener('loadingdone', () => { if(NV && NV.pages.length && $('eq-nv').classList.contains('show')){ clearTimeout(NV.ft); NV.ft = setTimeout(() => { NV && (NV.fx = 0, rebuildNV()); }, 120); } }); }catch(e){}
   function closeNovel(){ $('eq-nv').classList.remove('show', 't', 'hz', 'art', 'cl'); NV = null; nvTheme(false); }
   function showPage(i){
     if(!NV) return;
@@ -360,7 +381,11 @@
       const s = NV.spec.title;
       tt.innerHTML = '<div class="bx"><div class="no">' + hText(s.no) + '</div>' + titleLines(nm(s.title)).map(x => '<div class="ln">' + hText(x) + '</div>').join('') + '</div>';
     } else if(pg.k === 'h'){ NV.spec.tail(hb); }
-    else vc.innerHTML = pg.html;
+    else {
+      vc.innerHTML = pg.html;
+      // 念のため：字が枠からはみ出していたら（測ったときと字の形が変わったとき）、分け直します
+      if((NV.fx || 0) < 2 && [...vc.querySelectorAll('.rg')].some(rg => rg.scrollWidth > rg.clientWidth + 2)){ NV.fx = (NV.fx || 0) + 1; return rebuildNV(); }
+    }
     $('eq-nv-pg').textContent = pg.k === 'title' ? '' : (i + 1) + ' / ' + NV.pages.length;
   }
   function nvNext(){
@@ -579,7 +604,8 @@
 #eq-nv h2{font-size:1.18em;font-weight:700;margin:0 0 0 .9em;border-right:2px solid var(--nv-ac,#7c5c3e);padding-right:.35em;color:var(--nv-ac,#7c5c3e)}
 #eq-nv h3{font-size:1.05em;font-weight:700;margin:0 0 0 .6em;color:var(--nv-ac,#7c5c3e)}
 #eq-nv p{margin:0 0 0 .45em}#eq-nv p.ind{text-indent:1em}
-#eq-nv rt{font-size:.5em;line-height:1;letter-spacing:0}
+#eq-nv rt{font-size:.4em;line-height:1;letter-spacing:0}
+#eq-nv .sw{display:inline-block;transform:rotate(90deg)}
 #eq-nv strong{font-weight:700}
 #eq-nv-title{display:none;position:absolute;inset:0;z-index:3;align-items:center;justify-content:center;background:var(--eq-title-bg,#000);color:var(--eq-title-fg,#fff);font-weight:800;pointer-events:none;writing-mode:horizontal-tb}
 #eq-nv-title .bx{text-align:left;max-width:88%}
@@ -2511,5 +2537,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
