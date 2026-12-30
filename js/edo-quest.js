@@ -408,10 +408,11 @@
 .eq-here{position:absolute;top:17px;right:12px;max-width:calc(100vw - 196px);z-index:4;background:rgba(2,6,23,.9);color:#fff;border-radius:8px;padding:4px 12px;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .eq-here b{color:#fbbf24;margin-right:2px}
 .eq-top{position:absolute;left:12px;right:12px;top:64px;display:flex;gap:8px;align-items:flex-start;pointer-events:none;z-index:3}
-.eq-tt{flex:1;background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.4);border-radius:12px;padding:4px 11px;pointer-events:auto;display:flex;flex-direction:column;justify-content:center;line-height:1.3}
-.eq-tb{flex:none;pointer-events:auto;width:44px;align-self:stretch;min-height:40px;border-radius:10px;border:0;background:rgba(15,23,42,.9);color:#fbbf24;font-size:20px;font-weight:900;display:flex;align-items:center;justify-content:center;padding:0}
+.eq-tt{flex:1;min-width:0;height:var(--hh,40px);box-sizing:border-box;background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.4);border-radius:12px;padding:2px 10px;pointer-events:auto;display:flex;align-items:center;line-height:1.18;overflow:hidden}
+.eq-tt b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:900}
+.eq-tb{flex:none;pointer-events:auto;width:44px;height:var(--hh,40px);border-radius:10px;border:0;background:rgba(15,23,42,.9);color:#fbbf24;font-size:20px;font-weight:900;display:flex;align-items:center;justify-content:center;padding:0}
 .eq-tb.off{opacity:.55}
-.eq-tt small{display:block;color:inherit;opacity:.78;font-size:10.5px;font-weight:800}.eq-tt b{font-size:13px}
+
 .eq-x{pointer-events:auto;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.4);background:rgba(15,23,42,.82);color:#fff;font-size:20px}
 .eq-nav{position:absolute;left:10px;top:calc(env(safe-area-inset-top,0px) + 64px);display:flex;align-items:center;gap:8px;z-index:3;pointer-events:none}
 .eq-arrow{width:62px;height:62px;border-radius:50%;background:rgba(15,122,58,.92);border:3px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.4)}
@@ -758,7 +759,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function showFortune(){ modal('<div class="sub">🔯 江戸川双六占い館・今日の占い</div>' + fortuneHtml() + '<button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal); }
   function hud(){
     const c = CH[S.ch] || CH[CH.length - 1];
-    $('eq-tt').innerHTML = '<small>江戸川クエスト（試作）・' + esc(c.no) + '</small><b>' + esc(nm(c.title)) + '</b>';
+    { const tt = $('eq-tt'), h = '<b>' + esc(nm(c.title)) + '</b>'; if(tt.innerHTML !== h){ tt.innerHTML = h; fitTitle(); } }
     const r = S.recog;
     const pl = me(), st = pl && pl.stats;
     $('eq-hud').innerHTML = '<span>' + (pl ? esc((pl.vehicle && pl.vehicle.emoji) || '👤') + ' <b>' + esc(pl.name || '') + '</b> ' : '') + '💴<b>' + esc(yen(money())) + '</b></span>' + (fortune() ? '<span>🔯 ' + esc(fortune().color) + (luckyColorOn() ? '(3倍)' : '') + '・' + esc(fItem() || '－') + '・' + esc(fortune().dir || '') + '</span>' : '') + '<i class="br"></i>' + (st ? '<span>知<b>' + Math.round(st.intelligence || 0) + '</b> 財<b>' + Math.round(st.wealth || 0) + '</b> 体<b>' + Math.round(st.stamina || 0) + '</b> 運<b>' + Math.round(st.luck || 0) + '</b></span>' : '') + '<span>認知 北<b>' + r.north + '</b> 中<b>' + r.center + '</b> 南<b>' + r.south + '</b>・🧭<b>' + S.hint + '</b>/3・🤝<b>' + S.helped + '</b></span>' + (RT.fail && !RT.ok ? '<span>⚠️ 道のデータを取得できません</span>' : '');
@@ -1122,10 +1123,16 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   const vis = e => { if(!e || e.closest('#edo-quest')) return null; const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 ? r : null; };
   const place = (el, r) => { ['left', 'top', 'width', 'height'].forEach(k => el.style.setProperty(k, Math.round(r[k]) + 'px', 'important')); el.style.setProperty('right', 'auto', 'important'); el.style.setProperty('max-width', 'none', 'important'); };
   function bgmLabel(){ const n = document.getElementById('bgm-label'), off = n ? /OFF/.test(n.textContent) : false, b = $('eq-bgm'); if(b){ b.classList.toggle('off', off); b.textContent = off ? '🔇' : '♫︎'; } }
+  // 章の題は2行まで。枠（♫と同じ高さ）に収まるよう文字の大きさを合わせます
+  function fitTitle(){
+    const tt = $('eq-tt'), b = tt && tt.querySelector('b'); if(!b || !tt.clientHeight) return;
+    const H = tt.clientHeight - 4;
+    for(let fs = 14; fs >= 8; fs -= .5){ b.style.fontSize = fs + 'px'; const lh = fs * 1.18; if(b.scrollHeight <= Math.min(H, lh * 2 + 1) + .5 && b.scrollHeight <= H) break; }
+  }
   function syncHead(){
     bgmLabel();
     { const sb = document.getElementById('bgm-toggle-btn'), sf = document.querySelector('[onclick*="toggleFullscreen"]');
-      [[sb, $('eq-bgm')], [sf, $('eq-fs')]].forEach(([src, d]) => { const r = vis(src); if(!r || !d) return; cpStyle(src, d, LOOK); d.style.setProperty('width', Math.round(r.width) + 'px', 'important'); d.style.setProperty('min-height', Math.round(r.height) + 'px', 'important'); }); }
+      [[sb, $('eq-bgm')], [sf, $('eq-fs')]].forEach(([src, d]) => { const r = vis(src); if(!r || !d) return; cpStyle(src, d, LOOK); d.style.setProperty('width', Math.round(r.width) + 'px', 'important'); }); const br = vis(sb); if(br){ const q2 = $('edo-quest'); if(q2.style.getPropertyValue('--hh') !== Math.round(br.height) + 'px'){ q2.style.setProperty('--hh', Math.round(br.height) + 'px'); fitTitle(); } } }
     { const bi = document.getElementById('bgm-icon'); if(vis(bi)) cpStyle(bi, $('eq-bgm'), ['font-size', 'color', 'font-weight']); }
     const q = $('edo-quest'); if(!q) return;
     // 出典
@@ -1146,9 +1153,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const tb = vis(document.getElementById('game-turn-badge')), tl = vis(document.getElementById('game-header-tools'));
     const tp = q.querySelector('.eq-top'), tt = $('eq-tt');
     if(tb && tl){
-      const top = Math.min(tb.top, tl.top), bot = Math.max(tb.bottom, tl.bottom);
+      const sbr = vis(document.getElementById('bgm-toggle-btn')), top = sbr ? sbr.top : Math.min(tb.top, tl.top);
       tp.style.setProperty('left', Math.round(tb.left) + 'px', 'important'); tp.style.setProperty('right', Math.round(innerWidth - tl.right) + 'px', 'important'); tp.style.setProperty('top', Math.round(top) + 'px', 'important');
-      tt.style.setProperty('min-height', Math.round(bot - top) + 'px', 'important');
       cpStyle(document.getElementById('game-turn-badge'), tt, LOOK.filter(p => !/font-size/.test(p)));
     }
     // 縮小マップは章の題の下に
