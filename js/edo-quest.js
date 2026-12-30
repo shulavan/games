@@ -401,7 +401,7 @@
     st.textContent = `
 #edo-quest{position:fixed;inset:0;z-index:2147482000;background:#0b1530;display:none;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;touch-action:none}
 #edo-quest.show{display:block}
-#eq-map{position:absolute;inset:0}
+#eq-map{position:absolute;inset:0;z-index:0}
 #eq-map.nomap{background:linear-gradient(#0b1530,#1e3a8a 60%,#e2e8f0)}
 .eq-credit{position:absolute;top:8px;left:14px;z-index:4;font-size:9px;font-weight:700;color:#0f172a;text-shadow:0 0 3px #fff,0 0 2px #fff;white-space:nowrap;pointer-events:none}
 #edo-quest .eq-clock{position:absolute;z-index:4}
@@ -515,6 +515,8 @@
 .eq-mp .wl p:first-child{font-weight:900;color:#7c3aed}.eq-mp .wl small{display:block;color:#64748b;font-size:10.5px}
 .eq-mp .ar7{position:relative}.eq-mp .ar7 img{width:100%;display:block}
 .eq-mp .ar7 i{position:absolute;transform:translate(-50%,-50%);font-style:normal;background:rgba(255,255,255,.95);color:#0f172a;border:2px solid #0f172a;border-radius:999px;padding:0 6px;font-size:12px;font-weight:900;white-space:nowrap}
+.eq-mp .ar7 .tot{position:absolute;right:0;bottom:4%;text-align:center;line-height:1.1;font-weight:900;font-size:13px;color:#b45309}.eq-mp .ar7 .tot b{display:block;font-size:24px;color:#0f172a}
+.eq-ftb{margin-left:8px;border:1px solid #fcd34d;background:#fffbeb;color:#b45309;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:900;vertical-align:middle}
 .eq-mp .st{display:flex;gap:6px;margin-bottom:5px;font-size:12px;font-weight:900}.eq-mp .st span{background:#f1f5f9;border-radius:999px;padding:2px 8px}
 .eq-bx{position:relative}
 .eq-mx{position:absolute;top:8px;right:8px;width:34px;height:34px;border-radius:10px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:17px;z-index:3}
@@ -691,6 +693,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(bind) bind(b);
   }
   // 閉じたら、近くのボタン（「◯◯を渡す」「◯◯に入る」など）を今の状態に合わせて出し直します（用事が済んだボタンが残らないように）
+  // 右上の✕・枠の外のタップで閉じるモーダル
+  const xClose = b => { const x = b.querySelector('#eq-mx'); if(x) x.onclick = unmodal; $('eq-md').dataset.out = '1'; };
   const unmodal = () => { $('eq-md').classList.remove('show'); delete $('eq-md').dataset.out; SCENE = null; $('eq-bx').classList.remove('scene'); try{ if(OPEN && S.pos) nearCheck(); }catch(e){} };
   // 小説の上のウィンドウ
   function win(html, buttons){
@@ -756,7 +760,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       '<p>🎒 <b>ラッキーアイテム：' + esc(it || '－') + '</b><br>' + (it === '🚲' ? '今日は<b>レンタサイクル🚲</b>が使えます（歩くより速い）。' : it === '🚗' ? '今日は<b>ヒロシの軽トラ🚚</b>が使える日（自転車よりもっと速い）。' : '今日は乗りものの特典はありません。') + '</p>' +
       '<p>🧭 <b>ラッキー方角：' + esc(f.dir || '－') + '</b><br>' + (ld == null ? '' : '困りごとの行き先（病院・お店）は、なるべく' + esc(f.dir) + 'のほうにあります。') + '</p>';
   }
-  function showFortune(){ modal('<div class="sub">🔯 江戸川双六占い館・今日の占い</div>' + fortuneHtml() + '<button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal); }
+  function showFortune(back){ modal('<div class="sub">🔯 江戸川双六占い館・今日の占い</div>' + fortuneHtml() + '<button type="button" class="btn" id="eq-ok">' + (back ? 'マイページにもどる' : 'OK') + '</button>', b => b.querySelector('#eq-ok').onclick = () => { unmodal(); if(back) myPage(); }); }
   function hud(){
     const c = CH[S.ch] || CH[CH.length - 1];
     { const tt = $('eq-tt'), h = '<b>' + esc(nm(c.title)) + '</b>'; if(tt.innerHTML !== h){ tt.innerHTML = h; fitTitle(); } }
@@ -873,8 +877,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function ferryMenu(p){
     const ln = FERRY_LINES[p.line], sts = FERRIES.filter(q => q.line === p.line && q.name !== p.name && inArea(q));
     if(!sts.length) return modal('<p>⛴️ ' + esc(p.name) + '</p><p>ここから、いま行ける船着場はないみたい（章が進むと行けるようになります）。</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
-    modal('<div class="sub">⛴️ ' + esc(p.name) + '（' + esc(ln.name) + '）</div><p>どの船着場まで乗る？（運賃 ' + RIDE.boat + '円・ゲームの中の運賃）</p>' + sts.map((q, i) => '<button type="button" class="opt" data-i="' + i + '">⛴️ ' + esc(q.name) + '（' + dir8(bearing(p, q)) + '・' + (dist(p, q) / 1000).toFixed(1) + 'km）</button>').join('') + '<button type="button" class="btn sec" id="eq-no">乗らない</button>', b => {
-      b.querySelector('#eq-no').onclick = unmodal;
+    modal('<button type="button" class="eq-mx" id="eq-mx" aria-label="閉じる">✕</button><div class="sub">⛴️ ' + esc(p.name) + '（' + esc(ln.name) + '）</div><p>どの船着場まで乗る？（運賃 ' + RIDE.boat + '円・ゲームの中の運賃）</p>' + sts.map((q, i) => '<button type="button" class="opt" data-i="' + i + '">⛴️ ' + esc(q.name) + '（' + dir8(bearing(p, q)) + '・' + (dist(p, q) / 1000).toFixed(1) + 'km）</button>').join(''), b => {
+      xClose(b);
       b.querySelectorAll('.opt').forEach(o => o.onclick = () => {
         if(!pay(RIDE.boat)) return toast('お金が足りない……');
         unmodal(); const q = sts[+o.dataset.i], P = ln.path.map(x => ({ lat:x[0], lng:x[1] }));
@@ -1883,14 +1887,14 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const reach = k => (BUS_ALL || []).filter(q => q.name !== p.name && q.bus.kei.includes(k) && inArea(q));
     const keis = (p.bus.kei || []).filter(k => reach(k).length);
     if(!keis.length) return modal('<div class="sub">🚏 ' + esc(p.name) + '</div><p>ここから、いま行けるバス停はないみたい（章が進むと行けるようになります）。</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
-    modal('<div class="sub">🚏 ' + esc(p.name) + '（都営バス）</div><p>どの系統に乗る？（運賃 ' + RIDE.bus + '円・ゲームの中の運賃）</p>' + keis.map((k, i) => '<button type="button" class="opt" data-i="' + i + '">🚌 ' + esc(k) + '</button>').join('') + '<button type="button" class="btn sec" id="eq-no">乗らない</button>', b => {
-      b.querySelector('#eq-no').onclick = unmodal;
+    modal('<button type="button" class="eq-mx" id="eq-mx" aria-label="閉じる">✕</button><div class="sub">🚏 ' + esc(p.name) + '（都営バス）</div><p>どの系統に乗る？（運賃 ' + RIDE.bus + '円・ゲームの中の運賃）</p>' + keis.map((k, i) => '<button type="button" class="opt" data-i="' + i + '">🚌 ' + esc(k) + '</button>').join(''), b => {
+      xClose(b);
       b.querySelectorAll('.opt').forEach(o => o.onclick = () => {
         const k = keis[+o.dataset.i];
         const stops = reach(k).sort((a, c) => dist(p, a) - dist(p, c)).slice(0, 12);
         if(!stops.length) return modal('<p>この系統で、いま行けるバス停はないみたい（章が進むと行けるようになります）。</p><button type="button" class="btn" id="eq-ok">OK</button>', bb => bb.querySelector('#eq-ok').onclick = unmodal);
-        modal('<div class="sub">🚌 ' + esc(k) + '</div><p>どこで降りる？</p>' + stops.map((q, i) => '<button type="button" class="opt" data-i="' + i + '">' + esc(q.name) + '（' + dir8(bearing(p, q)) + '・' + (dist(p, q) / 1000).toFixed(1) + 'km）</button>').join('') + '<button type="button" class="btn sec" id="eq-no">やめる</button>', bb => {
-          bb.querySelector('#eq-no').onclick = unmodal;
+        modal('<button type="button" class="eq-mx" id="eq-mx" aria-label="閉じる">✕</button><div class="sub">🚌 ' + esc(k) + '</div><p>どこで降りる？</p>' + stops.map((q, i) => '<button type="button" class="opt" data-i="' + i + '">' + esc(q.name) + '（' + dir8(bearing(p, q)) + '・' + (dist(p, q) / 1000).toFixed(1) + 'km）</button>').join(''), bb => {
+          xClose(bb);
           bb.querySelectorAll('.opt').forEach(oo => oo.onclick = () => {
             if(!pay(RIDE.bus)){ return toast('お金が足りない……'); }
             unmodal(); const q = stops[+oo.dataset.i];
@@ -1905,8 +1909,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const line = LINES.find(l => l.st.includes(p.name));
     const sts = line ? line.st.filter(n => n !== p.name).map(n => (POI_ALL || []).find(q => q.e === '🚉' && q.name === n)).filter(q => q && inArea(q)) : [];
     if(!sts.length) return modal('<p>🚉 ' + esc(p.name) + '</p><p>この駅から、いま行ける駅はないみたい（章が進むと行けるようになります）。</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
-    modal('<div class="sub">🚉 ' + esc(p.name) + '（' + esc(line.name) + '）</div><p>どの駅まで乗る？（運賃 ' + RIDE.train + '円・ゲームの中の運賃）</p>' + sts.map((q, i) => '<button type="button" class="opt" data-i="' + i + '">🚃 ' + esc(q.name) + '</button>').join('') + '<button type="button" class="btn sec" id="eq-no">乗らない</button>', b => {
-      b.querySelector('#eq-no').onclick = unmodal;
+    modal('<button type="button" class="eq-mx" id="eq-mx" aria-label="閉じる">✕</button><div class="sub">🚉 ' + esc(p.name) + '（' + esc(line.name) + '）</div><p>どの駅まで乗る？（運賃 ' + RIDE.train + '円・ゲームの中の運賃）</p>' + sts.map((q, i) => '<button type="button" class="opt" data-i="' + i + '">🚃 ' + esc(q.name) + '</button>').join(''), b => {
+      xClose(b);
       b.querySelectorAll('.opt').forEach(o => o.onclick = () => {
         if(!pay(RIDE.train)) return toast('お金が足りない……');
         unmodal(); const q = sts[+o.dataset.i];
@@ -2020,10 +2024,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(blocked()) return;
     const f = fortune(), r7 = S.recog7 || {};
     const hist = []; for(let k = (S.wara ? Math.min(S.wara.i, WARA_IT.length - 1) : 0); k >= 0; k--){ const it = WARA_IT[k]; hist.push('<p>' + it[0] + ' ' + esc(it[1]) + '<small>' + (k === 0 ? 'はじめに持っていた品' : esc(WARA_AR[WARA[k - 1][0]].n) + ' ' + WARA[k - 1][5] + 'から') + '</small></p>'); }
-    modal('<button type="button" class="eq-mx" id="eq-mx" aria-label="閉じる">✕</button><div class="sub">👤 マイページ' + (f && f.dir ? '　🧭 ラッキー方角：' + esc(f.dir) : '') + '</div><h3>' + esc((me() && me().name) || heroName()) + '　認知 ' + RECOG_ALL().toLocaleString() + '</h3>' +
-      '<div class="eq-mp"><div class="wl" id="eq-mp-wl">' + hist.join('') + '</div><div><div class="st"><span>🧭' + S.hint + '/3</span><span>🤝' + S.helped + '</span></div><div class="ar7" id="eq-mp-ar"><img src="https://shulavan.github.io/img/area.png" alt="江戸川区の地区">' + Object.keys(AREA7).map(k => '<i style="left:' + AREA7[k][1] + '%;top:' + AREA7[k][2] + '%">' + (r7[k] || 0) + '</i>').join('') + '</div></div></div>' +
+    modal('<button type="button" class="eq-mx" id="eq-mx" aria-label="閉じる">✕</button><div class="sub">👤 マイページ' + (f && f.dir ? '<button type="button" class="eq-ftb" id="eq-ftb">🧭 ラッキー方角：' + esc(f.dir) + '</button>' : '') + '</div>' +
+      '<div class="eq-mp"><div class="wl" id="eq-mp-wl">' + hist.join('') + '</div><div><div class="st"><span>🧭' + S.hint + '/3</span><span>🤝' + S.helped + '</span></div><div class="ar7" id="eq-mp-ar"><img src="https://shulavan.github.io/img/area.png" alt="江戸川区の地区">' + Object.keys(AREA7).map(k => '<i style="left:' + AREA7[k][1] + '%;top:' + AREA7[k][2] + '%">' + (r7[k] || 0) + '</i>').join('') + '<div class="tot">認知<b>' + RECOG_ALL().toLocaleString() + '</b></div></div></div></div>' +
       '<h4 style="margin:10px 0 0;font-size:13px">📖 本編のあゆみ（タップで小説）</h4>' + chapterButtons(), b => {
-      bindChapters(b); b.querySelector('#eq-mx').onclick = unmodal; $('eq-md').dataset.out = '1';   // 枠の外をタップしても閉じます
+      bindChapters(b); b.querySelector('#eq-mx').onclick = unmodal; { const fb = b.querySelector('#eq-ftb'); if(fb) fb.onclick = () => showFortune(true); } $('eq-md').dataset.out = '1';   // 枠の外をタップしても閉じます
       const fit = () => { const a = b.querySelector('#eq-mp-ar'), w = b.querySelector('#eq-mp-wl'); if(a && w) w.style.maxHeight = Math.max(120, a.getBoundingClientRect().height + 30) + 'px'; };
       const im = b.querySelector('#eq-mp-ar img'); if(im){ im.onload = fit; } fit(); setTimeout(fit, 300);
     });
