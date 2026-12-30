@@ -950,6 +950,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(ME) ME.__h = null;
     drone.classList.remove('show'); RIDING = false; goRide(null);
     needRoads(S.pos, 1); for(let i = 0; i < 30 && !snapRoad(); i++){ if(tilesReady(S.pos) === 'ng') break; await wait(120); }
+    await ensureOnRoad();
     save(); paintMe(200); hud(); rebuild(true);
   }
   function nav(){
@@ -1461,6 +1462,38 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     HOLD = { k, t:setInterval(() => act(k), 100) };
     act(k);
   }
+  // 自分の位置が道の上にない（川・線路・公園の中・区外など）ときは、いちばん近い道の上へ移します
+  const inWard = p => { try{ return !window.__EDOGAWA_IN_WARD || window.__EDOGAWA_IN_WARD(p.lat, p.lng); }catch(e){ return true; } };
+  let EOR = null;
+  function ensureOnRoad(){
+    if(EOR) return EOR;
+    EOR = (async () => {
+      try{
+        if(!S.pos) return false;
+        if(inWard(S.pos) && (ON || snapRoad())) return true;
+        needRoads(S.pos, 1);
+        const pick = (p, m) => { if(!RN.nodes.length) return null; for(const r of [120, 250, 450, m]){ const s0 = rnNearest(p, r); if(s0 && inWard(s0.q)) return s0.q; } return null; };
+        let to = pick(S.pos, 700);
+        if(!to){
+          try{
+            const tgt = offsetP(S.pos, bearing(S.pos, inWard(S.pos) ? (area().c || WARD_C) : WARD_C), inWard(S.pos) ? 350 : 900);
+            const r = await Promise.race([app.fetchStreetRouteOSRM ? app.fetchStreetRouteOSRM(S.pos, tgt) : null, new Promise(res => setTimeout(() => res(null), window.__EQ_FAST ? 300 : 7000))]);
+            if(Array.isArray(r) && r.length > 1){ rnAdd(r.map(x => [+x.lng, +x.lat])); const q = r.map(x => ({ lat:+x.lat, lng:+x.lng })).find(inWard); if(q) to = q; }
+          }catch(e){}
+        }
+        if(!to){ for(let i = 0; i < 25 && !to; i++){ await new Promise(r => setTimeout(r, window.__EQ_FAST ? 20 : 200)); to = pick(S.pos, 900); } }
+        if(!to && RN.nodes.length){ let bd = 1e9; RN.nodes.forEach(n => { if(n.adj.length && inWard(n)){ const d = dist(S.pos, n); if(d < bd){ bd = d; to = { lat:n.lat, lng:n.lng }; } } }); if(bd > 3000) to = null; }
+        if(!to) return false;
+        const d = dist(S.pos, to);
+        S.pos = { lat:to.lat, lng:to.lng }; ON = null; snapRoad();
+        if(MAP && ME){ ME.setLngLat([S.pos.lng, S.pos.lat]); try{ MAP.jumpTo({ center:[S.pos.lng, S.pos.lat] }); }catch(e){} }
+        if(d > 15) toast('近くの道の上へ移動しました');
+        save(); paintMe(0); drawMini(); hud(); rebuild(true); nearCheck();
+        return true;
+      }finally{ setTimeout(() => { EOR = null; }, 50); }
+    })();
+    return EOR;
+  }
   function holdStop(){ if(!HOLD) return; clearInterval(HOLD.t); HOLD = null; save(); }
   let CROSS_T = 0;
   function act(k){
@@ -1484,7 +1517,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const st = tilesReady(S.pos);
     if(st === 'ng' && !RN.nodes.length){ walk(k === 'up' ? m : -m); return; }   // 道のデータがまったく読めないとき（圏外など）だけ、自由に歩きます
     if(st === 'ok') routeAdd(S.pos, offsetP(S.pos, S.head, 300), true);
-    toast('道のデータを読みこみ中…'); holdStop();
+    toast('道のデータを読みこみ中…'); holdStop(); ensureOnRoad();
   }
   function walk(m){
     const h = rad(S.head || 0);
@@ -1988,6 +2021,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(ME) ME.__h = null;
     $('eq-drone').classList.remove('show'); RIDING = false; goRide(null);
     needRoads(S.pos, 1); for(let i = 0; i < 30 && !snapRoad(); i++){ if(tilesReady(S.pos) === 'ng') break; await new Promise(r => setTimeout(r, window.__EQ_FAST ? 20 : 120)); }
+    await ensureOnRoad();
     save(); paintMe(200); hud(); rebuild(true);
   }
   function busMenu(p){
@@ -2300,6 +2334,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     ON = null; paintMe(0); await rebuild(true); hud();
     await drone(c);
     for(let i = 0; i < 40 && !snapRoad(); i++){ needRoads(S.pos, 1); if(tilesReady(S.pos) === 'ng') break; await new Promise(r => setTimeout(r, window.__EQ_FAST ? 20 : 150)); }
+    await ensureOnRoad();
     // はじめの一歩：最初の困りごとの人（水を求めるおばあさん）は、西葛西駅の自分のすぐ目の前に（使い方を覚えるため）
     if(S.ch === 0 && S.wara && S.wara.i === 0 && !S.waraStart && S.pos){
       const q = offsetP(S.pos, S.head || 0, 14), sq = RN.nodes.length ? rnSnap(q, 25) : null;
@@ -2433,7 +2468,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(S.done && S.result) return election();
     if(S.ch > 0 || S.talked > 0 || S.hint > 0){
       modal('<h3>江戸川クエスト（試作）</h3><p>前回の続き：' + esc((CH[S.ch] || {}).no || '') + '「' + esc((CH[S.ch] || {}).title || '') + '」</p><button type="button" class="btn" id="eq-cont">続きから</button><button type="button" class="btn sec" id="eq-new">最初から</button>', b => {
-        b.querySelector('#eq-cont').onclick = async () => { unmodal(); paintGoal(); if(S.found) showDest(CH[S.ch].to); ON = null; routeAdd(S.pos, CH[S.ch].to, true); needRoads(S.pos, 2); snapRoad(); paintMe(0); await rebuild(true); hud(); nearCheck(); };
+        b.querySelector('#eq-cont').onclick = async () => { unmodal(); paintGoal(); if(S.found) showDest(CH[S.ch].to); ON = null; routeAdd(S.pos, CH[S.ch].to, true); needRoads(S.pos, 2); snapRoad(); paintMe(0); await rebuild(true); hud(); nearCheck(); ensureOnRoad(); };
         b.querySelector('#eq-new').onclick = async () => { S = fresh(); S.pos = { lat:P.nishikasaiSta.lat, lng:P.nishikasaiSta.lng }; S.head = bearing(P.nishikasaiSta, CH[0].to); save(); unmodal(); paintGoal(); BUILT_AT = null; await intro(); };
       });
       return;
@@ -2464,5 +2499,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
