@@ -732,7 +732,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   // 遭遇中は、上に場面の絵（正方形）と住民を出します
   let SCENE = null;
-  function sceneHtml(sc){ return '<div class="eq-scene"><img src="' + esc(sc.img) + '" alt=""><span class="sh" style="left:' + sc.x + '%"></span><span class="who" style="left:' + sc.x + '%">' + sc.face + '</span></div>'; }
+  function sceneHtml(sc){ return '<div class="eq-scene"><img src="' + esc(sc.img) + '" alt="">' + (sc.face ? '<span class="sh" style="left:' + sc.x + '%"></span><span class="who" style="left:' + sc.x + '%">' + sc.face + '</span>' : '') + '</div>'; }
   function modal(html, bind){
     holdStop();
     const m = $('eq-md'), b = $('eq-bx');
@@ -2658,6 +2658,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(c.final) return election();
     if(c.camp){
       const gv = addRecog(ar, 4); save(); hud();
+      SCENE = { img:'https://shulavan.github.io/img/quest/ch-speech.svg', face:'', x:50 };   // 演説の絵（最終章と同じ）
       return modal('<div class="sub">' + esc(c.no) + '</div><h3>' + esc(c.title) + '</h3>' + c.story.map(t => '<p>' + esc(t) + '</p>').join('') + '<p>📣 演説で認知度（' + esc(AREA_NAME[ar]) + '）' + rtxt(gv) + '</p><button type="button" class="btn" id="eq-next">次へ</button>', b => b.querySelector('#eq-next').onclick = next);
     }
     await loadNovel();
