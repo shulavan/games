@@ -425,7 +425,9 @@
         try{ this.init(); }catch(e){}
         QBLUES.start(this.ctx); return;
       }
-      QBLUES.stop(); return P.apply(this, arguments);
+      QBLUES.stop();
+      if(k === 'sampo' && this.currentBgmType === 'sampo' && !this.isMuted && window.__EDO_SAMPO_BGM && window.__EDO_SAMPO_BGM.playing()) return;   // 流れているなら、そのまま（はじめから鳴らしなおさない）
+      return P.call(this, k);
     };
     t.stopBGM = function(){ QBLUES.stop(); return ST.apply(this, arguments); };
     return t;
