@@ -1,5 +1,5 @@
 /* 江戸川双六：顔だけの絵文字に「首と胸まで」の体を付ける共通部品（クエスト・ホテル・診療所などで共通）
-   EdoBody.isHead(絵文字) … 顔・頭だけの絵文字か（😀🥸👶🧒🧑🧓🧔👼 など）。肩まで描かれている絵文字（👮👷👳🧕💂🕵️🤴👸🎅🧑‍💼 など）や全身の絵文字は false
+   EdoBody.isHead(絵文字) … 顔・頭だけの絵文字か（😀🥸👶🧒🧑🧓🧔👼 など。その端末の絵柄で肩まで描かれていれば false）。肩まで描かれている絵文字（👮👷👳🧕💂🕵️🤴👸🎅🧑‍💼 など）や全身の絵文字は false
    EdoBody.svg(seed)      … 体のSVG（服10種類×色10色。seed で決まります）
    EdoBody.html(顔, seed)  … 顔＋体を重ねたHTML（大きさは親の font-size の em で決まります）
    EdoBody.seed(文字)      … 文字から seed を作ります */
@@ -10,7 +10,33 @@
   const FACE = '[\\u{1F600}-\\u{1F64F}\\u{1F910}-\\u{1F92F}\\u{1F970}-\\u{1F97F}\\u{1F9D0}\\u{1FAE0}-\\u{1FAEF}\\u{1F47D}\\u{1F47B}\\u{1F480}\\u{1F916}\\u{1F47F}\\u{263A}\\u{2639}]';
   const HEAD = '[\\u{1F476}\\u{1F9D2}\\u{1F466}\\u{1F467}\\u{1F9D1}\\u{1F468}\\u{1F469}\\u{1F9D3}\\u{1F474}\\u{1F475}\\u{1F9D4}\\u{1F471}\\u{1F47C}]';
   const RE = new RegExp('^(?:' + FACE + '\\u{FE0F}?(?:\\u{200D}[\\u{2194}\\u{2195}\\u{1F32B}\\u{1F4A5}\\u{1F635}]\\u{FE0F}?)?|' + HEAD + '[\\u{1F3FB}-\\u{1F3FF}]?\\u{FE0F}?(?:\\u{200D}[\\u{1F9B0}-\\u{1F9B3}\\u{2640}\\u{2642}]\\u{FE0F}?)?)$', 'u');
-  const isHead = f => !!f && RE.test(String(f).trim());
+  // 端末によって絵文字の絵柄がちがいます（例：iPhone の 👨👩👱👨‍🦳 は肩まで描かれていますが、Android は頭だけ）。
+  // そこで、実際にその端末で絵文字を描いてみて、いちばん下が横に広がっている（＝肩がある）ときは体を付けません。
+  const SH = {};
+  function shoulders(f){
+    if(Object.prototype.hasOwnProperty.call(SH, f)) return SH[f];
+    let r = false;
+    try{
+      const N = 128, c = document.createElement('canvas'); c.width = c.height = N;
+      const g = c.getContext('2d', { willReadFrequently:true });
+      g.font = '96px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(f, N / 2, N / 2);
+      const d = g.getImageData(0, 0, N, N).data, A = (x, y) => d[(y * N + x) * 4 + 3] > 60;
+      let t = N, b = -1, l = N, rr = -1;
+      for(let y = 0; y < N; y++) for(let x = 0; x < N; x++) if(A(x, y)){ if(y < t) t = y; if(y > b) b = y; if(x < l) l = x; if(x > rr) rr = x; }
+      if(b > t + 20){
+        // 下から45%の各行の「塗られている幅」。肩のある絵文字は、首で細くなってから、いちばん下で横に広がります
+        // （長い髪がまっすぐ下まで垂れている絵柄は、途中で細くならないので肩とは見なしません）
+        const W = rr - l + 1, H = b - t + 1, row = y => { let n = 0; for(let x = l; x <= rr; x++) if(A(x, y)) n++; return n / W; };
+        let last = 0, neck = 1;
+        for(let y = b - Math.round(H * .05); y <= b - Math.round(H * .01); y++) last = Math.max(last, row(y));
+        for(let y = b - Math.round(H * .45); y <= b - Math.round(H * .12); y++) neck = Math.min(neck, row(y));
+        r = last > .72 && neck < last * .7;
+      }
+    }catch(e){}
+    return (SH[f] = r);
+  }
+  const isHead = f => { if(!f) return false; const k = String(f).trim(); return RE.test(k) && !shoulders(k); };
   const SKIN = '#FFC83D', SKIN2 = '#E6A321';
   const BODY = [
     // 0 スーツとネクタイ
@@ -53,5 +79,5 @@
   }
   const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
   function html(face, sd){ addCss(); return '<span class="edob">' + svg(sd == null ? seed(face) : sd) + '<span class="edob-f">' + esc(face) + '</span></span>'; }
-  window.EdoBody = { isHead, svg, html, seed, count:BODY.length };
+  window.EdoBody = { isHead, shoulders, svg, html, seed, count:BODY.length };
 })();
