@@ -595,7 +595,7 @@
 .eq-turn.show{display:flex;animation:eqpop .25s ease}.eq-turn.l{left:12px}.eq-turn.r{right:12px}
 .eq-turn small{font-size:10px;font-weight:900;margin-top:2px;white-space:nowrap}
 @keyframes eqpop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
-.eq-droning .eq-pp,.eq-droning .eq-poi,.eq-droning .eq-me,.eq-droning .eq-turn,.eq-droning .eq-near{display:none!important}
+.eq-droning .eq-pp,.eq-droning .eq-poi,.eq-droning .eq-me,.eq-droning .eq-mew,.eq-droning .eq-turn,.eq-droning .eq-near{display:none!important}
 .eq-pp .in,.eq-pw .eq-poi{transform:scale(var(--s,1));transform-origin:50% 100%;transition:transform .15s}
 .eq-pp .in{display:inline-block}.eq-pp .dm{position:absolute;left:50%;top:-30px;transform:translateX(-50%);font-size:10.5px;font-weight:900;color:#fff;background:#ea580c;border-radius:999px;padding:1px 6px;white-space:nowrap}
 .eq-req{display:flex;flex-direction:column;align-items:center;cursor:pointer;z-index:2;filter:drop-shadow(0 4px 6px rgba(0,0,0,.5))}
@@ -633,7 +633,9 @@
 .eq-dest b{color:#fbbf24;margin-right:4px}
 .eq-droning .eq-cards{visibility:hidden}
 #eq-nv-go{left:18px;margin-left:0;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:96px;height:96px;font-size:19px}   /* 小説の「次頁」は、これまでどおり左下 */
-.eq-petw{width:0;height:0;pointer-events:none}.eq-petw .edo-map-pet{position:absolute;left:-65px;top:1px;width:34px;height:34px;text-align:center}
+.eq-mew{position:relative;width:58px;height:58px}.eq-mew .eq-me{position:relative;z-index:1;box-sizing:border-box;width:58px;height:58px}
+.eq-mew .edo-map-pet{position:absolute;left:-36px;top:30px;width:34px;height:34px;text-align:center;z-index:2}
+.eq-snack{position:fixed;left:50%;top:118px;transform:translateX(-50%);z-index:30;background:rgba(15,23,42,.96);border:1px solid rgba(245,158,11,.55);color:#fff;border-radius:14px;padding:9px 16px;width:min(560px,92vw);box-sizing:border-box;box-shadow:0 12px 30px rgba(0,0,0,.4);font-size:13px;line-height:1.35;opacity:0;pointer-events:none;transition:opacity .25s}.eq-snack.show{opacity:1}.eq-snack .ic{font-size:18px;margin-right:6px;vertical-align:-2px}
 .eq-petget{display:flex;justify-content:center;align-items:flex-end;gap:6px;margin:4px 0 6px;line-height:1}
 .eq-petget .p{font-size:54px}.eq-petget .g{font-size:40px;animation:eqpetg .5s ease-out}
 @keyframes eqpetg{from{transform:translateY(-20px) scale(.3);opacity:0}to{transform:none;opacity:1}}
@@ -1148,7 +1150,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const to = seq[seq.length - 1], nx = seq.find(q => dist(from, q) > 40) || to, pv = seq.slice().reverse().find(q => dist(to, q) > 40) || from;
     const off = (a, b, m) => { const d = dist(a, b) || 1, t = Math.min(1, m / d); return lerp(a, b, t); };
     const drone = $('eq-drone'); drone.innerHTML = '<span>' + icon + ' ' + esc(label) + '</span>'; drone.classList.add('show');
-    if(ME){ ME.getElement().innerHTML = icon; ME.__h = icon; }
+    if(ME){ meSet(icon); ME.__h = icon; }
     const glide = async (a, b, n, ms, zoom) => {
       S.head = bearing(a, b);
       for(let f = 1; f <= n; f++){
@@ -1460,8 +1462,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     // 縮小マップは章の題の下に
     try{ const m = $('eq-minimap'), b = tt.getBoundingClientRect(); if(m && b.height && m.getBoundingClientRect().top < b.bottom + 6) m.style.top = Math.round(b.bottom + 6) + 'px'; }catch(e){}
   }
-  let PET = null;
-  const petEl = () => PET && PET.getElement().querySelector('.edo-map-pet');
+  const petEl = () => ME && ME.getElement().querySelector('.edo-map-pet');
+  function meSet(h){ const m = ME && ME.getElement().querySelector('.eq-me'); if(m) m.innerHTML = h; }
   // 手前の建物：画面で自分より下（カメラ側）に描かれている建物を、うすい層へ移します
   let NB_T = 0, NB_KEY = '';
   function nearBldgSoon(){ clearTimeout(NB_T); NB_T = setTimeout(nearBldg, 120); }
@@ -1490,21 +1492,16 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function paintMe(ease){
     if(!S.pos) return;
     if(MAP){
-      if(!ME){ const d = document.createElement('div'); d.className = 'eq-me'; ME = new maplibregl.Marker({ element:d, anchor:'center' }).setLngLat([S.pos.lng, S.pos.lat]).addTo(MAP); }
-      const h = avatarHtml(); if(ME.__h !== h){ ME.getElement().innerHTML = h; ME.__h = h; }
+      if(!ME){ const d = document.createElement('div'); d.className = 'eq-mew'; d.innerHTML = '<div class="eq-me"></div>'; ME = new maplibregl.Marker({ element:d, anchor:'center' }).setLngLat([S.pos.lng, S.pos.lat]).addTo(MAP); }
+      const h = avatarHtml(); if(ME.__h !== h){ meSet(h); ME.__h = h; }
       ME.setLngLat([S.pos.lng, S.pos.lat]);
       // ペット（双六でペットを持っているとき）は、自分の少し後ろをついてきます
-      // 双六・散歩と同じ動き（window.__EDO_PET_LIFE：自分のまわりを駆け回る・跳ねる・くるっと回る など）。位置の取り方も双六と同じです
-      if(petOn() && !RIDING){
-        if(!PET){
-          const d = document.createElement('div'); d.className = 'eq-petw';
-          d.innerHTML = '<div class="edo-map-pet"><span class="pt">🐶</span><span class="pq">⁉️</span></div>';
-          PET = new maplibregl.Marker({ element:d, anchor:'center' }).setLngLat([S.pos.lng, S.pos.lat]).addTo(MAP);
-        } else PET.setLngLat([S.pos.lng, S.pos.lat]);
-        const pe = petEl();
-        if(pe && !pe.__life && window.__EDO_PET_LIFE) pe.__life = window.__EDO_PET_LIFE(pe, { cx:48, cy:-18, rx:52, ry:34, busy:() => PET_BUSY || pe.classList.contains('alert') });
+      // ペット：双六・散歩と同じ動き（window.__EDO_PET_LIFE：自分のまわりを駆け回る・跳ねる・くるっと回る など）。
+      // 自分のアイコンと同じ枠の中に置き、上側を回るときは自分の後ろ、下側を回るときは手前になります（立体的に囲んで駆け回る）
+      { const w = ME.getElement(); let pe = petEl(); const on = petOn() && !RIDING;
+        if(on && !pe){ pe = document.createElement('div'); pe.className = 'edo-map-pet'; pe.innerHTML = '<span class="pt">🐶</span><span class="pq">⁉️</span>'; w.appendChild(pe); }
+        if(pe){ pe.style.display = on ? '' : 'none'; if(on && !pe.__life && window.__EDO_PET_LIFE) pe.__life = window.__EDO_PET_LIFE(pe, { cx:48, cy:-18, rx:52, ry:34, backZ:0, frontZ:2, busy:() => PET_BUSY || pe.classList.contains('alert') }); }
       }
-      else if(PET){ const pe = petEl(); try{ pe && pe.__life && pe.__life.kill(); }catch(e){} PET.remove(); PET = null; }
       try{ MAP.easeTo({ center:[S.pos.lng, S.pos.lat], bearing:S.head || 0, pitch:CAM.pitch, zoom:S.truckOn ? CAM.truck : CAM.walk, duration:ease || 0, easing:t => t }); }catch(e){}
     }
     nav(); drawMini(); nearCheck(); turnUI(); scaleMarks(); hereTick(); nearBldgSoon();
@@ -2177,6 +2174,11 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     q.classList.toggle('flip', x < 0); q.style.transition = 'transform .7s cubic-bezier(.1,.4,.5,1)'; q.style.transform = 'translate(0,0)';
     await W(760); q.remove(); g.style.visibility = '';
   }
+  function snack(ic, html){
+    let n = $('eq-snack'); if(!n){ n = document.createElement('div'); n.id = 'eq-snack'; n.className = 'eq-snack'; $('edo-quest').appendChild(n); }
+    n.innerHTML = '<span class="ic">' + ic + '</span>' + html;
+    n.classList.add('show'); clearTimeout(n._t); n._t = setTimeout(() => n.classList.remove('show'), 3200);
+  }
   async function petFetch(){
     const p = me(); if(!p || PET_BUSY || !app.__edoPetFetch) return null;
     PET_BUSY = true; holdStop();
@@ -2190,6 +2192,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     PET_BUSY = false;
     if(!r) return null;
     footInfo();
+    // 小さいもの（少しのお金・乗りもの・アイテム・御朱印）はスナックバーで。大当たりのお金（1万円〜）・不動産・空の旅はお知らせ画面で
+    const big = r.kind === 'prop' || (r.kind === 'money' && (+r.amount || 0) >= 10000) || r.emoji === '🚁' || r.emoji === '✈️';
+    if(!big){ snack(r.ic, esc(r.t.replace(/！$/, '')) + ' <b>' + esc(r.x) + '</b>'); return r; }
     SCENE = null;
     modal('<div class="eq-petget"><span class="p">🐶</span><span class="g">' + esc(r.ic) + '</span></div><p class="lead">' + esc(r.t) + '</p><p class="eq-petx"><b>' + esc(r.x) + '</b></p><p style="text-align:center;color:#64748b;font-size:13px">江戸川双六の持ちものに入りました</p><button type="button" class="btn" id="eq-ok">OK</button>', b => {
       b.querySelector('#eq-ok').onclick = () => { unmodal(); nearCheck(); };
@@ -2361,7 +2366,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const cum = [0]; for(let i = 1; i < path.length; i++) cum.push(cum[i - 1] + dist(path[i - 1], path[i]));
     const L = cum[cum.length - 1], n = Math.max(20, Math.min(110, Math.round(L / 35)));
     $('eq-drone').innerHTML = '<span>' + icon + ' ' + esc(label) + '</span>'; $('eq-drone').classList.add('show');
-    if(ME){ ME.getElement().innerHTML = icon; ME.__h = icon; }
+    if(ME){ meSet(icon); ME.__h = icon; }
     S.head = bearing(path[0], path[1]);
     let si = 0;
     for(let f = 1; f <= n; f++){
@@ -2534,7 +2539,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     RIDING = true; holdStop(); goRide(icon);
     const wait = ms => new Promise(r => setTimeout(r, window.__EQ_FAST ? 1 : ms));
     const drone = $('eq-drone'); drone.innerHTML = '<span>' + icon + ' ' + esc(label) + '</span>'; drone.classList.add('show');
-    if(ME){ ME.getElement().innerHTML = icon; ME.__h = icon; }
+    if(ME){ meSet(icon); ME.__h = icon; }
     const p2 = offsetP(to, bearing(to, from), Math.min(140, Math.max(40, dist(from, to) / 3)));
     S.pos = p2; S.head = bearing(p2, to);
     if(MAP && ME){ ME.setLngLat([p2.lng, p2.lat]); try{ MAP.jumpTo({ center:[p2.lng, p2.lat], bearing:S.head, pitch:CAM.pitch, zoom:17.2 }); }catch(e){} }
@@ -3091,7 +3096,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   app.__edoQuestRecog = () => { try{ return OPEN && S ? RECOG_ALL() : null; }catch(e){ return null; } };   // バッジ「認知」（開いていないときは保存データから）
   app.__edoQuestHelped = () => { try{ return OPEN && S ? (S.helped || 0) : null; }catch(e){ return null; } };   // バッジ「人助け」
   async function open(){
-    if(OPEN) return; OPEN = true;
+    if(OPEN) return; OPEN = true; app.__edoQuestOpen = true;   // 双六側のペット（自分の番に1回）は、クエストを開いているあいだ止めます
     const linked = await resumeSugoroku();
     load();
     try{ const t = bgmHook(); BGM_PREV = t && t.currentBgmType !== 'quest' && t.currentBgmType !== 'sampo' ? t.currentBgmType : BGM_PREV; bgm(NV ? 'sampo' : 'quest'); }catch(e){}
@@ -3122,7 +3127,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     try{ const t = bgmHook(); EQ_BGM_OUT = true; if(t && (t.currentBgmType === 'quest' || t.currentBgmType === 'sampo')){ if(BGM_PREV) t.playBGM(BGM_PREV); else { t.stopBGM(); t.currentBgmType = null; } } }catch(e){} EQ_BGM_OUT = false;   // 双六のBGMにもどします
     const o = $('edo-quest'); if(o){ o.classList.remove('show'); o.style.display = 'none'; }
     document.body.classList.remove('edo-quest-open');
-    OPEN = false; save();
+    OPEN = false; app.__edoQuestOpen = false; save();
   }
   app.openEdoQuest = open;
   // 届ける用事は、歩くたびに確かめます
