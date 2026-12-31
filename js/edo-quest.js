@@ -1002,7 +1002,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(ME) ME.__h = null;
     drone.classList.remove('show'); RIDING = false; goRide(null);
     needRoads(S.pos, 1); for(let i = 0; i < 30 && !snapRoad(); i++){ if(tilesReady(S.pos) === 'ng') break; await wait(120); }
-    await ensureOnRoad();
+    await ensureOnRoad(); alignHead();
     save(); paintMe(200); hud(); rebuild(true);
   }
   function nav(){
@@ -1217,10 +1217,13 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       if(app.__edoBldgTiles && (!app.buildings3dEnabled || app.buildings3dEnabled())){
         src.plateau = { type:'vector', tiles:[app.__edoBldgTiles], minzoom:10, maxzoom:16 };
         lay.push({ id:'b', type:'fill-extrusion', source:'plateau', 'source-layer':'bldg', minzoom:13, paint:{ 'fill-extrusion-color':app.__edoBldgColor ? app.__edoBldgColor() : '#64748b', 'fill-extrusion-opacity':.85, 'fill-extrusion-height':['coalesce', ['get', 'measuredHeight'], 0] } });
+        // 自分より手前（カメラ側）の建物は、うすい半透明に（自分が建物にかくれないように）
+        lay.push({ id:'bnear', type:'fill-extrusion', source:'plateau', 'source-layer':'bldg', minzoom:13, filter:['==', ['get', '建物ID'], '__none__'], paint:{ 'fill-extrusion-color':app.__edoBldgColor ? app.__edoBldgColor() : '#64748b', 'fill-extrusion-opacity':.22, 'fill-extrusion-height':['coalesce', ['get', 'measuredHeight'], 0] } });
       }
       const c = S.pos || P.nishikasaiSta;
       MAP = new maplibregl.Map({ container:box, center:[c.lng, c.lat], zoom:CAM.walk, pitch:CAM.pitch, minPitch:55, bearing:0, maxPitch:85, attributionControl:false, fadeDuration:0, renderWorldCopies:false, dragPan:false, dragRotate:false, touchZoomRotate:false, touchPitch:false, scrollZoom:false, doubleClickZoom:false, keyboard:false, style:{ version:8, sources:src, layers:lay }, pixelRatio:window.EdoQ && EdoQ.mapPR ? EdoQ.mapPR() : undefined });
       await new Promise(res => { MAP.on('load', res); setTimeout(res, 6000); });
+      try{ MAP.on('moveend', nearBldgSoon); MAP.on('idle', nearBldgSoon); }catch(e){}
       // 自分は画面のまん中に
       return true;
     }catch(e){ console.warn('[quest] map', e); MAP = null; box.classList.add('nomap'); return false; }
@@ -1284,6 +1287,31 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     try{ const m = $('eq-minimap'), b = tt.getBoundingClientRect(); if(m && b.height && m.getBoundingClientRect().top < b.bottom + 6) m.style.top = Math.round(b.bottom + 6) + 'px'; }catch(e){}
   }
   let PET = null;
+  // 手前の建物：画面で自分より下（カメラ側）に描かれている建物を、うすい層へ移します
+  let NB_T = 0, NB_KEY = '';
+  function nearBldgSoon(){ clearTimeout(NB_T); NB_T = setTimeout(nearBldg, 120); }
+  function nearBldg(){
+    try{
+      if(!MAP || !S.pos || !MAP.getLayer('b') || !MAP.getLayer('bnear')) return;
+      const pt = MAP.project([S.pos.lng, S.pos.lat]), cv = MAP.getCanvas(), w = cv.clientWidth, h = cv.clientHeight;
+      const fs = pt.y < h - 4 ? MAP.queryRenderedFeatures([[0, Math.max(0, pt.y + 4)], [w, h]], { layers:['b', 'bnear'] }) : [];
+      const ids = [...new Set(fs.map(f => f.properties && f.properties['建物ID']).filter(v => typeof v === 'string' && v))].slice(0, 600).sort();
+      const key = ids.join('|'); if(key === NB_KEY) return; NB_KEY = key;
+      if(ids.length){
+        MAP.setFilter('bnear', ['match', ['get', '建物ID'], ids, true, false]);
+        MAP.setFilter('b', ['match', ['get', '建物ID'], ids, false, true]);
+      } else { MAP.setFilter('bnear', ['==', ['get', '建物ID'], '__none__']); MAP.setFilter('b', null); }
+    }catch(e){}
+  }
+  // 道の向きにカメラを合わせます（起動したとき・移動して道に乗ったとき）：目的地に近いほうの向き
+  function alignHead(){
+    try{
+      if(!ON) return;
+      const A = RN.nodes[ON.a], B = RN.nodes[ON.b]; if(!A || !B) return;
+      const b1 = bearing(A, B), b2 = (b1 + 180) % 360, c = CH[S.ch], tgt = c && c.to ? bearing(S.pos, c.to) : (S.head || 0);
+      S.head = adiff(b1, tgt) <= adiff(b2, tgt) ? b1 : b2;
+    }catch(e){}
+  }
   function paintMe(ease){
     if(!S.pos) return;
     if(MAP){
@@ -1295,7 +1323,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       else if(PET){ PET.remove(); PET = null; }
       try{ MAP.easeTo({ center:[S.pos.lng, S.pos.lat], bearing:S.head || 0, pitch:CAM.pitch, zoom:S.truckOn ? CAM.truck : CAM.walk, duration:ease || 0, easing:t => t }); }catch(e){}
     }
-    nav(); drawMini(); nearCheck(); turnUI(); scaleMarks(); hereTick();
+    nav(); drawMini(); nearCheck(); turnUI(); scaleMarks(); hereTick(); nearBldgSoon();
   }
   // ---------- 十字路：近くに曲がり角があれば ⬅️ ➡️ を出し、タップで曲がります ----------
   const sdiff = (x, y) => ((x - y) % 360 + 540) % 360 - 180;
@@ -1555,7 +1583,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         if(!to && RN.nodes.length){ let bd = 1e9; RN.nodes.forEach(n => { if(n.adj.length && inWard(n)){ const d = dist(S.pos, n); if(d < bd){ bd = d; to = { lat:n.lat, lng:n.lng }; } } }); if(bd > 3000) to = null; }
         if(!to) return false;
         const d = dist(S.pos, to);
-        S.pos = { lat:to.lat, lng:to.lng }; ON = null; snapRoad();
+        S.pos = { lat:to.lat, lng:to.lng }; ON = null; snapRoad(); alignHead();
         if(MAP && ME){ ME.setLngLat([S.pos.lng, S.pos.lat]); try{ MAP.jumpTo({ center:[S.pos.lng, S.pos.lat] }); }catch(e){} }
         if(d > 15) toast('近くの道の上へ移動しました');
         save(); paintMe(0); drawMini(); hud(); rebuild(true); nearCheck();
@@ -2113,7 +2141,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(ME) ME.__h = null;
     $('eq-drone').classList.remove('show'); RIDING = false; goRide(null);
     needRoads(S.pos, 1); for(let i = 0; i < 30 && !snapRoad(); i++){ if(tilesReady(S.pos) === 'ng') break; await new Promise(r => setTimeout(r, window.__EQ_FAST ? 20 : 120)); }
-    await ensureOnRoad();
+    await ensureOnRoad(); alignHead();
     save(); paintMe(200); hud(); rebuild(true);
   }
   // ===================== 双六のミニゲームを、クエストから遊びます =====================
@@ -2285,7 +2313,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(ME) ME.__h = null;
     drone.classList.remove('show'); RIDING = false; goRide(null);
     ON = null; needRoads(S.pos, 1); for(let i = 0; i < 30 && !snapRoad(); i++){ if(tilesReady(S.pos) === 'ng') break; await wait(120); }
-    await ensureOnRoad();
+    await ensureOnRoad(); alignHead();
     save(); paintMe(200); hud(); rebuild(true);
   }
   // 緑道：端から端まで、自転車ミニゲームで（✕でスキップしても、反対側の端へ移動します）
@@ -2706,7 +2734,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     ON = null; paintMe(0); await rebuild(true); hud();
     await drone(c);
     for(let i = 0; i < 40 && !snapRoad(); i++){ needRoads(S.pos, 1); if(tilesReady(S.pos) === 'ng') break; await new Promise(r => setTimeout(r, window.__EQ_FAST ? 20 : 150)); }
-    await ensureOnRoad();
+    await ensureOnRoad(); alignHead();
     // はじめの一歩：最初の困りごとの人（水を求めるおばあさん）は、西葛西駅の自分のすぐ目の前に（使い方を覚えるため）
     if(S.ch === 0 && S.wara && S.wara.i === 0 && !S.waraStart && S.pos){
       const q = offsetP(S.pos, S.head || 0, 14), sq = RN.nodes.length ? rnSnap(q, 25) : null;
@@ -2843,7 +2871,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(S.done && S.result) return election();
     if(S.ch > 0 || S.talked > 0 || S.hint > 0){
       modal('<h3>江戸川クエスト（試作）</h3><p>前回の続き：' + esc((CH[S.ch] || {}).no || '') + '「' + esc((CH[S.ch] || {}).title || '') + '」</p><button type="button" class="btn" id="eq-cont">続きから</button><button type="button" class="btn sec" id="eq-new">最初から</button>', b => {
-        b.querySelector('#eq-cont').onclick = async () => { unmodal(); paintGoal(); if(S.found) showDest(CH[S.ch].to); ON = null; routeAdd(S.pos, CH[S.ch].to, true); needRoads(S.pos, 2); snapRoad(); paintMe(0); await rebuild(true); hud(); nearCheck(); ensureOnRoad(); };
+        b.querySelector('#eq-cont').onclick = async () => { unmodal(); paintGoal(); if(S.found) showDest(CH[S.ch].to); ON = null; routeAdd(S.pos, CH[S.ch].to, true); needRoads(S.pos, 2); if(snapRoad()) alignHead(); paintMe(0); await rebuild(true); hud(); nearCheck(); await ensureOnRoad(); if(!ON) snapRoad(); alignHead(); paintMe(400); };
         b.querySelector('#eq-new').onclick = async () => { S = fresh(); S.pos = { lat:P.nishikasaiSta.lat, lng:P.nishikasaiSta.lng }; S.head = bearing(P.nishikasaiSta, CH[0].to); save(); unmodal(); paintGoal(); BUILT_AT = null; await intro(); };
       });
       return;
