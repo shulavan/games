@@ -415,6 +415,9 @@
     t.__eqBgm = true;
     const P = t.playBGM, ST = t.stopBGM;
     t.playBGM = function(k){
+      // クエストを開いているあいだは、双六側から別の曲（双六の続きを読みこんだときなど）を流そうとしても、クエストの曲にします
+      if(OPEN && !EQ_BGM_OUT && k !== 'quest' && k !== 'sampo'){ if(k) BGM_PREV = k; k = NV ? 'sampo' : 'quest'; }
+      if(k === 'sampo' && !NV && OPEN && !EQ_BGM_OUT) k = 'quest';
       if(k === 'quest'){
         try{ ST.call(this); }catch(e){}
         this.currentBgmType = 'quest';
@@ -427,14 +430,14 @@
     t.stopBGM = function(){ QBLUES.stop(); return ST.apply(this, arguments); };
     return t;
   }
-  let BGM_PREV = null;
+  let BGM_PREV = null, EQ_BGM_OUT = false;
   function bgm(k){ const t = bgmHook(); if(!t) return; try{ if(t.currentBgmType !== k) t.playBGM(k); }catch(e){ console.warn('[quest bgm]', e); } }
   function openNovel(spec){
-    if(OPEN) bgm('sampo');   // 小説の画面は、散歩モードのBGM
     const nv = $('eq-nv'); nv.classList.add('show'); nvTheme(true);
     const art = spec.art; nv.classList.toggle('art', !!art);
     nvArt(art); nv.classList.remove('t', 'hz'); nv.classList.toggle('cl', !!spec.closable);   // 前の小説の「横書き」の状態を外してから、ページの大きさを測ります
     NV = { pages:[], i:0, spec };
+    if(OPEN) bgm('sampo');   // 小説の画面は、散歩モードのBGM
     $('eq-nv-vc').innerHTML = ''; $('eq-nv-pg').textContent = '';
     const ref = NV;
     loadFont().then(() => requestAnimationFrame(() => {
@@ -2967,7 +2970,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   function close(){
     holdStop(); unmodal(); unwin(); closeNovel();
-    try{ const t = bgmHook(); if(t && (t.currentBgmType === 'quest' || t.currentBgmType === 'sampo')){ if(BGM_PREV) t.playBGM(BGM_PREV); else { t.stopBGM(); t.currentBgmType = null; } } }catch(e){}   // 双六のBGMにもどします
+    try{ const t = bgmHook(); EQ_BGM_OUT = true; if(t && (t.currentBgmType === 'quest' || t.currentBgmType === 'sampo')){ if(BGM_PREV) t.playBGM(BGM_PREV); else { t.stopBGM(); t.currentBgmType = null; } } }catch(e){} EQ_BGM_OUT = false;   // 双六のBGMにもどします
     const o = $('edo-quest'); if(o){ o.classList.remove('show'); o.style.display = 'none'; }
     document.body.classList.remove('edo-quest-open');
     OPEN = false; save();
