@@ -675,6 +675,8 @@
 .eq-btns>button{flex:1 1 0;min-width:0;margin-top:0!important;min-height:54px;line-height:1.3;padding:8px 6px!important;font-size:14.5px!important;text-align:center!important;display:flex!important;align-items:center;justify-content:center}
 .eq-scene{position:relative;width:calc(100% + 32px);margin:-16px -16px 10px;aspect-ratio:1/1;overflow:hidden;border-radius:18px 18px 0 0;background:#cbd5e1}
 .eq-scene img{position:absolute;inset:0;width:100%;height:100%;display:block}
+.eq-scene .whob{position:absolute;bottom:2%;font-size:min(34vw,150px);width:1.25em;height:1.62em;line-height:1;transform:translateX(-50%);filter:drop-shadow(0 10px 10px rgba(0,0,0,.45));animation:eqwho .45s cubic-bezier(.2,1.4,.4,1)}.eq-scene .whob svg{position:absolute;left:0;bottom:0;width:100%;height:.875em;display:block}.eq-scene .whob .fc{position:absolute;left:50%;bottom:.62em;transform:translateX(-50%);font-size:.86em;line-height:1}
+.eq-chips{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px}.eq-chips span{padding:3px 10px;border-radius:999px;background:rgba(148,163,184,.25);font-weight:800}
 .eq-scene .who{position:absolute;bottom:4%;font-size:min(34vw,150px);line-height:1;transform:translateX(-50%);filter:drop-shadow(0 10px 10px rgba(0,0,0,.45));animation:eqwho .45s cubic-bezier(.2,1.4,.4,1)}
 .eq-scene .sh{position:absolute;bottom:3%;width:26%;height:5%;border-radius:50%;background:rgba(0,0,0,.35);transform:translateX(-50%)}
 @keyframes eqwho{from{transform:translateX(-50%) translateY(40%) scale(.4);opacity:0}to{transform:translateX(-50%) translateY(0) scale(1);opacity:1}}
@@ -822,7 +824,16 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   // 遭遇中は、上に場面の絵（正方形）と住民を出します
   let SCENE = null;
-  function sceneHtml(sc){ return '<div class="eq-scene"><img src="' + esc(sc.img) + '" alt="">' + (sc.face ? '<span class="sh" style="left:' + sc.x + '%"></span><span class="who" style="left:' + sc.x + '%">' + sc.face + '</span>' : '') + '</div>'; }
+  // 顔・頭だけの絵文字（😀🥸👶🧒🧑🧓🧔👼 など）には、首と胸までの体（服10種類×色10色）を付けます。全身・上半身の絵文字（🧑‍💼🕴️ など）はそのまま
+  //   体の部品は、ホテル・診療所のミニゲームと共通（games/mg/edo-body.js の EdoBody）
+  const isFace = f => !!(window.EdoBody && window.EdoBody.isHead(f));
+  const bodySvg = seed => window.EdoBody ? window.EdoBody.svg(seed) : '';
+  const hashStr = t => { let h = 7; for(const ch of String(t)) h = (h * 31 + ch.codePointAt(0)) | 0; return h; };
+  function sceneHtml(sc){
+    if(!sc.face) return '<div class="eq-scene"><img src="' + esc(sc.img) + '" alt=""></div>';
+    const who = isFace(sc.face) ? '<span class="whob" style="left:' + sc.x + '%">' + bodySvg(sc.body != null ? sc.body : hashStr(sc.face + (sc.name || '') + sc.x)) + '<span class="fc">' + sc.face + '</span></span>' : '<span class="who" style="left:' + sc.x + '%">' + sc.face + '</span>';
+    return '<div class="eq-scene"><img src="' + esc(sc.img) + '" alt=""><span class="sh" style="left:' + sc.x + '%"></span>' + who + '</div>';
+  }
   function modal(html, bind){
     holdStop();
     const m = $('eq-md'), b = $('eq-bx');
@@ -2523,6 +2534,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       };
     });
   }
+  // マイページのボタンの数（双六のマイページと同じ）
+  function gsCount(){ try{ if(app.goshuinCount) return app.goshuinCount(); const d = JSON.parse(localStorage.getItem('edogawa_goshuin_v1') || 'null'); return d && Array.isArray(d.stamps) ? d.stamps.length : 0; }catch(e){ return 0; } }
+  function bdCount(){ try{ const B = window.__EDOGAWA_BADGES; if(!B) return ''; try{ B.check(); }catch(e){} const D = B.DEFS || []; return D.reduce((a, d) => a + (B.level(d.id) || 0), 0) + '/' + D.length * 4; }catch(e){ return ''; } }
   // 双六の画面（御朱印帳・バッジ）を、クエストの上に開きます（閉じたらクエストにもどります）
   function extOpen(fn, id){
     qHide(true);
@@ -2643,7 +2657,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       waraOn() ? { e:waraCur()[0], n:waraCur()[1], c:1, d:(waraVisible().length ? WARA[S.wara.i][5] + 'がほしがっている（' + waraAr(S.wara.i).n + 'のあたり）。' : waraSkipped() ? waraHint().replace(/[「」]/g, '') + '。' : 'この品を求めている人が、どこかにいるはず。') + 'これまでに' + S.wara.i + '回、品を交換した。' } : { e:WARA_IT[WARA_IT.length - 1][0], n:WARA_IT[WARA_IT.length - 1][1], c:1, d:'1本の水から始まった50回の人助けを、すべてやりとげた！' },
       tk && tk.type === 'errand' && tk.step === 'bring' ? { e:'📦', n:tk.what, c:1, d:tk.who + 'に届けよう。' } : null
     ]);
-    add('引換券', (S.coupons || []).map(c => ({ e:'🍽', n:'タダ券', c:1, v:c.name, d:c.name + 'で、ただで食べられる（クエストのみ）。体力と運が上がる。' })).concat([ (S.items.autoTicket | 0) > 0 ? { e:'🎟️', n:'オートマチケット', c:S.items.autoTicket, d:'本編の目的地まで、自動運転で連れていってくれる（1回で1枚。本編のカードをタップして使います・クエストのみ）。' } : null ]));
+    add('引換券', [ (S.coupons || []).length ? { e:'🍽', n:'タダ券', c:S.coupons.length, v:'', d:'', dh:'<div class="eq-chips">' + S.coupons.map(c => '<span>' + esc(c.name) + '</span>').join('') + '</div><div>このお店で、ただで食べられる（クエストのみ）。体力と運が上がる。</div>' } : null ].concat([ (S.items.autoTicket | 0) > 0 ? { e:'🎟️', n:'オートマチケット', c:S.items.autoTicket, d:'本編の目的地まで、自動運転で連れていってくれる（1回で1枚。本編のカードをタップして使います・クエストのみ）。' } : null ]));
     add('双六で使えるアイテム', [
       S.items.shinko ? { e:'🎫', n:'江戸川地域振興券', c:S.items.shinko, d:'クエストでもらった分。双六で1枚￥100,000として不動産の購入に使えます（双六のアイテムに入っています）。' } : null,
       S.items.lottery ? { e:'🎁', n:'江戸川ジャンボ宝くじ', c:S.items.lottery, d:'クエストでもらった分。双六の宝くじに入り、当たりは双六の抽選で決まります。' } : null
@@ -2662,7 +2676,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function bag(){
     if(blocked()) return;
     const G = bagItems();
-    modal('<h3>🎒 アイテム</h3><div class="eq-acc">' + (G.length ? G.map(g => '<h4>' + esc(g.h) + '</h4>' + g.rows.map(r => '<div class="it"><button type="button"><span class="e">' + r.e + '</span><span class="n">' + esc(r.n) + (r.c ? '<b>×' + r.c + '</b>' : '') + '</span><span class="v">' + esc(r.v || '') + ' ▾</span></button><div class="d">' + esc(r.d || '') + '</div></div>').join('')).join('') : '<p style="color:#cbd5e1">（まだ何もない）</p>') + '</div>' +
+    modal('<h3>🎒 アイテム</h3><div class="eq-acc">' + (G.length ? G.map(g => '<h4>' + esc(g.h) + '</h4>' + g.rows.map(r => '<div class="it"><button type="button"><span class="e">' + r.e + '</span><span class="n">' + esc(r.n) + (r.c ? '<b>×' + r.c + '</b>' : '') + '</span><span class="v">' + esc(r.v || '') + ' ▾</span></button><div class="d">' + (r.dh || esc(r.d || '')) + '</div></div>').join('')).join('') : '<p style="color:#cbd5e1">（まだ何もない）</p>') + '</div>' +
       '<button type="button" class="btn sec" id="eq-ft">🔯<br>今日の占い</button>' + (S.task ? '<button type="button" class="btn sec" id="eq-q">用事を<br>やめる</button>' : '') + '<button type="button" class="btn" id="eq-ok">閉じる</button>', b => {
       b.querySelectorAll('.eq-acc .it>button').forEach(x => x.onclick = () => x.parentNode.classList.toggle('op'));
       b.querySelector('#eq-ok').onclick = unmodal; b.querySelector('#eq-ft').onclick = () => showFortune();
@@ -2731,7 +2745,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       (() => { const st = (me() || {}).stats || {}, v = k => Math.round(Number(st[k]) || 0), c = (k, lb) => '<span>' + lb + '：<b>' + v(k) + '</b></span>';
         return '<div class="eq-mps"><div class="m"><small>💴 所持金</small><b>￥' + Math.round(money()).toLocaleString() + '</b></div><div class="s">' + c('intelligence', '知力') + c('stamina', '体力') + c('wealth', '財力') + c('luck', '運\u3000') + '</div></div>'; })() + '<div class="eq-mp"><div class="wl" id="eq-mp-wl">' + hist.join('') + '</div><div><div class="st"><span>🧭' + S.hint + '/3</span><span>🤝' + S.helped + '</span></div><div class="ar7" id="eq-mp-ar"><img src="https://shulavan.github.io/img/area.png" alt="江戸川区の地区">' + Object.keys(AREA7).map(k => '<i style="left:' + AREA7[k][1] + '%;top:' + AREA7[k][2] + '%">' + (r7[k] || 0) + '</i>').join('') + '<div class="tot">認知<b>' + RECOG_ALL().toLocaleString() + '</b></div></div></div></div>' +
       '<h4 style="margin:10px 0 0;font-size:13px">📖 本編のあゆみ（タップで小説）</h4>' + chapterButtons() +
-      '<div class="eq-mpf"><button type="button" id="eq-gsb">📿 御朱印</button><button type="button" id="eq-bdb">🏅 バッジ</button></div>', b => {
+      '<div class="eq-mpf"><button type="button" id="eq-gsb">📿 御朱印' + gsCount() + '個</button><button type="button" id="eq-bdb">🏅 バッジ ' + bdCount() + '</button></div>', b => {
       bindChapters(b);
       b.querySelector('#eq-gsb').onclick = () => extOpen(() => app.openGoshuinBook(), 'edo-goshuin');
       b.querySelector('#eq-bdb').onclick = () => extOpen(() => window.__EDOGAWA_BADGES ? window.__EDOGAWA_BADGES.open() : app.openBadgeScreen(), 'edo-badge-screen'); b.querySelector('#eq-mx').onclick = unmodal; { const fb = b.querySelector('#eq-ftb'); if(fb) fb.onclick = () => showFortune(true); } $('eq-md').dataset.out = '1';   // 枠の外をタップしても閉じます
@@ -3064,5 +3078,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { autoGo, autoStop, auto:() => AUTO, cardTap, giveTicket, cpNear, QBLUES, bgm, lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { sceneHtml, isFace, bag, autoGo, autoStop, auto:() => AUTO, cardTap, giveTicket, cpNear, QBLUES, bgm, lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
