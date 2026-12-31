@@ -1429,7 +1429,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     BUILT_AT = { lat:S.pos.lat, lng:S.pos.lng };
     MARKS.forEach(m => { try{ m.remove(); }catch(e){} }); MARKS = [];
     const all = await poiAll();
-    POI_NOW = all.filter(p => dist(p, S.pos) < 380 && inArea(p)).sort((a, b) => dist(a, S.pos) - dist(b, S.pos)).slice(0, 70);
+    POI_NOW = all.filter(p => dist(p, S.pos) < 380 && inArea(p) && !(p.lotto && lottoHidden())).sort((a, b) => dist(a, S.pos) - dist(b, S.pos)).slice(0, 70);
     PEOPLE_NOW = [];   // 住民は地図に出さず、歩いていると出会います（遭遇）
     POI_NOW.forEach(p => {
       const d = document.createElement('div'); d.className = 'eq-pw';
@@ -1517,6 +1517,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(tk && tk.type === 'errand' && tk.step === 'bring' && atPlace(tk.home, 40)) take({ pri:8, d:0, cls:'hot', t:'📦 ' + tk.who + 'に' + tk.what + 'を渡す', f:() => errandCheck() });
     const c = CH[S.ch];
     if(atPlace(c.to, 70) && (S.found || S.hint >= 1)) take({ pri:9, d:0, cls:'hot', t:'🏁 ' + c.to.name + 'に入る', f:() => arrive() });
+    lotSync();
     if(S.lot && S.lot.ph === 'draw') take({ pri:10, d:0, cls:'hot', t:'🎊 宝くじ抽選会が開催中', f:() => lottoDraw() });   // どこにいても出します
     NEAR = best;
     n.classList.remove('hot', 'talk');
@@ -2167,7 +2168,11 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         else if(k === 'fight') r = app.startFightGame(p, cpuOpp(o.oppName || 'KaKuゲート', o.oppFace || '🤖'), () => end(), 'same');
         else if(k === 'shiritori') r = app.startShiritoriGame(p, cpuOpp(o.oppName || '知っとり先生', o.oppFace || '🥸'), () => end(), 'same');
         else if(k === 'fishing') r = app.startFishingGame(p, o.spot || { name:'江戸川の釣りスポット', lat:S.pos.lat, lng:S.pos.lng });
-        else if(k === 'lottery_shop' || k === 'lottery_draw') r = app.startLotteryGame(p, k === 'lottery_draw' ? 'draw' : 'shop', () => end());
+        else if(k === 'lottery_shop' || k === 'lottery_draw'){   // クエストで買う・抽選する（双六と同じ宝くじの財布。売り場の上限は双六と別に2,000枚）
+          app.__lotteryBuyMode = 'quest';
+          r = app.startLotteryGame(p, k === 'lottery_draw' ? 'draw' : 'shop', res => { try{ if(res && app.applyLotteryResult) app.applyLotteryResult(p, res); }catch(e){} app.__lotteryBuyMode = null; end(); });
+          if(r === false) app.__lotteryBuyMode = null;
+        }
         else if(k === 'pachinko') r = app.startPachinkoGame(p, o.place || { name:'パチンコ店', lat:S.pos.lat, lng:S.pos.lng });
         else if(k === 'canoe'){
           r = app.openRegionalMiniGame('canoe', p);
@@ -2201,26 +2206,60 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     return r;
   }
   // 宝くじ：売り場で買う → 住民に20人会うと抽選会 → 抽選会のあと、住民に20人会うまでは次を買えません
-  const LOT_N = 20;
-  const lotTickets = () => { try{ const p = me(); if(!p || !app.lotteryStore) return 0; const st = app.lotteryStore(p) || {}; return (Array.isArray(st.tickets) ? st.tickets.length : 0) + (Number(st.renban) || 0) * 0; }catch(e){ return 0; } };
+  const LOT_N = 20, LOT_MAX = 1000;   // 売り場で買えるのは、連番・バラそれぞれ1,000枚（合わせて2,000枚・60万円）まで。もらった分は数えません
+  const lotStore = () => { try{ const p = me(); return p && app.lotteryStore ? app.lotteryStore(p) : null; }catch(e){ return null; } };
+  const lotBought = () => { const st = lotStore(), q = (st && st.buyQ) || {}; return { r:q.r || 0, b:q.b || 0 }; };
+  const lotFull = () => { const q = lotBought(); return q.r >= LOT_MAX && q.b >= LOT_MAX; };
+  // 売り場を出さないとき：上限まで買った・抽選会の開催中・抽選会のあと（住民20人まで）
+  const lottoHidden = () => { lotSync(); return lotFull() || !!(S.lot && (S.lot.ph === 'draw' || S.lot.ph === 'cool')); };
+  // 双六モードで抽選があったら、クエストは「住民20人のあとで購入可」に
+  function lotSync(){
+    const st = lotStore(); if(!st) return;
+    const seq = Number(st.drawSeq) || 0;
+    if(S.lotSeq == null){ S.lotSeq = seq; return; }
+    if(seq > S.lotSeq){ S.lotSeq = seq; if(st.drawBy !== 'quest') S.lot = { ph:'cool', n:0 }; save(); }
+  }
   async function lottoShop(p){
+    lotSync();
     const L = S.lot;
     if(L && L.ph === 'draw') return modal('<p>🎫 <b>' + esc(p.name) + '</b></p><p>いま「宝くじ抽選会」が開催中！ 先に抽選会へ行こう。</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
-    if(L && (L.ph === 'wait' || L.ph === 'cool')) return modal('<p>🎫 <b>' + esc(p.name) + '</b></p><p>' + (L.ph === 'wait' ? '買った宝くじの抽選会は、町の人にあと <b>' + Math.max(0, LOT_N - (L.n || 0)) + '人</b> 会うと開かれます。' : '次の宝くじは、町の人にあと <b>' + Math.max(0, LOT_N - (L.n || 0)) + '人</b> 会うと買えます。') + '</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
-    const t0 = lotTickets();
+    if(L && L.ph === 'cool') return modal('<p>🎫 <b>' + esc(p.name) + '</b></p><p>次の宝くじは、町の人にあと <b>' + Math.max(0, LOT_N - (L.n || 0)) + '人</b> 会うと買えます。</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
+    if(lotFull()) return modal('<p>🎫 <b>' + esc(p.name) + '</b></p><p>今回の宝くじは、もう上限（2,000枚）まで買いました。抽選会を待とう。</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
+    const q0 = lotBought();
     const r = await playMini('lottery_shop');
-    if(r && !r.practice && lotTickets() > t0){ S.lot = { ph:'wait', n:0 }; save(); toast('🎫 町の人に' + LOT_N + '人会うと、抽選会が開かれます'); }
+    const q1 = lotBought();
+    if(r && !r.practice && (q1.r + q1.b) > (q0.r + q0.b)){
+      if(!S.lot) S.lot = { ph:'wait', n:0 };
+      save(); rebuild(true);
+      toast(lotFull() ? '🎫 上限の2,000枚まで買いました。町の人に' + Math.max(0, LOT_N - (S.lot.n || 0)) + '人会うと抽選会' : '🎫 町の人に' + Math.max(0, LOT_N - (S.lot.n || 0)) + '人会うと、抽選会が開かれます');
+    }
   }
   async function lottoDraw(){
+    const st0 = lotStore(), seq0 = st0 ? Number(st0.drawSeq) || 0 : 0;
     const r = await playMini('lottery_draw');
-    if(r){ S.lot = { ph:'cool', n:0 }; save(); nearCheck(); }
+    const st = lotStore();
+    if(r && st && (Number(st.drawSeq) || 0) > seq0){
+      S.lotSeq = Number(st.drawSeq) || 0; S.lot = { ph:'cool', n:0 };
+      // 双六モードは、数ターン後に売り場が開きます
+      try{ const t = Math.max(0, Number(app.turnCount) || 0) + 3; st.extraShopTurn = app.lotteryPhaseFor && app.lotteryPhaseFor(t) ? t + 1 : t; app.saveGameState && app.saveGameState(); }catch(e){}
+      save(); rebuild(true); nearCheck();
+    }
   }
   function lotCount(){
+    lotSync();
     const L = S.lot; if(!L) return;
     L.n = (L.n || 0) + 1;
-    if(L.n >= LOT_N){ if(L.ph === 'wait'){ S.lot = { ph:'draw', n:0 }; setTimeout(() => toast('🎊 宝くじ抽選会が開催中！'), 1500); } else if(L.ph === 'cool') S.lot = null; }
+    if(L.n >= LOT_N){
+      if(L.ph === 'wait'){ const st = lotStore(); if(st && Array.isArray(st.tickets) && st.tickets.length){ S.lot = { ph:'draw', n:0 }; setTimeout(() => toast('🎊 宝くじ抽選会が開催中！'), 1500); } else S.lot = null; }
+      else if(L.ph === 'cool'){ S.lot = null; POI_ALL && rebuild(true); }
+    }
     save();
   }
+  // 双六モード：クエストで抽選したあとは、数ターン後に売り場（ふだんは30ターンごと）
+  try{
+    const LPF = app.lotteryPhaseFor;
+    if(typeof LPF === 'function' && !LPF.__eq) { app.lotteryPhaseFor = function(n){ const r = LPF.apply(this, arguments); if(r) return r; try{ const st = lotStore(); if(st && st.extraShopTurn && Number(n) === Number(st.extraShopTurn)) return 'shop'; }catch(e){} return null; }; app.lotteryPhaseFor.__eq = 1; }
+  }catch(e){}
   // 乗りもので「ミニゲームで移動しますか？」
   function askRideMini(txt, yes, no){
     modal('<p>' + txt + '</p><button type="button" class="btn" id="eq-yes">はい</button><button type="button" class="btn sec" id="eq-no">いいえ</button>', b => {
