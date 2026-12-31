@@ -795,7 +795,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // ラッキーカラー：双六と同じく、テーマの色が今日のラッキーカラーのとき（認知度3倍）
   function luckyColorOn(){ try{ return !!(app.fortuneLuckyThemeOn && app.fortuneLuckyThemeOn()); }catch(e){ return false; } }
   function addRecog(ar, n){
-    const v = n > 0 && luckyColorOn() ? n * 3 : n; S.recog[ar] = Math.max(0, (S.recog[ar] || 0) + v);
+    let v = n > 0 && luckyColorOn() ? n * 3 : n;
+    if(v > 0 && waraLap() >= 2) v = Math.round(v * (1 + waraLap() * .1));   // 2周目は＋20%、3周目は＋30%…
+    S.recog[ar] = Math.max(0, (S.recog[ar] || 0) + v);
     if(!S.recog7) S.recog7 = {}; const k = area7(S.pos); S.recog7[k] = Math.max(0, (S.recog7[k] || 0) + v);   // マイページの地区ごとの認知度
     if(v > 0) badgeCheck();   // バッジ「認知」
     return v;
@@ -838,7 +840,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     return { c:ctr, r:dist(a, b) / 2 + 1200 };
   }
   // 章の範囲で、しかも江戸川区の中だけ（橋を渡って区外へは出られません）
-  const inArea = p => (window.__EQ_NOAREA || dist(p, area().c) <= area().r) && wardOk(p);
+  const inArea = p => (window.__EQ_NOAREA || waraLap() >= 2 || dist(p, area().c) <= area().r) && wardOk(p);   // 物々交換の2周目からは、エリアの制限なし（エンドレス）
+  const waraLap = () => (S && S.wara && S.wara.lap) || 1;
   function wardOk(p){ try{ return !window.__EDOGAWA_IN_WARD || window.__EDOGAWA_IN_WARD(p.lat, p.lng); }catch(e){ return true; } }
   // 目的地のヒント：ヒントが増えるほど、矢印が目的地に近づきます（最初はおおまかな方向だけ）
   const HINT_ERR = [520, 260, 110, 0];
@@ -1365,6 +1368,12 @@ body.edo-quest-open .edo-hand{display:none!important}`;
 
   // ---------- 施設（双六と同じアイコン）と町の人 ----------
   let POI_ALL = null, BUS_ALL = null;
+  const famOn = () => { try{ return app.familyMode ? !!app.familyMode() : localStorage.getItem('edogawa_family_mode_v1') === 'on'; }catch(e){ return false; } };
+  async function pachinkoList(){
+    if(Array.isArray(app.pachinkoPlaces) && app.pachinkoPlaces.length) return app.pachinkoPlaces;
+    try{ const j = await (await fetch('https://shulavan.github.io/data/pachinko.json', { cache:'force-cache' })).json();
+      return (Array.isArray(j) ? j : []).map(p => ({ name:String(p.店舗名 || '').trim(), lat:Number(p.緯度), lng:Number(p.経度), emoji:'🎰', pachinko:true })).filter(p => p.name && isFinite(p.lat) && isFinite(p.lng)); }catch(e){ return []; }
+  }
   try{ document.addEventListener('edo:greenways', () => { POI_ALL = null; }); }catch(e){}   // 緑道のデータが届いたら、施設の一覧を作り直します
   async function poiAll(){
     if(POI_ALL) return POI_ALL;
@@ -1382,6 +1391,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     }catch(e){}
     try{ ((app.__edoSearchExtra && app.__edoSearchExtra()[0][0]) || []).forEach(p => { if(p && p.bus){ const k = p.name + '@' + (+p.lat).toFixed(4) + ',' + (+p.lng).toFixed(4); if(!seen.has(k)){ seen.add(k); out.push({ name:p.name, lat:+p.lat, lng:+p.lng, e:'🚏', bus:p.bus }); } } }); }catch(e){}
     FERRIES.forEach(f => out.push(f));
+    try{ if(!famOn()) (await pachinkoList()).forEach(p => out.push({ e:'🎰', name:p.name, lat:p.lat, lng:p.lng, pachinko:p })); }catch(e){}   // パチンコ店（白枠・入店でパチンコ）
     greenwayEnds().forEach(g => out.push({ e:'🏞️', name:g.name, lat:g.lat, lng:g.lng, gwId:g.id }));   // 緑道の端（双六と同じ・自転車ミニゲームで反対側へ）
     POI_ALL = out; BUS_ALL = out.filter(p => p.e === '🚏' && p.bus && p.bus.kei && p.bus.kei.length);
     return POI_ALL;
@@ -1791,7 +1801,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   const waraCur = () => WARA_IT[Math.min(S.wara ? S.wara.i : 0, WARA_IT.length - 1)];
   const waraAr = j => WARA_AR[WARA[j][0]];
   // 本編の章が、いまのわらしべの地域を通りすぎた（飛ばした）
-  const waraSkipped = () => waraOn() && S.ch > waraAr(S.wara.i).t;
+  const waraSkipped = () => waraOn() && waraLap() < 2 && S.ch > waraAr(S.wara.i).t;
   // わらしべの人は、道の上に立っています（道のデータが来たら、近くの道に寄せます）
   const WSNAP = {};
   function waraPos(j){
@@ -1830,7 +1840,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(!waraOn()) return [];
     const i = S.wara.i, a = WARA[i][0];
     if(waraSkipped()) return [i];
-    if(S.ch < WARA_AR[a].f) return [];   // 本編がまだこの地域に来ていない
+    if(waraLap() < 2 && S.ch < WARA_AR[a].f) return [];   // 本編がまだこの地域に来ていない
     const out = [i];
     if(i === 0) return out;   // はじめは水を求める人だけ（ほかの人は、水を渡したあとに出ます）
     for(let j = i + 1; j < WARA.length && WARA[j][0] === a; j++) out.push(j);
@@ -1854,7 +1864,12 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         S.wara.i++; S.helped++; badgeHelp();
         const got = WARA_IT[S.wara.i], gv = addRecog(ar, 5), sl = statLine([stat(S.wara.i % 2 ? 'luck' : 'wealth', 1)]);
         let ex = '';
-        if(S.wara.i === WARA.length) ex = '<h3>🎉 1本の水から始まった、50の奇蹟！</h3>' + giveShinko(3) + giveLottery(10, 0);
+        if(S.wara.i === WARA.length){
+          const L = waraLap() + 1;
+          ex = '<h3>🎉 1本の水から始まった、50の奇蹟！</h3>' + giveShinko(3) + giveLottery(10, 0) + '<p>🔁 <b>' + L + '周目</b>がはじまります！ 江戸川区のどこでも、困っている人に出会えます（認知度 ＋' + (L * 10) + '%）。</p>';
+          // 2周目へ（いままでの品の履歴は、マイページに最大50件まで残ります）
+          S.wara.lap = L; S.wara.i = 0; S.waraStart = null; Object.keys(WSNAP).forEach(k => delete WSNAP[k]);
+        }
         else if(S.wara.i % 10 === 0) ex = giveShinko(1);
         const nx = waraOn() && WARA[S.wara.i][0] === w[0] ? '<p>このあたりに、まだ困っている人がいるみたい。</p>' : '';
         save(); hud(); BUILT_AT = null; rebuild(true); drawMini();
@@ -1893,7 +1908,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     else { const q = Math.random(); role = S.hint < 3 && q < .38 ? 'hint' : q < .53 ? 'sick' : q < .70 ? 'errand' : q < .80 && !S.coupon ? 'secret' : 'chat'; }
     // ときどき、ミニゲームに誘う人（🤡Ｑィーズ・🥸知っとり先生・🤖KaKuゲート・🥳ジュゲーム）
     let juge = null;
-    if(Math.random() < (window.__EQ_MGP != null ? window.__EQ_MGP : .22)){ juge = jugeGame(S.pos); const c = ['quiz', 'shiri', 'fight'].concat(juge ? ['juge', 'juge'] : []); role = c[Math.floor(Math.random() * c.length)]; if(role !== 'juge') juge = null; }
+    if(Math.random() < (window.__EQ_MGP != null ? window.__EQ_MGP : .22)){ juge = jugeGame(S.pos); const c = ['quiz', 'shiri', 'fight'].concat(juge ? ['juge', 'juge'] : [], nearRiver(S.pos) ? ['canoe', 'canoe'] : []); role = c[Math.floor(Math.random() * c.length)]; if(role !== 'juge') juge = null; }
     const x = { id:'e' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), lat:S.pos.lat, lng:S.pos.lng, face:MG_PEOPLE[role] ? MG_PEOPLE[role].face : WALKERS[Math.floor(Math.random() * WALKERS.length)], role, juge, seed:Math.floor(Math.random() * 1e6) };
     const k = (role === 'errand' || role === 'sick') ? 'pergola' : pickScene();   // 困りごとの人は、パーゴラの公園で
     SCENE = { img:sceneImg(k), face:x.face, x:30 + Math.round(Math.random() * 40), name:SCENES[k] };
@@ -2047,6 +2062,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(p.e === '⛴️') return ferryMenu(p);
     if(p.e === '🏞️' && p.gwId) return greenwayRide(p);
     if(p.e === '⛩️') return goshuinAsk(p);
+    if(p.e === '🎰' && p.pachinko) return modal('<p>🎰 <b>' + esc(p.name) + '</b></p><p>お店に入って、パチンコで遊んでいきますか？</p><div class="eq-row2"><button type="button" class="btn" id="eq-yes">入店する</button><button type="button" class="btn sec" id="eq-no">やめる</button></div>', b => { b.querySelector('#eq-no').onclick = unmodal; b.querySelector('#eq-yes').onclick = () => { unmodal(); playMini('pachinko', { place:p.pachinko }); }; });
     modal('<p>' + p.e + ' <b>' + esc(p.name) + '</b></p><p style="color:#475569;font-size:13px">（いまは特に用事はないようだ）</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
   }
   // 用事の「届ける」：本人の近くに行くと渡せます
@@ -2089,7 +2105,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // ===================== 双六のミニゲームを、クエストから遊びます =====================
   //   本番のプレーヤー（me）で遊ぶので、所持金・バッジ・ランキングは双六と同じように増えます（双六の番は進めません）
   const MG = { quiz:['🧠', '江戸川クイズ'], shiritori:['🔤', 'しりとり'], fight:['🥊', '江戸川街道 闘魂ロード'], bus:['🚌', '江戸川GoGoバス乗車'], train:['🚃', '電車シミュレーター'],
-    bicycle:['🚴', '爆走！親水緑道SeSeラギー'], clinic:['🏥', '江戸川診療所'], mart:['🛒', 'Edogawaマート'], delivery:['🛵', '出前バイク配達'], wheel:['🎡', 'ダイヤと花の大観覧車'], bowling:['🎳', '江戸川ボーリング部'],
+    bicycle:['🚴', '爆走！親水緑道SeSeラギー'], clinic:['🏥', '江戸川診療所'], mart:['🛒', 'Edogawaマート'], delivery:['🛵', '出前バイク配達'], canoe:['🚣', '左近川カヌー'], pachinko:['🎰', 'CR EDOGAWA フィーバー'], kanken:['✍️', '漢字書き取り'], wheel:['🎡', 'ダイヤと花の大観覧車'], bowling:['🎳', '江戸川ボーリング部'],
     boat:['🚤', '江戸川競艇'], tower:['🏗', '増築船堀タワー'], kingyo:['🐟', '江戸川金魚すくい'], fishing:['🎣', 'えどがわ釣りスポット'], toilet:['🚻', '公園トイレ脱出大作戦'], lunch:['🍱', 'えどがわ給食当番'] };
   const MG_PRIZE = 1000, MG_RECOG = 3;   // クエストからの参加賞（ゲームの賞金とは別に）
   let MG_ON = false;
@@ -2130,8 +2146,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       app.finishTurn = app.finishTurnContinue = app.finishMiniGameTurn = app.continueAfterGoalAmida = () => end();
       app.startGoalAmida = () => end();
       app.panToCurrentPlayer = () => {}; app.teleportPlayer = () => Promise.resolve();
-      if(k === 'quiz') app.speechEnabled = false;   // クイズはしゃべらずに
-      if(/^(fight|shiritori|fishing|bicycle)$/.test(k)) app.__edoMiniTesting = true;   // 双六の「解放前」の制限をこえて遊べるように（双六の番の外なので）
+      if(/^(fight|shiritori|fishing|bicycle|pachinko)$/.test(k)) app.__edoMiniTesting = true;   // 双六の「解放前」の制限をこえて遊べるように（双六の番の外なので）
       safe = setTimeout(() => end(), 15 * 60 * 1000);
       try{
         let r;
@@ -2139,6 +2154,16 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         else if(k === 'fight') r = app.startFightGame(p, cpuOpp(o.oppName || 'KaKuゲート', o.oppFace || '🤖'), () => end(), 'same');
         else if(k === 'shiritori') r = app.startShiritoriGame(p, cpuOpp(o.oppName || '知っとり先生', o.oppFace || '🥸'), () => end(), 'same');
         else if(k === 'fishing') r = app.startFishingGame(p, o.spot || { name:'江戸川の釣りスポット', lat:S.pos.lat, lng:S.pos.lng });
+        else if(k === 'pachinko') r = app.startPachinkoGame(p, o.place || { name:'パチンコ店', lat:S.pos.lat, lng:S.pos.lng });
+        else if(k === 'canoe'){
+          r = app.openRegionalMiniGame('canoe', p);
+          // いっしょに漕ぐのは、🤠力又一太郎と、ランダムの2人
+          const NM = ['カッパ先輩', 'ボート部長', '川風さん', 'しぶき姉さん', '水面くん', 'オールさん', '土手の主', '江戸川っ子'], FC = ['🧑‍🦰', '👩‍🦱', '🧔', '👱‍♀️', '🧑‍🦳', '👨‍🦲', '🧕', '👲'];
+          const pick = n => { const a = NM.slice().sort(() => Math.random() - .5), b = FC.slice().sort(() => Math.random() - .5); return Array.from({ length:n }, (_, i) => ({ name:a[i], avatar:b[i] })); };
+          const rs = pick(2), ps = [{ id:p.id, name:p.name, avatar:(app.avatarPlain ? app.avatarPlain(p.avatar) : p.avatar) || '🚣‍♂️', isCpu:false, money:Number(p.money) || 0 }, { id:91, name:o.oppName || '力又一太郎', avatar:o.oppFace || '🤠', isCpu:true, money:1e6 }].concat(rs.map((x, i) => ({ id:92 + i, name:x.name, avatar:x.avatar, isCpu:true, money:1e6 })));
+          const post = () => { try{ const fr = document.getElementById('regional-mini-frame'); fr && fr.contentWindow && fr.contentWindow.postMessage({ type:'EDOGAWA_SET_CANOE_PLAYERS', playerId:p.id, players:ps }, '*'); }catch(e){} };
+          [500, 900, 1500, 2500, 4000].forEach(ms => setTimeout(() => { if(!done) post(); }, ms));
+        }
         else if(k === 'boat'){ Promise.resolve(app.startBoatRaceEvent(p)).then(v => { if(v === false) end(); }).catch(() => end()); r = true; }
         else if(k === 'bicycle') r = window.__EDOGAWA_V170 && window.__EDOGAWA_V170.start(o.id);
         else { if(k === 'bowling') window.__EDOGAWA_BOWLING_VENUE = o.venue || 'gigo'; r = app.openRegionalMiniGame(k, p); }
@@ -2256,16 +2281,18 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     { k:'kingyo', n:'一之江', p:{ lat:35.6862, lng:139.8828 }, r:650 },
     { k:'kingyo', n:'春江町', p:{ lat:35.6815, lng:139.8840 }, r:600 }
   ];
+  const nearRiver = x => BOAT_EDOGAWA.concat(FERRY_LINES.W.path.map(q => ({ lat:q[0], lng:q[1] }))).some(q => dist(x, q) < 350);
   function jugeGame(x){
     const a = JUGE_AT.find(o => dist(x, o.p) <= o.r); if(a) return a;
-    const riv = BOAT_EDOGAWA.concat(FERRY_LINES.W.path.map(q => ({ lat:q[0], lng:q[1] })));
-    if(riv.some(q => dist(x, q) < 350)) return { k:'fishing', n:'川沿い' };
+    if(nearRiver(x)) return { k:'fishing', n:'川沿い' };
     const P = POI_ALL || [];
     if(P.some(q => (q.e === '⛲️' || q.e === '🛝') && dist(q, x) < 120)) return { k:'toilet', n:'公園' };
-    if(P.some(q => q.e === '🏫' && dist(q, x) < 150)) return { k:'lunch', n:'学校' };
+    // 学校：保育園・幼稚園・小学校は給食、中学・高校・大学は漢字書き取り
+    const sc = P.filter(q => dist(q, x) < 150 && (q.e === '🏫' || /保育|幼稚園|こども園|小学校|中学|高校|高等学校|大学|学園/.test(q.name))).sort((a, b) => dist(a, x) - dist(b, x))[0];
+    if(sc){ if(/中学|高校|高等学校|大学|高専|中等教育/.test(sc.name)) return { k:'kanken', n:'学校' }; return { k:'lunch', n:/保育|幼稚園|こども園/.test(sc.name) ? '保育園・幼稚園' : '小学校' }; }
     return null;
   }
-  const MG_PEOPLE = { quiz:{ face:'🤡', name:'Ｑィーズ', lead:'🤡 「Ｑィーズ」があらわれた！' }, shiri:{ face:'🥸', name:'知っとり先生', lead:'🥸 「知っとり先生」があらわれた！' }, fight:{ face:'🤖', name:'KaKuゲート', lead:'🤖 「KaKuゲート」があらわれた！' }, juge:{ face:'🥳', name:'ジュゲーム', lead:'🥳 「ジュゲーム」があらわれた！' } };
+  const MG_PEOPLE = { quiz:{ face:'🤡', name:'Ｑィーズ', lead:'🤡 「Ｑィーズ」があらわれた！' }, shiri:{ face:'🥸', name:'知っとり先生', lead:'🥸 「知っとり先生」があらわれた！' }, fight:{ face:'🤖', name:'KaKuゲート', lead:'🤖 「KaKuゲート」があらわれた！' }, juge:{ face:'🥳', name:'ジュゲーム', lead:'🥳 「ジュゲーム」があらわれた！' }, canoe:{ face:'🤠', name:'力又一太郎', lead:'🤠 「力又一太郎」があらわれた！' } };
   function mgTalk(x){
     S.seen[x.id] = 1; save();
     const P = MG_PEOPLE[x.role], say = (line, yesTxt, k, o) => modal('<div class="say"><i>' + P.face + '</i><p><b>' + esc(P.name) + '</b><br>' + line + '</p></div><button type="button" class="btn" id="eq-yes">' + yesTxt + '</button><button type="button" class="btn sec" id="eq-no">キャンセル</button>', b => {
@@ -2275,6 +2302,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(x.role === 'quiz') return say('「江戸川クイズの時間だよ～！ ぜんぶ分かるかな？」', '挑戦！', 'quiz');
     if(x.role === 'shiri') return say('「しりとりで勝負しましょう♫」', '勝負！', 'shiritori', { oppName:P.name, oppFace:P.face });
     if(x.role === 'fight') return say('「カクトウゲーム de タイセンセヨ！」', '対戦！', 'fight', { oppName:P.name, oppFace:P.face });
+    if(x.role === 'canoe') return say('「おう、そこの！ 川に来たなら、カヌーで勝負といこうじゃねえか！」', '勝負！', 'canoe', { oppName:P.name, oppFace:P.face });
     const j = x.juge || jugeGame(x) || { k:'toilet', n:'公園' }, mg = MG[j.k];
     return say('「ジュゲーム ジュゲーム……' + esc(j.n) + 'に来たなら、' + mg[0] + esc(mg[1]) + 'で遊んでいかない？」', '遊ぶ！', j.k, { venue:j.venue });
   }
@@ -2434,7 +2462,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function myPage(){
     if(blocked()) return;
     const f = fortune(), r7 = S.recog7 || {};
-    const hist = []; for(let k = (S.wara ? Math.min(S.wara.i, WARA_IT.length - 1) : 0); k >= 0; k--){ const it = WARA_IT[k]; hist.push('<p>' + it[0] + ' ' + esc(it[1]) + '<small>' + (k === 0 ? 'はじめに持っていた品' : esc(WARA_AR[WARA[k - 1][0]].n) + ' ' + WARA[k - 1][5] + 'から') + '</small></p>'); }
+    const hist = [], LP = waraLap();   // 新しい順に最大50件（2周目からは前の周の品が古い順に消えていきます）
+    for(let lp = LP; lp >= 1 && hist.length < 50; lp--) for(let k = lp === LP ? (S.wara ? Math.min(S.wara.i, WARA_IT.length - 1) : 0) : WARA_IT.length - 1; k >= 0 && hist.length < 50; k--){ const it = WARA_IT[k]; hist.push('<p>' + it[0] + ' ' + esc(it[1]) + '<small>' + (LP > 1 ? lp + '周目・' : '') + (k === 0 ? 'はじめに持っていた品' : esc(WARA_AR[WARA[k - 1][0]].n) + ' ' + WARA[k - 1][5] + 'から') + '</small></p>'); }
     modal('<button type="button" class="eq-mx" id="eq-mx" aria-label="閉じる">✕</button><div class="sub">👤 マイページ' + (f && f.dir ? '<button type="button" class="eq-ftb" id="eq-ftb">🧭 ラッキー方角：' + esc(f.dir) + '</button>' : '') + '</div>' +
       (() => { const st = (me() || {}).stats || {}, v = k => Math.round(Number(st[k]) || 0), c = (k, lb) => '<span>' + lb + '：<b>' + v(k) + '</b></span>';
         return '<div class="eq-mps"><div class="m"><small>💴 所持金</small><b>￥' + Math.round(money()).toLocaleString() + '</b></div><div class="s">' + c('intelligence', '知力') + c('stamina', '体力') + c('wealth', '財力') + c('luck', '運\u3000') + '</div></div>'; })() + '<div class="eq-mp"><div class="wl" id="eq-mp-wl">' + hist.join('') + '</div><div><div class="st"><span>🧭' + S.hint + '/3</span><span>🤝' + S.helped + '</span></div><div class="ar7" id="eq-mp-ar"><img src="https://shulavan.github.io/img/area.png" alt="江戸川区の地区">' + Object.keys(AREA7).map(k => '<i style="left:' + AREA7[k][1] + '%;top:' + AREA7[k][2] + '%">' + (r7[k] || 0) + '</i>').join('') + '<div class="tot">認知<b>' + RECOG_ALL().toLocaleString() + '</b></div></div></div></div>' +
