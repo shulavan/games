@@ -1367,26 +1367,11 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
 
   // ---------- 施設（双六と同じアイコン）と町の人 ----------
-  // 宝くじ売り場（江戸川区内・宝くじ公式サイト／NAVITIME などの情報。経度のわからない「小岩チャンスセンター」は入れていません）
-  const LOTTO_SHOPS = [
-    ['小岩駅南口売場', 35.733108, 139.881863],
-    ['ドリームショップ南小岩店', 35.724235, 139.889084],
-    ['ドリームショップ 上一色', 35.723307, 139.873853],
-    ['サミットストア西小岩 大黒天宝くじ', 35.740739, 139.877132],
-    ['京葉交差点宝くじセンター（有限会社吉田商店）', 35.703076, 139.867822],
-    ['瑞江チャンスセンター', 35.692941, 139.896771],
-    ['篠崎チャンスセンター', 35.706403, 139.903697],
-    ['船堀チャンスセンター', 35.685053, 139.862967],
-    ['宝くじロトハウス 葛西駅メトロセンター店', 35.663486, 139.872428],
-    ['ドリームショップ共栄橋店', 35.66764, 139.871708],
-    ['宝くじロトショップ 西葛西店', 35.668281, 139.861139],
-    ['アリオ葛西チャンスセンター', 35.652266, 139.880949],
-    ['島忠ホームズ葛西 大黒天宝くじ', 35.653634, 139.8833],
-    ['みずほ銀行 小松川支店', 35.69805, 139.868802],
-    ['みずほ銀行 平井支店', 35.706089, 139.843153],
-    ['みずほ銀行 小岩支店', 35.729684, 139.881757],
-    ['みずほ銀行 西葛西支店', 35.664943, 139.859971]
-  ];
+  // 宝くじ売り場：data/edogawa-places.json の「lottery」（双六と同じ読み込み口 lottery.json から）
+  async function lottoList(){
+    try{ const j = await (await fetch('https://shulavan.github.io/data/lottery.json', { cache:'no-cache' })).json();
+      return (Array.isArray(j) ? j : []).map(p => ({ name:String(p.店舗名 || '').trim(), lat:Number(p.緯度), lng:Number(p.経度), kind:p.種類 || '' })).filter(p => p.name && isFinite(p.lat) && isFinite(p.lng)); }catch(e){ return []; }
+  }
   let POI_ALL = null, BUS_ALL = null;
   const famOn = () => { try{ return app.familyMode ? !!app.familyMode() : localStorage.getItem('edogawa_family_mode_v1') === 'on'; }catch(e){ return false; } };
   async function pachinkoList(){
@@ -1411,7 +1396,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     }catch(e){}
     try{ ((app.__edoSearchExtra && app.__edoSearchExtra()[0][0]) || []).forEach(p => { if(p && p.bus){ const k = p.name + '@' + (+p.lat).toFixed(4) + ',' + (+p.lng).toFixed(4); if(!seen.has(k)){ seen.add(k); out.push({ name:p.name, lat:+p.lat, lng:+p.lng, e:'🚏', bus:p.bus }); } } }); }catch(e){}
     FERRIES.forEach(f => out.push(f));
-    LOTTO_SHOPS.forEach(([name, lat, lng]) => out.push({ e:'🎫', name, lat, lng, lotto:true }));   // 宝くじ売り場（赤枠・宝くじ売り場ミニゲーム）
+    try{ (await lottoList()).forEach(p => out.push({ e:'🎫', name:p.name, lat:p.lat, lng:p.lng, lotto:true })); }catch(e){}   // 宝くじ売り場（赤枠・宝くじ売り場ミニゲーム）
     try{ if(!famOn()) (await pachinkoList()).forEach(p => out.push({ e:'🎰', name:p.name, lat:p.lat, lng:p.lng, pachinko:p })); }catch(e){}   // パチンコ店（白枠・入店でパチンコ）
     greenwayEnds().forEach(g => out.push({ e:'🏞️', name:g.name, lat:g.lat, lng:g.lng, gwId:g.id }));   // 緑道の端（双六と同じ・自転車ミニゲームで反対側へ）
     POI_ALL = out; BUS_ALL = out.filter(p => p.e === '🚏' && p.bus && p.bus.kei && p.bus.kei.length);
