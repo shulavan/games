@@ -1367,6 +1367,26 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
 
   // ---------- 施設（双六と同じアイコン）と町の人 ----------
+  // 宝くじ売り場（江戸川区内・宝くじ公式サイト／NAVITIME などの情報。経度のわからない「小岩チャンスセンター」は入れていません）
+  const LOTTO_SHOPS = [
+    ['小岩駅南口売場', 35.733108, 139.881863],
+    ['ドリームショップ南小岩店', 35.724235, 139.889084],
+    ['ドリームショップ 上一色', 35.723307, 139.873853],
+    ['サミットストア西小岩 大黒天宝くじ', 35.740739, 139.877132],
+    ['京葉交差点宝くじセンター（有限会社吉田商店）', 35.703076, 139.867822],
+    ['瑞江チャンスセンター', 35.692941, 139.896771],
+    ['篠崎チャンスセンター', 35.706403, 139.903697],
+    ['船堀チャンスセンター', 35.685053, 139.862967],
+    ['宝くじロトハウス 葛西駅メトロセンター店', 35.663486, 139.872428],
+    ['ドリームショップ共栄橋店', 35.66764, 139.871708],
+    ['宝くじロトショップ 西葛西店', 35.668281, 139.861139],
+    ['アリオ葛西チャンスセンター', 35.652266, 139.880949],
+    ['島忠ホームズ葛西 大黒天宝くじ', 35.653634, 139.8833],
+    ['みずほ銀行 小松川支店', 35.69805, 139.868802],
+    ['みずほ銀行 平井支店', 35.706089, 139.843153],
+    ['みずほ銀行 小岩支店', 35.729684, 139.881757],
+    ['みずほ銀行 西葛西支店', 35.664943, 139.859971]
+  ];
   let POI_ALL = null, BUS_ALL = null;
   const famOn = () => { try{ return app.familyMode ? !!app.familyMode() : localStorage.getItem('edogawa_family_mode_v1') === 'on'; }catch(e){ return false; } };
   async function pachinkoList(){
@@ -1391,6 +1411,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     }catch(e){}
     try{ ((app.__edoSearchExtra && app.__edoSearchExtra()[0][0]) || []).forEach(p => { if(p && p.bus){ const k = p.name + '@' + (+p.lat).toFixed(4) + ',' + (+p.lng).toFixed(4); if(!seen.has(k)){ seen.add(k); out.push({ name:p.name, lat:+p.lat, lng:+p.lng, e:'🚏', bus:p.bus }); } } }); }catch(e){}
     FERRIES.forEach(f => out.push(f));
+    LOTTO_SHOPS.forEach(([name, lat, lng]) => out.push({ e:'🎫', name, lat, lng, lotto:true }));   // 宝くじ売り場（赤枠・宝くじ売り場ミニゲーム）
     try{ if(!famOn()) (await pachinkoList()).forEach(p => out.push({ e:'🎰', name:p.name, lat:p.lat, lng:p.lng, pachinko:p })); }catch(e){}   // パチンコ店（白枠・入店でパチンコ）
     greenwayEnds().forEach(g => out.push({ e:'🏞️', name:g.name, lat:g.lat, lng:g.lng, gwId:g.id }));   // 緑道の端（双六と同じ・自転車ミニゲームで反対側へ）
     POI_ALL = out; BUS_ALL = out.filter(p => p.e === '🚏' && p.bus && p.bus.kei && p.bus.kei.length);
@@ -1474,7 +1495,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // 押せる枠の色：赤＝乗りもの（駅・バス停）・ミニイベントの施設・目的地／オレンジ＝話しかける／白＝ほかの施設（見るだけ）
   // いまの用事の行き先のお店・病院か（お使いは買うまで同じ種類のお店すべて。買ったあとは赤くしません）
   const taskHot = p => { const t = S.task; if(!t || t.kind !== p.e) return false; return t.type === 'escort' ? t.name === p.name : t.type === 'errand' && t.step === 'buy'; };
-  const isHot = p => p.e === '🚉' || p.e === '⛴️' || (p.e === '🚏' && p.bus) || p.e === '♨️' || (p.e === '🏞️' && p.gwId) || gsOk(p) || taskHot(p) || (S.coupon && S.coupon.name === p.name);
+  const isHot = p => p.e === '🚉' || p.e === '⛴️' || (p.e === '🚏' && p.bus) || p.e === '♨️' || (p.e === '🏞️' && p.gwId) || gsOk(p) || (!famOn() && (p.lotto || isBoatRace(p))) || taskHot(p) || (S.coupon && S.coupon.name === p.name);
   // 着いたかどうか：道から奥まった建物（道から遠い施設・目的地）は、いちばん近い道の地点まで来たら着いたことに
   const SNAPD = new Map();
   function snapInfo(p){
@@ -1504,13 +1525,14 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     let best = null;
     const take = c => { if(!best || c.pri > best.pri || (c.pri === best.pri && c.d < best.d)) best = c; };
     PEOPLE_NOW.forEach(x => { const d = dist(x, S.pos); if(d < 30 && !S.seen[x.id]) take({ pri:2, d, cls:'talk', t:x.face + ' 話しかける', f:() => talk(x) }); });
-    POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 55 || (isHot(p) && atPlace(p, 55))){ const h = isHot(p); take({ pri:h ? 3 : 1, d, cls:h ? 'hot' : '', t:p.e + ' ' + p.name + (h ? (p.e === '🚉' ? '（電車に乗る）' : p.e === '🚏' ? '（バスに乗る）' : p.e === '⛴️' ? '（船に乗る）' : p.e === '⛩️' ? '（御朱印）' : p.gwId ? '（自転車で走る）' : '') : ''), f:() => tapPoi(p) }); } });
+    POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 55 || (isHot(p) && atPlace(p, 55))){ const h = isHot(p); take({ pri:h ? 3 : 1, d, cls:h ? 'hot' : '', t:p.e + ' ' + p.name + (h ? (p.e === '🚉' ? '（電車に乗る）' : p.e === '🚏' ? '（バスに乗る）' : p.e === '⛴️' ? '（船に乗る）' : p.e === '⛩️' ? '（御朱印）' : p.gwId ? '（自転車で走る）' : p.lotto ? '（宝くじ売り場）' : isBoatRace(p) ? '（競艇）' : '') : ''), f:() => tapPoi(p) }); } });
     WARA_M.forEach(m => { const d = dist(m.p, S.pos); if(atPlace(m.p, 55)) take({ pri:m.j === S.wara.i ? 7 : 6, d, cls:'hot', t:WARA[m.j][5] + ' 話しかける', f:() => waraTalk(m.j) }); });
     const tk = S.task;
     if(tk && tk.type === 'escort' && atPlace(tk.at, 45)) take({ pri:8, d:0, cls:'hot', t:'🏥 ' + tk.who + 'を' + tk.name + 'へ（到着）', f:() => finishTask() });
     if(tk && tk.type === 'errand' && tk.step === 'bring' && atPlace(tk.home, 40)) take({ pri:8, d:0, cls:'hot', t:'📦 ' + tk.who + 'に' + tk.what + 'を渡す', f:() => errandCheck() });
     const c = CH[S.ch];
     if(atPlace(c.to, 70) && (S.found || S.hint >= 1)) take({ pri:9, d:0, cls:'hot', t:'🏁 ' + c.to.name + 'に入る', f:() => arrive() });
+    if(S.lot && S.lot.ph === 'draw') take({ pri:10, d:0, cls:'hot', t:'🎊 宝くじ抽選会が開催中', f:() => lottoDraw() });   // どこにいても出します
     NEAR = best;
     n.classList.remove('hot', 'talk');
     if(best){ n.textContent = best.t; if(best.cls) n.classList.add(best.cls); n.classList.add('show'); } else n.classList.remove('show');
@@ -1912,6 +1934,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const x = { id:'e' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), lat:S.pos.lat, lng:S.pos.lng, face:MG_PEOPLE[role] ? MG_PEOPLE[role].face : WALKERS[Math.floor(Math.random() * WALKERS.length)], role, juge, seed:Math.floor(Math.random() * 1e6) };
     const k = (role === 'errand' || role === 'sick') ? 'pergola' : pickScene();   // 困りごとの人は、パーゴラの公園で
     SCENE = { img:sceneImg(k), face:x.face, x:30 + Math.round(Math.random() * 40), name:SCENES[k] };
+    lotCount();   // 宝くじ：会った住民の数
     const f = $('eq-flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
     setTimeout(() => {
       modal('<p class="lead">' + esc(MG_PEOPLE[role] ? MG_PEOPLE[role].lead : LEAD[role]) + '<br>話しかけてみますか？</p><button type="button" class="btn" id="eq-yes">はい</button><button type="button" class="btn sec" id="eq-no">いいえ</button>', b => {
@@ -2062,6 +2085,11 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(p.e === '⛴️') return ferryMenu(p);
     if(p.e === '🏞️' && p.gwId) return greenwayRide(p);
     if(p.e === '⛩️') return goshuinAsk(p);
+    if(p.lotto && !famOn()) return lottoShop(p);
+    if(isBoatRace(p) && !famOn()){
+      SCENE = { img:'https://shulavan.github.io/img/quest/ch-boat.svg', face:'', x:50 };   // ボートレース江戸川の絵（第七章と同じ）
+      return modal('<p>🚤 <b>' + esc(p.name) + '</b></p><p>ボートレース江戸川。舟券を買って、レースを見ていきますか？</p><div class="eq-row2"><button type="button" class="btn" id="eq-yes">競艇で遊ぶ</button><button type="button" class="btn sec" id="eq-no">やめる</button></div>', b => { b.querySelector('#eq-no').onclick = unmodal; b.querySelector('#eq-yes').onclick = () => { unmodal(); playMini('boat'); }; });
+    }
     if(p.e === '🎰' && p.pachinko) return modal('<p>🎰 <b>' + esc(p.name) + '</b></p><p>お店に入って、パチンコで遊んでいきますか？</p><div class="eq-row2"><button type="button" class="btn" id="eq-yes">入店する</button><button type="button" class="btn sec" id="eq-no">やめる</button></div>', b => { b.querySelector('#eq-no').onclick = unmodal; b.querySelector('#eq-yes').onclick = () => { unmodal(); playMini('pachinko', { place:p.pachinko }); }; });
     modal('<p>' + p.e + ' <b>' + esc(p.name) + '</b></p><p style="color:#475569;font-size:13px">（いまは特に用事はないようだ）</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
   }
@@ -2105,7 +2133,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // ===================== 双六のミニゲームを、クエストから遊びます =====================
   //   本番のプレーヤー（me）で遊ぶので、所持金・バッジ・ランキングは双六と同じように増えます（双六の番は進めません）
   const MG = { quiz:['🧠', '江戸川クイズ'], shiritori:['🔤', 'しりとり'], fight:['🥊', '江戸川街道 闘魂ロード'], bus:['🚌', '江戸川GoGoバス乗車'], train:['🚃', '電車シミュレーター'],
-    bicycle:['🚴', '爆走！親水緑道SeSeラギー'], clinic:['🏥', '江戸川診療所'], mart:['🛒', 'Edogawaマート'], delivery:['🛵', '出前バイク配達'], canoe:['🚣', '左近川カヌー'], pachinko:['🎰', 'CR EDOGAWA フィーバー'], kanken:['✍️', '漢字書き取り'], wheel:['🎡', 'ダイヤと花の大観覧車'], bowling:['🎳', '江戸川ボーリング部'],
+    bicycle:['🚴', '爆走！親水緑道SeSeラギー'], clinic:['🏥', '江戸川診療所'], mart:['🛒', 'Edogawaマート'], delivery:['🛵', '出前バイク配達'], canoe:['🚣', '左近川カヌー'], lottery_shop:['🎫', '江戸川ジャンボ宝くじ 売り場'], lottery_draw:['🎊', '江戸川ジャンボ宝くじ 抽選会'], pachinko:['🎰', 'CR EDOGAWA フィーバー'], kanken:['✍️', '漢字書き取り'], wheel:['🎡', 'ダイヤと花の大観覧車'], bowling:['🎳', '江戸川ボーリング部'],
     boat:['🚤', '江戸川競艇'], tower:['🏗', '増築船堀タワー'], kingyo:['🐟', '江戸川金魚すくい'], fishing:['🎣', 'えどがわ釣りスポット'], toilet:['🚻', '公園トイレ脱出大作戦'], lunch:['🍱', 'えどがわ給食当番'] };
   const MG_PRIZE = 1000, MG_RECOG = 3;   // クエストからの参加賞（ゲームの賞金とは別に）
   let MG_ON = false;
@@ -2154,6 +2182,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         else if(k === 'fight') r = app.startFightGame(p, cpuOpp(o.oppName || 'KaKuゲート', o.oppFace || '🤖'), () => end(), 'same');
         else if(k === 'shiritori') r = app.startShiritoriGame(p, cpuOpp(o.oppName || '知っとり先生', o.oppFace || '🥸'), () => end(), 'same');
         else if(k === 'fishing') r = app.startFishingGame(p, o.spot || { name:'江戸川の釣りスポット', lat:S.pos.lat, lng:S.pos.lng });
+        else if(k === 'lottery_shop' || k === 'lottery_draw') r = app.startLotteryGame(p, k === 'lottery_draw' ? 'draw' : 'shop', () => end());
         else if(k === 'pachinko') r = app.startPachinkoGame(p, o.place || { name:'パチンコ店', lat:S.pos.lat, lng:S.pos.lng });
         else if(k === 'canoe'){
           r = app.openRegionalMiniGame('canoe', p);
@@ -2180,11 +2209,32 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(r.practice) html += '<p>（双六の保存データがないため、練習として遊びました）</p>';
     else {
       earn(MG_PRIZE); const gv = addRecog(ar, MG_RECOG); save(); hud();
-      html += (r.gain ? '<p>💴 ゲームの賞金 ' + (r.gain > 0 ? '＋' : '') + esc(yen(r.gain)) + '</p>' : '') + '<p>🎮 参加賞 ＋' + MG_PRIZE.toLocaleString() + '円・認知度（' + esc(AREA_NAME[ar]) + '）' + rtxt(gv) + '</p>';
+      html += (r.gain ? '<p>💴 ' + (r.gain > 0 ? 'ゲームの賞金 ＋' : '所持金 －') + Math.abs(r.gain).toLocaleString() + '円</p>' : '') + '<p>🎮 参加賞 ＋' + MG_PRIZE.toLocaleString() + '円・認知度（' + esc(AREA_NAME[ar]) + '）' + rtxt(gv) + '</p>';
     }
     await new Promise(res => modal(html + '<button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = () => { unmodal(); res(); }));
     nearCheck();
     return r;
+  }
+  // 宝くじ：売り場で買う → 住民に20人会うと抽選会 → 抽選会のあと、住民に20人会うまでは次を買えません
+  const LOT_N = 20;
+  const lotTickets = () => { try{ const p = me(); if(!p || !app.lotteryStore) return 0; const st = app.lotteryStore(p) || {}; return (Array.isArray(st.tickets) ? st.tickets.length : 0) + (Number(st.renban) || 0) * 0; }catch(e){ return 0; } };
+  async function lottoShop(p){
+    const L = S.lot;
+    if(L && L.ph === 'draw') return modal('<p>🎫 <b>' + esc(p.name) + '</b></p><p>いま「宝くじ抽選会」が開催中！ 先に抽選会へ行こう。</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
+    if(L && (L.ph === 'wait' || L.ph === 'cool')) return modal('<p>🎫 <b>' + esc(p.name) + '</b></p><p>' + (L.ph === 'wait' ? '買った宝くじの抽選会は、町の人にあと <b>' + Math.max(0, LOT_N - (L.n || 0)) + '人</b> 会うと開かれます。' : '次の宝くじは、町の人にあと <b>' + Math.max(0, LOT_N - (L.n || 0)) + '人</b> 会うと買えます。') + '</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
+    const t0 = lotTickets();
+    const r = await playMini('lottery_shop');
+    if(r && !r.practice && lotTickets() > t0){ S.lot = { ph:'wait', n:0 }; save(); toast('🎫 町の人に' + LOT_N + '人会うと、抽選会が開かれます'); }
+  }
+  async function lottoDraw(){
+    const r = await playMini('lottery_draw');
+    if(r){ S.lot = { ph:'cool', n:0 }; save(); nearCheck(); }
+  }
+  function lotCount(){
+    const L = S.lot; if(!L) return;
+    L.n = (L.n || 0) + 1;
+    if(L.n >= LOT_N){ if(L.ph === 'wait'){ S.lot = { ph:'draw', n:0 }; setTimeout(() => toast('🎊 宝くじ抽選会が開催中！'), 1500); } else if(L.ph === 'cool') S.lot = null; }
+    save();
   }
   // 乗りもので「ミニゲームで移動しますか？」
   function askRideMini(txt, yes, no){
@@ -2238,6 +2288,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       return L.find(t => t && t.name === p.name) || L.filter(t => t && isFinite(+t.lat)).map(t => ({ t, d:dist(p, { lat:+t.lat, lng:+t.lng }) })).sort((x, y) => x.d - y.d).filter(x => x.d < 80).map(x => x.t)[0] || null;
     }catch(e){ return null; }
   }
+  const isBoatRace = p => !!p && (p.e === '🚤' || /競艇場|ボートレース江戸川/.test(p.name || ''));
   const gsOk = p => p && p.e === '⛩️' && !!gsTemple(p) && !gsStamped(gsTemple(p).name);
   function goshuinAsk(p){
     const t = gsTemple(p);
@@ -2799,5 +2850,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
