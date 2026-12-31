@@ -634,6 +634,12 @@
 .eq-droning .eq-cards{visibility:hidden}
 #eq-nv-go{left:18px;margin-left:0;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:96px;height:96px;font-size:19px}   /* 小説の「次頁」は、これまでどおり左下 */
 .eq-pet{font-size:26px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));pointer-events:none}
+.eq-pet .pi{display:inline-block}.eq-pet.run .pi{animation:eqpetrun 1.6s ease-in-out}
+@keyframes eqpetrun{0%{transform:translate(0,0)}35%{transform:translate(46px,-18px) scale(.7);opacity:.2}55%{transform:translate(46px,-18px) scale(.7);opacity:0}100%{transform:translate(0,0);opacity:1}}
+.eq-petget{display:flex;justify-content:center;align-items:flex-end;gap:6px;margin:4px 0 6px;line-height:1}
+.eq-petget .p{font-size:54px}.eq-petget .g{font-size:40px;animation:eqpetg .5s ease-out}
+@keyframes eqpetg{from{transform:translateY(-20px) scale(.3);opacity:0}to{transform:none;opacity:1}}
+.eq-petx{text-align:center;font-size:17px}
 .eq-acc{border:2px solid #e879f9;border-radius:18px;background:#0b1224;padding:6px 8px;max-height:62vh;overflow:auto}
 .eq-acc h4{margin:10px 4px 4px;color:#f0abfc;font-size:13px;font-weight:900}
 .eq-acc .it{border-top:1px solid rgba(148,163,184,.25)}
@@ -1489,7 +1495,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       const h = avatarHtml(); if(ME.__h !== h){ ME.getElement().innerHTML = h; ME.__h = h; }
       ME.setLngLat([S.pos.lng, S.pos.lat]);
       // ペット（双六でペットを持っているとき）は、自分の少し後ろをついてきます
-      if(petOn() && !RIDING){ const q = offsetP(S.pos, (S.head || 0) + 140, 9); if(!PET){ const d = document.createElement('div'); d.className = 'eq-pet'; d.textContent = '🐶'; PET = new maplibregl.Marker({ element:d, anchor:'bottom' }).setLngLat([q.lng, q.lat]).addTo(MAP); } else PET.setLngLat([q.lng, q.lat]); }
+      if(petOn() && !RIDING){ const q = offsetP(S.pos, (S.head || 0) + 140, 9); if(!PET){ const d = document.createElement('div'); d.className = 'eq-pet'; d.innerHTML = '<span class="pi">🐶</span>'; PET = new maplibregl.Marker({ element:d, anchor:'bottom' }).setLngLat([q.lng, q.lat]).addTo(MAP); } else PET.setLngLat([q.lng, q.lat]); }
       else if(PET){ PET.remove(); PET = null; }
       try{ MAP.easeTo({ center:[S.pos.lng, S.pos.lat], bearing:S.head || 0, pitch:CAM.pitch, zoom:S.truckOn ? CAM.truck : CAM.walk, duration:ease || 0, easing:t => t }); }catch(e){}
     }
@@ -2130,8 +2136,38 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // 歩いた距離で、ときどき出会います（軽トラ・乗りものの中では出会いません）
   function encounterStep(m){
     if(RIDING || BUSY || NV) return;
+    if(petStep(m)) return;
     S.encAcc = (S.encAcc || 0) + Math.abs(m);
     if(S.encAcc >= ENC_GAP){ S.encAcc = 0; ENC_GAP = 140 + Math.random() * 220; encounter(); }
+  }
+  // ---------- ペット（🐶）：双六・散歩と同じ中身（お金・乗り物・御朱印・アイテム・不動産）を、歩いて約1kmごとに拾ってきます ----------
+  // 中身の決め方と受け取りは双六のペットと共通（app.__edoPetFetch）。もらったものは双六のプレーヤーに入ります
+  let PET_BUSY = false, PET_GAP = 800 + Math.random() * 400;
+  function petStep(m){
+    if(!petOn() || PET_BUSY || !app.__edoPetFetch) return false;
+    S.petAcc = (S.petAcc || 0) + Math.abs(m);
+    if(S.petAcc < PET_GAP || $('eq-md').classList.contains('show')) return false;
+    S.petAcc = 0; PET_GAP = 800 + Math.random() * 400; save();
+    petFetch(); return true;
+  }
+  async function petFetch(){
+    const p = me(); if(!p || PET_BUSY || !app.__edoPetFetch) return null;
+    PET_BUSY = true; holdStop();
+    // ペットがかけていって、もどってきます
+    const el = PET && PET.getElement(); if(el){ el.classList.add('run'); await new Promise(r => setTimeout(r, window.__EQ_FAST ? 5 : 1600)); el.classList.remove('run'); }
+    let r = null;
+    app.__edoPetQuiet = true;
+    try{ r = await app.__edoPetFetch(p); }catch(e){ console.warn('[quest] pet', e); }
+    finally{ app.__edoPetQuiet = false; }
+    try{ app.saveGameState && app.saveGameState(); }catch(e){}
+    PET_BUSY = false;
+    if(!r) return null;
+    footInfo();
+    SCENE = null;
+    modal('<div class="eq-petget"><span class="p">🐶</span><span class="g">' + esc(r.ic) + '</span></div><p class="lead">' + esc(r.t) + '</p><p class="eq-petx"><b>' + esc(r.x) + '</b></p><p style="text-align:center;color:#64748b;font-size:13px">江戸川双六の持ちものに入りました</p><button type="button" class="btn" id="eq-ok">OK</button>', b => {
+      b.querySelector('#eq-ok').onclick = () => { unmodal(); nearCheck(); };
+    });
+    return r;
   }
   function talk(x){
     if(S.seen[x.id]){ return toast(x.face + '「また会ったね！」'); }
@@ -3078,5 +3114,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { sceneHtml, isFace, bag, autoGo, autoStop, auto:() => AUTO, cardTap, giveTicket, cpNear, QBLUES, bgm, lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { petFetch, petStep, sceneHtml, isFace, bag, autoGo, autoStop, auto:() => AUTO, cardTap, giveTicket, cpNear, QBLUES, bgm, lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
