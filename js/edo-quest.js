@@ -675,7 +675,7 @@
 .eq-btns>button{flex:1 1 0;min-width:0;margin-top:0!important;min-height:54px;line-height:1.3;padding:8px 6px!important;font-size:14.5px!important;text-align:center!important;display:flex!important;align-items:center;justify-content:center}
 .eq-scene{position:relative;width:calc(100% + 32px);margin:-16px -16px 10px;aspect-ratio:1/1;overflow:hidden;border-radius:18px 18px 0 0;background:#cbd5e1}
 .eq-scene img{position:absolute;inset:0;width:100%;height:100%;display:block}
-.eq-scene .whob{position:absolute;bottom:2%;font-size:min(34vw,150px);width:1.25em;height:1.62em;line-height:1;transform:translateX(-50%);filter:drop-shadow(0 10px 10px rgba(0,0,0,.45));animation:eqwho .45s cubic-bezier(.2,1.4,.4,1)}.eq-scene .whob svg{position:absolute;left:0;bottom:0;width:100%;height:.875em;display:block}.eq-scene .whob .fc{position:absolute;left:50%;bottom:.62em;transform:translateX(-50%);font-size:.86em;line-height:1}
+.eq-scene .whob{position:absolute;bottom:-2px;font-size:min(34vw,150px);width:1.25em;height:1.62em;line-height:1;transform:translateX(-50%);filter:drop-shadow(0 10px 10px rgba(0,0,0,.45));animation:eqwho .45s cubic-bezier(.2,1.4,.4,1)}.eq-scene .whob svg{position:absolute;left:0;bottom:0;width:100%;height:.875em;display:block}.eq-scene .whob .fc{position:absolute;left:50%;bottom:.62em;transform:translateX(-50%);font-size:.86em;line-height:1}
 .eq-chips{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px}.eq-chips span{padding:3px 10px;border-radius:999px;background:rgba(148,163,184,.25);font-weight:800}
 .eq-scene .who{position:absolute;bottom:4%;font-size:min(34vw,150px);line-height:1;transform:translateX(-50%);filter:drop-shadow(0 10px 10px rgba(0,0,0,.45));animation:eqwho .45s cubic-bezier(.2,1.4,.4,1)}
 .eq-scene .sh{position:absolute;bottom:3%;width:26%;height:5%;border-radius:50%;background:rgba(0,0,0,.35);transform:translateX(-50%)}
@@ -832,7 +832,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function sceneHtml(sc){
     if(!sc.face) return '<div class="eq-scene"><img src="' + esc(sc.img) + '" alt=""></div>';
     const who = isFace(sc.face) ? '<span class="whob" style="left:' + sc.x + '%">' + bodySvg(sc.body != null ? sc.body : hashStr(sc.face + (sc.name || '') + sc.x)) + '<span class="fc">' + sc.face + '</span></span>' : '<span class="who" style="left:' + sc.x + '%">' + sc.face + '</span>';
-    return '<div class="eq-scene"><img src="' + esc(sc.img) + '" alt=""><span class="sh" style="left:' + sc.x + '%"></span>' + who + '</div>';
+    return '<div class="eq-scene"><img src="' + esc(sc.img) + '" alt="">' + (isFace(sc.face) ? '' : '<span class="sh" style="left:' + sc.x + '%"></span>') + who + '</div>';   // 体のある人は、体を絵のいちばん下までぴったり付けます（影はなし）
   }
   function modal(html, bind){
     holdStop();
