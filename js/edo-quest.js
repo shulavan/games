@@ -345,7 +345,92 @@
     const im = $('eq-nv-art').querySelector('img'), src = 'https://shulavan.github.io/img/quest/' + art[0] + '.svg';
     if(im.getAttribute('src') !== src) im.setAttribute('src', src); im.style.objectPosition = art[1];
   }
+  // ===================== BGM =====================
+  //   3Dマップ：「江戸川ブルース」（カラオケのB面）のような、シャッフルの12小節ブルース（その場で音を作ります）
+  //   小説の画面：散歩モードのBGM（sampo）をそのまま
+  const QBLUES = (() => {
+    let ctx = null, out = null, timer = 0, next = 0, step = 0, nb = null, lick = [];
+    const BPM = 78, Q = 60 / BPM, SW = 0.64;   // 8分音符のハネ（シャッフル）
+    const PROG = [0, 0, 0, 0, 5, 5, 0, 0, 7, 5, 0, 7];   // 12小節（A：I I I I IV IV I I V IV I V）
+    const ROOT = 55;   // A1
+    const hz = (base, semi) => base * Math.pow(2, semi / 12);
+    const env = (g, t, a, peak, d, sus, rel) => { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * sus), t + a + d); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d + rel); };
+    function noise(){ if(nb) return nb; nb = ctx.createBuffer(1, ctx.sampleRate * 1, ctx.sampleRate); const d = nb.getChannelData(0); for(let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return nb; }
+    function bass(t, f, dur){ const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter(); o.type = 'triangle'; o2.type = 'sine'; o.frequency.value = f; o2.frequency.value = f / 2; lp.type = 'lowpass'; lp.frequency.value = 520; o.connect(lp); o2.connect(lp); lp.connect(g); g.connect(out); env(g, t, 0.008, 0.55, dur * 0.6, 0.5, dur * 0.5); o.start(t); o2.start(t); o.stop(t + dur * 1.3); o2.stop(t + dur * 1.3); }
+    function kick(t){ const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12); o.connect(g); g.connect(out); env(g, t, 0.003, 0.26, 0.1, 0.2, 0.08); o.start(t); o.stop(t + 0.3); }
+    function hit(t, type, freq, q, peak, dur){ const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noise(); f.type = type; f.frequency.value = freq; f.Q.value = q; s.connect(f); f.connect(g); g.connect(out); env(g, t, 0.002, peak, dur, 0.2, dur * 0.6); s.start(t, Math.random() * 0.5); s.stop(t + dur * 2 + 0.05); }
+    function organ(t, base, semis, dur, vol){   // オルガン風のコード（7th）
+      semis.forEach(sm => { const f = hz(base, sm); [1, 2].forEach((m, k) => { const o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter(); o.type = k ? 'sine' : 'triangle'; o.frequency.value = f * m; lp.type = 'lowpass'; lp.frequency.value = 1600; o.connect(lp); lp.connect(g); g.connect(out); env(g, t, 0.01, vol * (k ? 0.35 : 1), dur * 0.5, 0.6, dur * 0.6); o.start(t); o.stop(t + dur * 1.4); }); });
+    }
+    function lead(t, f, dur, bend){   // ハーモニカ／ギター風のメロディ（ビブラートと、ときどきチョーキング）
+      const o = ctx.createOscillator(), g = ctx.createGain(), bp = ctx.createBiquadFilter(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+      o.type = 'sawtooth'; bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 0.9;
+      if(bend){ o.frequency.setValueAtTime(f * Math.pow(2, -1 / 12), t); o.frequency.linearRampToValueAtTime(f, t + 0.09); } else o.frequency.setValueAtTime(f, t);
+      lfo.frequency.value = 5.2; lg.gain.value = f * 0.012; lfo.connect(lg); lg.connect(o.frequency);
+      o.connect(bp); bp.connect(g); g.connect(out); env(g, t, 0.025, 0.16, dur * 0.7, 0.7, dur * 0.5);
+      o.start(t); lfo.start(t); o.stop(t + dur * 1.4); lfo.stop(t + dur * 1.4);
+    }
+    const PENTA = [0, 3, 5, 6, 7, 10, 12, 15, 17];   // ブルーノート・スケール（A）
+    function makeLick(){ const n = 4 + Math.floor(Math.random() * 4), out2 = []; let k = 4 + Math.floor(Math.random() * 3); for(let i = 0; i < 8; i++){ if(i < n && Math.random() < 0.8){ k = Math.max(0, Math.min(PENTA.length - 1, k + Math.floor(Math.random() * 3) - 1)); out2.push(PENTA[k]); } else out2.push(null); } return out2; }
+    function sched(t, st){
+      const bar = Math.floor(st / 8) % 12, e = st % 8, beat = Math.floor(e / 2), off = e % 2, ch = PROG[bar];
+      const eDur = off ? Q * (1 - SW) : Q * SW;
+      // ベース：ブギウギ（1・3・5・6・♭7・6・5・3）
+      const BW = [0, 4, 7, 9, 10, 9, 7, 4];
+      bass(t, hz(ROOT, ch + BW[e]), eDur * 0.95);
+      // ドラム：1・3拍にキック、2・4拍にスネア、8分のハイハット（ハネる）
+      if(!off && (beat === 0 || beat === 2)) kick(t);
+      if(!off && (beat === 1 || beat === 3)) hit(t, 'bandpass', 1900, 0.8, 0.2, 0.12);
+      hit(t, 'highpass', 7500, 0.7, off ? 0.05 : 0.08, 0.04);
+      // オルガン：2拍目と4拍目のウラにコード
+      if(off && (beat === 1 || beat === 3)) organ(t, 220, [ch, ch + 4, ch + 7, ch + 10].map(x => x > 9 ? x - 12 : x), Q * 0.55, 0.05);
+      // メロディ：小節のはじめに、ときどきフレーズを作ります（9〜12小節目は多め）
+      if(e === 0) lick = Math.random() < (bar >= 8 ? 0.85 : 0.45) ? makeLick() : [];
+      const m = lick[e]; if(m != null) lead(t, hz(440, m), eDur * 1.6, Math.random() < 0.25);
+      return eDur;
+    }
+    function tick(){
+      if(!ctx) return;
+      while(next < ctx.currentTime + 0.25){ const d = sched(next, step); next += d; step = (step + 1) % 96; }
+    }
+    return {
+      start(c){
+        if(timer) return; ctx = c; if(!ctx) return;
+        try{ ctx.resume && ctx.resume(); }catch(e){}
+        out = ctx.createGain(); out.gain.value = 0.0001; out.connect(ctx.destination); out.gain.linearRampToValueAtTime(0.4, ctx.currentTime + 1.2);
+        next = ctx.currentTime + 0.1; step = 0; tick(); timer = setInterval(tick, 60);
+      },
+      stop(){
+        clearInterval(timer); timer = 0;
+        if(out && ctx){ const o = out; try{ o.gain.cancelScheduledValues(ctx.currentTime); o.gain.setValueAtTime(o.gain.value, ctx.currentTime); o.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 0.4); }catch(e){} setTimeout(() => { try{ o.disconnect(); }catch(e){} }, 600); }
+        out = null;
+      },
+      playing:() => !!timer,
+      render(c, sec){ ctx = c; nb = null; out = ctx.createGain(); out.gain.value = 0.4; out.connect(ctx.destination); next = 0.05; step = 0; while(next < sec){ const d = sched(next, step); next += d; step = (step + 1) % 96; } }   // 確認用（オフラインで書き出し）
+    };
+  })();
+  const SND = () => { try{ return typeof sound !== 'undefined' ? sound : null; }catch(e){ return null; } };
+  function bgmHook(){
+    const t = SND(); if(!t || typeof t.playBGM !== 'function' || t.__eqBgm) return t;
+    t.__eqBgm = true;
+    const P = t.playBGM, ST = t.stopBGM;
+    t.playBGM = function(k){
+      if(k === 'quest'){
+        try{ ST.call(this); }catch(e){}
+        this.currentBgmType = 'quest';
+        if(this.isMuted){ QBLUES.stop(); return; }
+        try{ this.init(); }catch(e){}
+        QBLUES.start(this.ctx); return;
+      }
+      QBLUES.stop(); return P.apply(this, arguments);
+    };
+    t.stopBGM = function(){ QBLUES.stop(); return ST.apply(this, arguments); };
+    return t;
+  }
+  let BGM_PREV = null;
+  function bgm(k){ const t = bgmHook(); if(!t) return; try{ if(t.currentBgmType !== k) t.playBGM(k); }catch(e){ console.warn('[quest bgm]', e); } }
   function openNovel(spec){
+    if(OPEN) bgm('sampo');   // 小説の画面は、散歩モードのBGM
     const nv = $('eq-nv'); nv.classList.add('show'); nvTheme(true);
     const art = spec.art; nv.classList.toggle('art', !!art);
     nvArt(art); nv.classList.remove('t', 'hz'); nv.classList.toggle('cl', !!spec.closable);   // 前の小説の「横書き」の状態を外してから、ページの大きさを測ります
@@ -378,7 +463,7 @@
     showPage(j);
   }
   try{ document.fonts && document.fonts.addEventListener('loadingdone', () => { if(NV && NV.pages.length && $('eq-nv').classList.contains('show')){ clearTimeout(NV.ft); NV.ft = setTimeout(() => { NV && (NV.fx = 0, rebuildNV()); }, 120); } }); }catch(e){}
-  function closeNovel(){ $('eq-nv').classList.remove('show', 't', 'hz', 'art', 'cl'); NV = null; nvTheme(false); }
+  function closeNovel(){ $('eq-nv').classList.remove('show', 't', 'hz', 'art', 'cl'); NV = null; nvTheme(false); if(OPEN) bgm('quest'); }
   function showPage(i){
     if(!NV) return;
     i = Math.max(0, Math.min(NV.pages.length - 1, i)); NV.i = i;
@@ -2857,6 +2942,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(OPEN) return; OPEN = true;
     const linked = await resumeSugoroku();
     load();
+    try{ const t = bgmHook(); BGM_PREV = t && t.currentBgmType !== 'quest' && t.currentBgmType !== 'sampo' ? t.currentBgmType : BGM_PREV; bgm(NV ? 'sampo' : 'quest'); }catch(e){}
     if(!linked && !me()) setTimeout(() => toast('双六の保存データがないため、クエストだけの所持金で遊びます'), 1200);
     const o = el(); o.classList.add('show'); o.style.display = '';
     document.body.classList.add('edo-quest-open');
@@ -2881,6 +2967,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   function close(){
     holdStop(); unmodal(); unwin(); closeNovel();
+    try{ const t = bgmHook(); if(t && (t.currentBgmType === 'quest' || t.currentBgmType === 'sampo')){ if(BGM_PREV) t.playBGM(BGM_PREV); else { t.stopBGM(); t.currentBgmType = null; } } }catch(e){}   // 双六のBGMにもどします
     const o = $('edo-quest'); if(o){ o.classList.remove('show'); o.style.display = 'none'; }
     document.body.classList.remove('edo-quest-open');
     OPEN = false; save();
@@ -2902,5 +2989,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { QBLUES, bgm, lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
