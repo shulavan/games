@@ -633,9 +633,7 @@
 .eq-dest b{color:#fbbf24;margin-right:4px}
 .eq-droning .eq-cards{visibility:hidden}
 #eq-nv-go{left:18px;margin-left:0;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:96px;height:96px;font-size:19px}   /* 小説の「次頁」は、これまでどおり左下 */
-.eq-pet{font-size:26px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));pointer-events:none}
-.eq-pet .pi{display:inline-block}.eq-pet.run .pi{animation:eqpetrun 1.6s ease-in-out}
-@keyframes eqpetrun{0%{transform:translate(0,0)}35%{transform:translate(46px,-18px) scale(.7);opacity:.2}55%{transform:translate(46px,-18px) scale(.7);opacity:0}100%{transform:translate(0,0);opacity:1}}
+.eq-petw{width:0;height:0;pointer-events:none}.eq-petw .edo-map-pet{position:absolute;left:-65px;top:1px;width:34px;height:34px;text-align:center}
 .eq-petget{display:flex;justify-content:center;align-items:flex-end;gap:6px;margin:4px 0 6px;line-height:1}
 .eq-petget .p{font-size:54px}.eq-petget .g{font-size:40px;animation:eqpetg .5s ease-out}
 @keyframes eqpetg{from{transform:translateY(-20px) scale(.3);opacity:0}to{transform:none;opacity:1}}
@@ -1463,6 +1461,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     try{ const m = $('eq-minimap'), b = tt.getBoundingClientRect(); if(m && b.height && m.getBoundingClientRect().top < b.bottom + 6) m.style.top = Math.round(b.bottom + 6) + 'px'; }catch(e){}
   }
   let PET = null;
+  const petEl = () => PET && PET.getElement().querySelector('.edo-map-pet');
   // 手前の建物：画面で自分より下（カメラ側）に描かれている建物を、うすい層へ移します
   let NB_T = 0, NB_KEY = '';
   function nearBldgSoon(){ clearTimeout(NB_T); NB_T = setTimeout(nearBldg, 120); }
@@ -1495,8 +1494,17 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       const h = avatarHtml(); if(ME.__h !== h){ ME.getElement().innerHTML = h; ME.__h = h; }
       ME.setLngLat([S.pos.lng, S.pos.lat]);
       // ペット（双六でペットを持っているとき）は、自分の少し後ろをついてきます
-      if(petOn() && !RIDING){ const q = offsetP(S.pos, (S.head || 0) + 140, 9); if(!PET){ const d = document.createElement('div'); d.className = 'eq-pet'; d.innerHTML = '<span class="pi">🐶</span>'; PET = new maplibregl.Marker({ element:d, anchor:'bottom' }).setLngLat([q.lng, q.lat]).addTo(MAP); } else PET.setLngLat([q.lng, q.lat]); }
-      else if(PET){ PET.remove(); PET = null; }
+      // 双六・散歩と同じ動き（window.__EDO_PET_LIFE：自分のまわりを駆け回る・跳ねる・くるっと回る など）。位置の取り方も双六と同じです
+      if(petOn() && !RIDING){
+        if(!PET){
+          const d = document.createElement('div'); d.className = 'eq-petw';
+          d.innerHTML = '<div class="edo-map-pet"><span class="pt">🐶</span><span class="pq">⁉️</span></div>';
+          PET = new maplibregl.Marker({ element:d, anchor:'center' }).setLngLat([S.pos.lng, S.pos.lat]).addTo(MAP);
+        } else PET.setLngLat([S.pos.lng, S.pos.lat]);
+        const pe = petEl();
+        if(pe && !pe.__life && window.__EDO_PET_LIFE) pe.__life = window.__EDO_PET_LIFE(pe, { cx:48, cy:-18, rx:52, ry:34, busy:() => PET_BUSY || pe.classList.contains('alert') });
+      }
+      else if(PET){ const pe = petEl(); try{ pe && pe.__life && pe.__life.kill(); }catch(e){} PET.remove(); PET = null; }
       try{ MAP.easeTo({ center:[S.pos.lng, S.pos.lat], bearing:S.head || 0, pitch:CAM.pitch, zoom:S.truckOn ? CAM.truck : CAM.walk, duration:ease || 0, easing:t => t }); }catch(e){}
     }
     nav(); drawMini(); nearCheck(); turnUI(); scaleMarks(); hereTick(); nearBldgSoon();
@@ -2150,11 +2158,30 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     S.petAcc = 0; PET_GAP = 800 + Math.random() * 400; save();
     petFetch(); return true;
   }
+  // 拾いに行く動き：双六（__edoPetRunFx）・散歩と同じ。「⁉️」→ 画面の外へ駆けていき → もどってきます
+  async function petRunFx(){
+    const g = petEl(); if(!g || window.__EQ_FAST) return;
+    const W = (ms) => new Promise(r => setTimeout(r, ms));
+    const R = g.getBoundingClientRect(), H = innerWidth, V = innerHeight;
+    if(R.right < 0 || R.left > H || R.bottom < 0 || R.top > V) return;
+    try{ g.__life && g.__life.stop(); }catch(e){}
+    g.classList.add('alert'); await W(1100); g.classList.remove('alert');
+    const q = document.createElement('div'); q.className = 'edo-map-pet run'; q.innerHTML = '<span class="pt">🐶</span>';
+    q.style.cssText = 'position:fixed;left:' + R.left + 'px;top:' + R.top + 'px;z-index:2147480000;';
+    document.body.appendChild(q); g.style.visibility = 'hidden';
+    const k = Math.floor(Math.random() * 4); let x = 0, y = 0;
+    if(k === 0) x = -(R.right + 30); else if(k === 1) x = H - R.left + 30; else if(k === 2) y = -(R.bottom + 30); else y = V - R.top + 30;
+    if(k < 2) y = (Math.random() - .5) * V * .5; else x = (Math.random() - .5) * H * .6;
+    q.classList.toggle('flip', x > 0); q.style.transition = 'transform .7s cubic-bezier(.5,0,.9,.6)'; void q.offsetWidth; q.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    await W(760); q.style.visibility = 'hidden'; await W(1000); q.style.visibility = '';
+    q.classList.toggle('flip', x < 0); q.style.transition = 'transform .7s cubic-bezier(.1,.4,.5,1)'; q.style.transform = 'translate(0,0)';
+    await W(760); q.remove(); g.style.visibility = '';
+  }
   async function petFetch(){
     const p = me(); if(!p || PET_BUSY || !app.__edoPetFetch) return null;
     PET_BUSY = true; holdStop();
     // ペットがかけていって、もどってきます
-    const el = PET && PET.getElement(); if(el){ el.classList.add('run'); await new Promise(r => setTimeout(r, window.__EQ_FAST ? 5 : 1600)); el.classList.remove('run'); }
+    await petRunFx();
     let r = null;
     app.__edoPetQuiet = true;
     try{ r = await app.__edoPetFetch(p); }catch(e){ console.warn('[quest] pet', e); }
