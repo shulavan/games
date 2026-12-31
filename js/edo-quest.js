@@ -493,9 +493,9 @@
   }
   const nvPrev = () => { if(NV && NV.i > 0 && !$('eq-win').classList.contains('show')) showPage(NV.i - 1); };
   // ---------- 保存 ----------
-  const fresh = () => ({ ch:0, pos:null, head:0, money:3000, recog:{ north:0, center:0, south:0 }, allies:[], ev:[], talked:0, helped:0, unlocked:{}, items:{}, hint:0, seen:{}, task:null, coupon:null, sento:{}, found:false, done:false, result:null, fuel:0, wara:{ i:0 } });
+  const fresh = () => ({ ch:0, pos:null, head:0, money:3000, recog:{ north:0, center:0, south:0 }, allies:[], ev:[], talked:0, helped:0, unlocked:{}, items:{}, hint:0, seen:{}, task:null, coupon:null, coupons:[], auto:true, sento:{}, found:false, done:false, result:null, fuel:0, wara:{ i:0 } });
   let S = fresh();
-  function load(){ try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && typeof o.ch === 'number' && o.v === 2) S = Object.assign(fresh(), o); }catch(e){} if(!S.recog7){ const r = S.recog || {}; S.recog7 = { ks:r.north || 0, ch:r.center || 0, kz:r.south || 0 }; } }
+  function load(){ try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && typeof o.ch === 'number' && o.v === 2) S = Object.assign(fresh(), o); }catch(e){} if(!S.recog7){ const r = S.recog || {}; S.recog7 = { ks:r.north || 0, ch:r.center || 0, kz:r.south || 0 }; } if(!Array.isArray(S.coupons)) S.coupons = []; if(S.coupon){ if(!S.coupons.some(c => c.name === S.coupon.name)) S.coupons.push(S.coupon); S.coupon = null; } if(S.auto == null) S.auto = true; if(!S.items) S.items = {}; }
   function save(){ try{ S.v = 2; localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 
   // ---------- 町の人（丸顔） ----------
@@ -614,7 +614,7 @@
 .eq-my small{color:#34d399;font-size:10px;font-weight:900}.eq-my b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.eq-my em{font-style:normal;color:#fbbf24;font-weight:900;font-size:13px;white-space:nowrap}
 .eq-rb{position:absolute;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 154px);width:calc(50% - 56px);max-width:150px;display:flex;flex-direction:column;gap:6px}
 .eq-rb button{height:29px;border-radius:999px;border:0;color:#fff;font-size:13px;font-weight:900;white-space:nowrap;box-shadow:0 3px 8px rgba(0,0,0,.35);position:relative}
-.eq-rb .b1{background:linear-gradient(90deg,#9333ea,#c026d3)}.eq-rb .b2{background:linear-gradient(90deg,#f59e0b,#f97316)}
+.eq-rb .b1{background:linear-gradient(90deg,#9333ea,#c026d3)}.eq-rb .b2{background:linear-gradient(90deg,#f59e0b,#f97316)}.eq-rb .b2.off{background:linear-gradient(90deg,#64748b,#475569);color:#e2e8f0}.eq-rb .b2.run{animation:eqpop 1s ease infinite alternate}
 .eq-rb .b1 i{font-style:normal;background:#fde047;color:#0f172a;border-radius:999px;padding:0 7px;margin-left:6px;font-size:11.5px}
 .eq-rb .b1 i:empty{display:none}
 .eq-cards{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 48px);height:98px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
@@ -746,7 +746,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
 <div class="eq-hud" id="eq-hud"></div>
 <div class="eq-foot" id="eq-foot">
  <button type="button" class="eq-my" id="eq-my"><span class="av" id="eq-my-av"></span><span class="pt" id="eq-my-pt"></span><span class="tx"><small>マイページ</small><b id="eq-my-nm"></b><em id="eq-my-rc"></em></span></button>
- <div class="eq-rb"><button type="button" class="b1" id="eq-bag">🎒 アイテム<i id="eq-bag-n"></i></button><button type="button" class="b2" id="eq-read">📖 小説を読む</button></div>
+ <div class="eq-rb"><button type="button" class="b1" id="eq-bag">🎒 アイテム<i id="eq-bag-n"></i></button><button type="button" class="b2" id="eq-auto">🚗 自動運転 ON</button></div>
  <div class="eq-cards" id="eq-cards"></div>
  <div class="eq-r3"><button type="button" class="eq-back" id="eq-back">🎲 江戸川すごろく</button><div class="eq-dest" id="eq-dest"></div></div>
 </div>
@@ -763,7 +763,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     $('eq-fs').onclick = () => { try{ const fs = document.fullscreenElement || document.webkitFullscreenElement; if(fs){ (document.exitFullscreen || document.webkitExitFullscreen).call(document); } else if(app.toggleFullscreen) app.toggleFullscreen(); else app.tryFullscreen && app.tryFullscreen(); }catch(e){} setTimeout(() => { layoutMini(); syncHead(); }, 400); };
     $('eq-md').addEventListener('click', e => { if(e.target === $('eq-md') && $('eq-md').dataset.out) unmodal(); });
     $('eq-dest').onclick = () => { if(!blocked() && MAP) drone(CH[S.ch]); };   // 双六と同じく、目的地のドローン撮影
-    $('eq-read').onclick = () => readMenu();
+    $('eq-auto').onclick = () => { S.auto = !autoOn(); if(!S.auto) autoStop(); save(); autoLabel(); toast(S.auto ? '🚗 自動運転 ON：困りごと・物々交換・タダ券のカードをタップすると、そこまで自動で進みます' : '🚗 自動運転 OFF'); };
     $('eq-my').onclick = () => myPage();
     $('eq-back').onclick = async () => { close(); await resumeSugoroku(); };   // 江戸川すごろく（前回の続きから）
     $('eq-near').onclick = () => { if(NEAR) NEAR.f(); };
@@ -915,7 +915,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     S.truckOn = truckAvail() && S.fuel > 0; S.bikeOn = !S.truckOn && bikeDay();
     goLabel();
     if(S.task && S.pos && S.task.at) routeAdd(S.pos, S.task.at, true, 'to>' + S.task.at.lat.toFixed(5) + ',' + S.task.at.lng.toFixed(5));
-    if(S.coupon && S.pos) routeAdd(S.pos, S.coupon, true, 'to>' + S.coupon.lat.toFixed(5) + ',' + S.coupon.lng.toFixed(5));
+    { const cp = cpNear(); if(cp && S.pos) routeAdd(S.pos, cp, true, 'to>' + cp.lat.toFixed(5) + ',' + cp.lng.toFixed(5)); }
     if(S.pos && waraVisible().length){ const wp = waraPos(S.wara.i); if(dist(wp, S.pos) < 1500 && inArea(wp)) routeAdd(S.pos, wp, true, 'wara>' + S.wara.i); }
     tasksPanel();
   }
@@ -947,13 +947,17 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   // 「前進」の右：いま受けている用事（最大2件）。矢印と距離つき
   // フッター：双六と同じ並び（マイページ・前進・アイテム／小説、4枚のカード、江戸川すごろく／目的地）
+  // タダ券（何枚でも。いちばん近いお店を優先）
+  const CP_MAX = 9;
+  const cpHas = name => (S.coupons || []).some(c => c.name === name);
+  const cpNear = () => { const L = S.coupons || []; if(!L.length || !S.pos) return L[0] || null; return L.slice().sort((a, b) => dist(a, S.pos) - dist(b, S.pos))[0]; };
   const kmTxt = d => d >= 1000 ? (d / 1000).toFixed(1) + 'km' : Math.round(d) + 'm';
   function tasksPanel(){
     const box = $('eq-cards'); if(!box || !S.pos) return;
     const c = CH[S.ch] || CH[CH.length - 1], t = S.task, exact = S.found || S.hint >= 3;
     const cards = [];
     // ① 本編の目的地
-    { const p = exact ? c.to : hintTarget(), d = dist(S.pos, p); cards.push({ col:'#22c55e', ic:'🏁', p, jump:c.to, ds:exact ? kmTxt(Math.round(d / 10) * 10) : '約' + kmTxt(Math.max(100, Math.round(d / 100) * 100)), tx:c.to.name, f:() => toast('🏁 ' + c.to.name + (exact ? '' : '（町の人にヒントを聞こう 🧭' + S.hint + '/3）')) }); }
+    { const p = exact ? c.to : hintTarget(), d = dist(S.pos, p); cards.push({ col:'#22c55e', ic:'🏁', main:1, p, jump:c.to, ds:exact ? kmTxt(Math.round(d / 10) * 10) : '約' + kmTxt(Math.max(100, Math.round(d / 100) * 100)), tx:c.to.name, f:() => toast('🏁 ' + c.to.name + (exact ? '' : '（町の人にヒントを聞こう 🧭' + S.hint + '/3）')) }); }
     // ② 物々交換の人
     if(waraVisible().length){ const j = S.wara.i, last = j === WARA.length - 1, p = waraPos(j); cards.push({ col:'#a855f7', ic:WARA[j][5], p, ds:kmTxt(dist(S.pos, p)), tx:last ? '冷たい水' : waraCur()[1], f:() => toast(WARA[j][5] + 'のために「' + (last ? '冷たい水' : waraCur()[1]) + '」を渡そう') }); }
     else cards.push({ col:'#a855f7', ic:waraOn() ? waraCur()[0] : '🤝', off:1, ds:'', tx:waraOn() ? waraCur()[1] : '物々交換 達成！', f:() => toast(waraOn() ? (waraSkipped() ? waraHint().replace(/[「」]/g, '') : '困っている人は、このあたりにはいないみたい') : '1本の水から始まった50の奇蹟！') });
@@ -961,13 +965,14 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(t){ const p = t.type === 'errand' && t.step === 'bring' ? t.home : t.at; cards.push({ col:'#f97316', ic:t.who, p, task:1, ds:kmTxt(dist(S.pos, p)), tx:t.type === 'escort' ? '🏥 ' + t.name + 'へ' : t.step === 'buy' ? t.kind + (KIND_NAME[t.kind] || 'お店') + 'で' + t.what : t.what + 'を届ける', f:() => quitTask() }); }
     else cards.push({ col:'#f97316', ic:'🙋', off:1, ds:'', tx:'困りごと なし', f:() => toast('歩いていると、困っている人に出会います') });
     // ④ タダ券
-    if(S.coupon) cards.push({ col:'#14b8a6', ic:'🍽', p:S.coupon, ds:kmTxt(dist(S.pos, S.coupon)), tx:S.coupon.name, f:() => toast('🍽 ' + S.coupon.name + 'でタダ券を使おう') });
+    const cpn = cpNear();   // タダ券は、いまの場所からいちばん近いお店を出します
+    if(cpn) cards.push({ col:'#14b8a6', ic:'🍽', p:cpn, ds:kmTxt(dist(S.pos, cpn)), tx:cpn.name + (S.coupons.length > 1 ? '（ほか' + (S.coupons.length - 1) + '枚）' : ''), f:() => toast('🍽 ' + cpn.name + 'でタダ券を使おう') });
     else cards.push({ col:'#14b8a6', ic:'🎫', off:1, ds:'', tx:'タダ券 なし', f:() => toast('お礼にタダ券をもらえることがあります') });
     const key = cards.map(x => x.ic + x.tx + (x.off ? 0 : 1)).join('|');
     if(box._k !== key){
       box._k = key;
       box.innerHTML = cards.map((x, i) => '<div class="eq-card' + (x.off ? ' off' : '') + '" style="--c:' + x.col + '" data-i="' + i + '"><div class="hd"><span class="ic">' + x.ic + '</span>' + (x.p ? '<i class="ar">⬆</i>' : '') + '</div><div class="ds"></div><div class="tx">' + esc(x.tx) + '</div></div>').join('');
-      box.querySelectorAll('.eq-card').forEach(e => e.onclick = ev => { ev.stopPropagation(); if(blocked()) return; const x = box._C[+e.dataset.i]; if(x.task && S.task){ showCancel(e); return; } x.p ? peek(x.jump || x.p, x.ic, x.tx) : x.f(); });
+      box.querySelectorAll('.eq-card').forEach(e => e.onclick = ev => { ev.stopPropagation(); if(blocked()) return; const x = box._C[+e.dataset.i]; if(x.task && S.task && !autoOn()){ showCancel(e); return; } cardTap(x, e); });
     }
     box._C = cards;
     cards.forEach((x, i) => {
@@ -977,7 +982,70 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     });
     footInfo();
   }
-  // カードをタップ：その行き先へ地図を飛ばして2秒見せ、いまの場所へもどります
+  // カードをタップ：自動運転ONなら、そこまで自動で進みます（本編はオートマチケットを使うときだけ）。OFFなら、地図で行き先を見せます
+  function cardTap(x, el){
+    if(!x.p){ x.f(); return; }
+    if(AUTO && AUTO.key === x.ic + x.tx){ autoStop(); toast('🚗 自動運転を止めました'); return; }
+    if(autoOn()){
+      if(x.main){
+        const n = S.items.autoTicket | 0;
+        if(n > 0) return modal('<p>🎟️ <b>オートマチケット</b>を使いますか？（のこり ' + n + '枚）</p><p style="font-size:13px;color:#475569">本編の目的地「' + esc(x.tx) + '」まで、自動運転で進みます。</p><div class="eq-row2"><button type="button" class="btn" id="eq-yes">使う</button><button type="button" class="btn sec" id="eq-no">使わない</button></div>', b => {
+          b.querySelector('#eq-no').onclick = () => { unmodal(); peek(x.jump || x.p, x.ic, x.tx); };
+          b.querySelector('#eq-yes').onclick = () => { unmodal(); S.items.autoTicket = n - 1; save(); bagCount(); autoGo(x.jump || x.p, x.tx, x.ic + x.tx); };
+        });
+        toast('🏁 本編の目的地は、自分で歩こう（🎟️オートマチケットがあれば自動運転できます）');
+        return peek(x.jump || x.p, x.ic, x.tx);
+      }
+      if(x.task && S.task && el) showCancel(el);   // 困りごとは「この依頼をキャンセルします」も3秒出します
+      return autoGo(x.p, x.tx, x.ic + x.tx);
+    }
+    peek(x.jump || x.p, x.ic, x.tx);
+  }
+  // ===================== 自動運転 =====================
+  let AUTO = null;
+  const autoOn = () => S.auto !== false;
+  function autoLabel(){ const b = $('eq-auto'); if(!b) return; b.textContent = '🚗 自動運転 ' + (autoOn() ? 'ON' : 'OFF'); b.classList.toggle('off', !autoOn()); b.classList.toggle('run', !!AUTO); }
+  function bagCount(){ try{ hud(); }catch(e){} }
+  function autoStop(){ if(AUTO){ clearInterval(AUTO.t); AUTO = null; } autoLabel(); }
+  async function autoGo(to, label, key){
+    autoStop(); holdStop();
+    if(!S.pos || !to) return;
+    const wait = ms => new Promise(r => setTimeout(r, window.__EQ_FAST ? 5 : ms));
+    let path = RN.nodes.length ? rnRoute(S.pos, to) : null;
+    if(!path || dist(path[path.length - 2] || to, to) > 120){
+      routeAdd(S.pos, to, true); needRoads(S.pos, 1); toast('🚗 道を調べています…');
+      for(let i = 0; i < 20; i++){ await wait(300); const p2 = rnRoute(S.pos, to); if(p2){ path = p2; if(dist(p2[p2.length - 2] || to, to) <= 120) break; } }
+    }
+    if(!path){ const r = await roadPath({ lat:S.pos.lat, lng:S.pos.lng }, to); if(Array.isArray(r) && r.length > 1) path = r; }
+    if(!path || path.length < 2) return toast('🚗 道が見つかりませんでした');
+    // 道の上の点だけをたどります（同じ点のくり返しをはぶく）
+    const P = []; path.forEach(q => { if(q && isFinite(q.lat) && (!P.length || dist(P[P.length - 1], q) > 0.5)) P.push({ lat:q.lat, lng:q.lng }); });
+    AUTO = { to, label, key, P, i:0, t:0 };
+    AUTO.t = setInterval(autoTick, 100);
+    autoLabel(); toast('🚗 自動運転：' + label + 'へ');
+  }
+  function autoTick(){
+    const A = AUTO; if(!A) return;
+    if(!OPEN){ autoStop(); return; }
+    if(blocked() || NV || RIDING || BUSY || MG_ON) return;   // 住民に出会ったとき・ミニゲーム中などは、いったん止まります
+    let m = speed();
+    while(m > 0 && A.i < A.P.length - 1){
+      const a = A.P[A.i], b = A.P[A.i + 1], d = dist(S.pos, b);
+      if(d <= m){ S.pos = { lat:b.lat, lng:b.lng }; m -= d; A.i++; }
+      else { S.pos = lerp(S.pos, b, m / d); m = 0; }
+      const nx = A.P[Math.min(A.i + 1, A.P.length - 1)];
+      if(dist(S.pos, nx) > 2) turnToward(bearing(S.pos, nx), 25);
+    }
+    ON = null;
+    afterMove(speed());
+    if(A.i >= A.P.length - 1 || dist(S.pos, A.to) < 6){
+      autoStop(); snapRoad(); paintMe(200); nearCheck();
+      toast('🚗 ' + A.label + 'に着きました');
+    }
+  }
+  // オートマチケット（クエストだけのアイテム）：住民がときどきくれます
+  function giveTicket(n){ n = n || 1; S.items.autoTicket = (S.items.autoTicket | 0) + n; save(); return '<p>🎟️ お礼に<b>オートマチケット</b>をもらった！（本編の目的地まで自動運転できる・のこり ' + S.items.autoTicket + '枚）</p>'; }
+  // カードをタップ（自動運転OFF）：その行き先へ地図を飛ばして2秒見せ、いまの場所へもどります
   async function peek(p, ic, tx){
     if(!MAP || BUSY) return;
     BUSY = true; holdStop();
@@ -994,6 +1062,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   const RECOG_ALL = () => (S.recog.north || 0) + (S.recog.center || 0) + (S.recog.south || 0);
   function petOn(){ const p = me(); return !!(p && p.items && (p.items.pet | 0) > 0); }
   function footInfo(){
+    autoLabel();
     const c = CH[S.ch] || CH[CH.length - 1], pl = me();
     const av = $('eq-my-av'), h = avatarHtml(); if(av._h !== h){ av.innerHTML = h; av._h = h; }
     $('eq-my-pt').textContent = petOn() ? '🐶' : '';
@@ -1549,7 +1618,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     PEOPLE_NOW = [];   // 住民は地図に出さず、歩いていると出会います（遭遇）
     POI_NOW.forEach(p => {
       const d = document.createElement('div'); d.className = 'eq-pw';
-      const ic = document.createElement('div'); ic.className = 'eq-poi' + (taskHot(p) ? ' hot' : '') + (S.coupon && S.coupon.name === p.name ? ' hot' : ''); ic.textContent = p.e; d.title = p.name; d.appendChild(ic);
+      const ic = document.createElement('div'); ic.className = 'eq-poi' + (taskHot(p) ? ' hot' : '') + (cpHas(p.name) ? ' hot' : ''); ic.textContent = p.e; d.title = p.name; d.appendChild(ic);
       d.addEventListener('click', ev => { ev.stopPropagation(); tapPoi(p); }); p.el = d;
       MARKS.push(new maplibregl.Marker({ element:d, anchor:'center' }).setLngLat([p.lng, p.lat]).addTo(MAP));
     });
@@ -1596,7 +1665,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // 押せる枠の色：赤＝乗りもの（駅・バス停）・ミニイベントの施設・目的地／オレンジ＝話しかける／白＝ほかの施設（見るだけ）
   // いまの用事の行き先のお店・病院か（お使いは買うまで同じ種類のお店すべて。買ったあとは赤くしません）
   const taskHot = p => { const t = S.task; if(!t || t.kind !== p.e) return false; return t.type === 'escort' ? t.name === p.name : t.type === 'errand' && t.step === 'buy'; };
-  const isHot = p => p.e === '🚉' || p.e === '⛴️' || (p.e === '🚏' && p.bus) || p.e === '♨️' || (p.e === '🏞️' && p.gwId) || gsOk(p) || (!famOn() && (p.lotto || isBoatRace(p))) || taskHot(p) || (S.coupon && S.coupon.name === p.name);
+  const isHot = p => p.e === '🚉' || p.e === '⛴️' || (p.e === '🚏' && p.bus) || p.e === '♨️' || (p.e === '🏞️' && p.gwId) || gsOk(p) || (!famOn() && (p.lotto || isBoatRace(p))) || taskHot(p) || cpHas(p.name);
   // 着いたかどうか：道から奥まった建物（道から遠い施設・目的地）は、いちばん近い道の地点まで来たら着いたことに
   const SNAPD = new Map();
   function snapInfo(p){
@@ -1615,7 +1684,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(!S.pos) return;
     const c = CH[S.ch], ts = [];
     const t = S.task; if(t) ts.push(t.type === 'errand' && t.step === 'bring' ? t.home : t.at);
-    if(S.coupon) ts.push(S.coupon);
+    (S.coupons || []).forEach(c => ts.push(c));
     if(waraVisible().length) ts.push(waraPos(S.wara.i));
     if(S.found || S.hint >= 1) ts.push(c.to);
     const cell = Math.round(S.pos.lat / 0.0012) + ',' + Math.round(S.pos.lng / 0.0015);   // 130m ごとに一度
@@ -1643,7 +1712,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // ---------- ✜で歩く（上＝進む・下＝戻る・左右＝向きを変える） ----------
   const speed = () => S.truckOn ? 16 : S.bikeOn ? 10 : 5.5;   // 0.1秒あたりの m（徒歩 → 🚲自転車 → 🚚軽トラ の3段階）
   function holdStart(k){
-    holdStop();
+    holdStop(); if(AUTO){ autoStop(); toast('🚗 自動運転を止めました'); }
     if(blocked()) return;
     HOLD = { k, t:setInterval(() => act(k), 100) };
     act(k);
@@ -1791,8 +1860,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const k = Math.random();
     if(k < .4) return thanks + giveShinko();
     if(k < .7) return thanks + (Math.random() < .5 ? giveLottery(10, 0) : giveLottery(0, 10));
-    const rs = !S.coupon && farEnough((POI_ALL || []).filter(q => q.e === '🍽'), p);
-    if(rs){ S.coupon = { name:rs.name, lat:rs.lat, lng:rs.lng }; return thanks + '<p>🍽 お礼に<b>' + esc(rs.name) + 'のタダ券</b>をもらった！（' + dir8(bearing(p, rs)) + 'へ約' + Math.round(dist(p, rs) / 10) * 10 + 'm・縮小マップに🍽）</p>'; }
+    const rs = S.coupons.length < CP_MAX && farEnough((POI_ALL || []).filter(q => q.e === '🍽' && !cpHas(q.name)), p);
+    if(rs){ S.coupons.push({ name:rs.name, lat:rs.lat, lng:rs.lng }); return thanks + '<p>🍽 お礼に<b>' + esc(rs.name) + 'のタダ券</b>をもらった！（' + dir8(bearing(p, rs)) + 'へ約' + Math.round(dist(p, rs) / 10) * 10 + 'm・縮小マップに🍽）</p>'; }
     return thanks + giveShinko();
   }
   function hintLine(x){
@@ -2027,9 +2096,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const r = Math.random();
     let role;
     if(S.task){   // 困りごとを受けているあいだは、新しい困りごとは出さず、行き先を教えてくれる人が多くなります
-      role = r < .5 ? 'guide' : (S.hint < 3 && r < .72) ? 'hint' : r < .8 && !S.coupon ? 'secret' : 'chat';
-    } else if(S.coupon && r < .2) role = 'guide';
-    else { const q = Math.random(); role = S.hint < 3 && q < .38 ? 'hint' : q < .53 ? 'sick' : q < .70 ? 'errand' : q < .80 && !S.coupon ? 'secret' : 'chat'; }
+      role = r < .5 ? 'guide' : (S.hint < 3 && r < .72) ? 'hint' : r < .8 && S.coupons.length < CP_MAX ? 'secret' : 'chat';
+    } else if(S.coupons.length && r < .2) role = 'guide';
+    else { const q = Math.random(); role = S.hint < 3 && q < .38 ? 'hint' : q < .53 ? 'sick' : q < .70 ? 'errand' : q < .80 && S.coupons.length < CP_MAX ? 'secret' : 'chat'; }
     // ときどき、ミニゲームに誘う人（🤡Ｑィーズ・🥸知っとり先生・🤖KaKuゲート・🥳ジュゲーム）
     let juge = null;
     if(Math.random() < (window.__EQ_MGP != null ? window.__EQ_MGP : .22)){ juge = jugeGame(S.pos); const c = ['quiz', 'shiri', 'fight'].concat(juge ? ['juge', 'juge'] : [], nearRiver(S.pos) ? ['canoe', 'canoe'] : []); role = c[Math.floor(Math.random() * c.length)]; if(role !== 'juge') juge = null; }
@@ -2058,10 +2127,11 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const done = (gain, msg, extra) => {
       S.seen[x.id] = 1; S.talked++; const gv = addRecog(ar, gain); save(); hud();
       if(x.el){ x.el.classList.add('done'); x.el.classList.remove('ev'); const dm = x.el.querySelector('.dm'); if(dm) dm.remove(); }
-      modal('<div class="say"><i>' + x.face + '</i><p>' + msg + '</p></div>' + (extra || '') + waraRumor() + '<p>認知度（' + esc(AREA_NAME[ar]) + '）' + rtxt(gv) + '</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = () => { unmodal(); nearCheck(); });
+      const tk = Math.random() < (window.__EQ_TKP != null ? window.__EQ_TKP : .1) ? giveTicket(1) : '';
+      modal('<div class="say"><i>' + x.face + '</i><p>' + msg + '</p></div>' + (extra || '') + tk + waraRumor() + '<p>認知度（' + esc(AREA_NAME[ar]) + '）' + rtxt(gv) + '</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = () => { unmodal(); nearCheck(); });
     };
     if(x.role === 'guide'){
-      const t = S.task, cp = S.coupon;
+      const t = S.task, cp = cpNear();
       let tgt = null, nm2 = '', what = '';
       if(t){ if(t.type === 'errand' && t.step === 'bring'){ tgt = t.home; nm2 = t.who + 'さんの家'; what = t.what + 'をたのんだ' + t.who + 'さん'; } else { tgt = t.at; nm2 = t.name; what = t.kind + ' ' + t.name; } }
       else if(cp){ tgt = cp; nm2 = cp.name; what = '🍽 ' + cp.name; }
@@ -2096,9 +2166,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       });
     }
     if(x.role === 'secret'){
-      const r = (POI_ALL || []).filter(p => p.e === '🍽' && inArea(p)).sort((p, q) => dist(p, x) - dist(q, x))[0];
-      if(!r || S.coupon) return done(2, '「……しーっ。この街の噂話はね、銭湯で聞くのがいちばんなんだよ。」');
-      S.coupon = { name:r.name, lat:r.lat, lng:r.lng };
+      const r = (POI_ALL || []).filter(p => p.e === '🍽' && inArea(p) && !cpHas(p.name)).sort((p, q) => dist(p, x) - dist(q, x))[0];
+      if(!r || S.coupons.length >= CP_MAX) return done(2, '「……しーっ。この街の噂話はね、銭湯で聞くのがいちばんなんだよ。」');
+      S.coupons.push({ name:r.name, lat:r.lat, lng:r.lng });
       return done(2, '「……しーっ。あんた、いい人そうだから特別だよ。これ、' + esc(r.name) + 'のタダ券。店主によろしくね。」', '<p>🎫 <b>' + esc(r.name) + '</b>のタダ券をもらった！（' + dir8(bearing(x, r)) + 'へ' + Math.round(dist(x, r)) + 'm）</p>');
     }
     // ふつうの会話（答えで、伝わり方が変わります）
@@ -2171,8 +2241,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       return modal('<p>' + p.e + ' ' + esc(p.name) + 'で <b>' + esc(t.what) + '</b> を買った（' + t.price + '円）。</p><p>' + t.who + ' のところへ届けよう（オレンジの矢印）。</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
     }
     // タダ券のお店
-    if(S.coupon && p.name === S.coupon.name){
-      S.coupon = null; const gv = addRecog(areaOf(p), 3); const rw = reward(p); const sl = statLine([stat('stamina', 3), stat('luck', 1)]); save(); hud(); nav(); rebuild(true);
+    if(cpHas(p.name)){
+      S.coupons = S.coupons.filter(c => c.name !== p.name); const gv = addRecog(areaOf(p), 3); const rw = reward(p); const sl = statLine([stat('stamina', 3), stat('luck', 1)]); save(); hud(); nav(); rebuild(true);
       SCENE = { img:sceneImg('kitchen'), face:'🧑‍🍳', x:58 };   // 厨房の絵
       return modal('<div class="say"><i>🧑‍🍳</i><p>「タダ券？ ああ、あの人の紹介か！ 遠慮しないで、たんと食べていきな！」</p></div><p>おなかいっぱい。帰りぎわ、店主が――</p>' + rw + '<p>🍽 認知度 ' + rtxt(gv) + '</p>' + sl + '<div class="eq-row2"><button type="button" class="btn" id="eq-ok">ごちそうさま！</button><button type="button" class="btn sec" id="eq-mg">🛵 ミニゲームをする</button></div>', b => { b.querySelector('#eq-ok').onclick = unmodal; b.querySelector('#eq-mg').onclick = () => { unmodal(); playMini('delivery'); }; });
     }
@@ -2571,7 +2641,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       waraOn() ? { e:waraCur()[0], n:waraCur()[1], c:1, d:(waraVisible().length ? WARA[S.wara.i][5] + 'がほしがっている（' + waraAr(S.wara.i).n + 'のあたり）。' : waraSkipped() ? waraHint().replace(/[「」]/g, '') + '。' : 'この品を求めている人が、どこかにいるはず。') + 'これまでに' + S.wara.i + '回、品を交換した。' } : { e:WARA_IT[WARA_IT.length - 1][0], n:WARA_IT[WARA_IT.length - 1][1], c:1, d:'1本の水から始まった50回の人助けを、すべてやりとげた！' },
       tk && tk.type === 'errand' && tk.step === 'bring' ? { e:'📦', n:tk.what, c:1, d:tk.who + 'に届けよう。' } : null
     ]);
-    add('引換券', [ S.coupon ? { e:'🍽', n:'タダ券', c:1, v:S.coupon.name, d:S.coupon.name + 'で、ただで食べられる（クエストのみ）。体力と運が上がる。' } : null ]);
+    add('引換券', (S.coupons || []).map(c => ({ e:'🍽', n:'タダ券', c:1, v:c.name, d:c.name + 'で、ただで食べられる（クエストのみ）。体力と運が上がる。' })).concat([ (S.items.autoTicket | 0) > 0 ? { e:'🎟️', n:'オートマチケット', c:S.items.autoTicket, d:'本編の目的地まで、自動運転で連れていってくれる（1回で1枚。本編のカードをタップして使います・クエストのみ）。' } : null ]));
     add('双六で使えるアイテム', [
       S.items.shinko ? { e:'🎫', n:'江戸川地域振興券', c:S.items.shinko, d:'クエストでもらった分。双六で1枚￥100,000として不動産の購入に使えます（双六のアイテムに入っています）。' } : null,
       S.items.lottery ? { e:'🎁', n:'江戸川ジャンボ宝くじ', c:S.items.lottery, d:'クエストでもらった分。双六の宝くじに入り、当たりは双六の抽選で決まります。' } : null
@@ -2715,7 +2785,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const c = CH[S.ch];
     if(S.found || S.hint >= 1) pin(c.to, '🏁', '#16a34a');
     else { ell(hintTarget(), Math.max(HINT_ERR[Math.min(3, S.hint)], 120)); g.fillStyle = 'rgba(22,163,74,.35)'; g.fill(); pin(hintTarget(), '❓', '#16a34a'); }
-    if(S.coupon) pin(S.coupon, '🍽', '#ea580c');
+    (S.coupons || []).forEach(c => pin(c, '🍽', '#ea580c'));
     if(waraVisible().length) pin(waraPos(S.wara.i), WARA[S.wara.i][5], '#7c3aed');
     const t = S.task;
     if(t){ if(t.type === 'errand' && t.step === 'bring') pin(t.home, t.who, '#ea580c'); else pin(t.at, t.kind || '📍', '#ea580c'); if(t.type === 'errand' && t.step === 'buy' && t.home) pin(t.home, t.who, '#94a3b8'); }
@@ -2732,7 +2802,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const L = [], c = CH[S.ch], t = S.task;
     if(c) L.push(c.to);
     if(t && t.at && !(t.type === 'errand' && t.step === 'bring')) L.push(t.at);
-    if(S.coupon) L.push(S.coupon);
+    (S.coupons || []).forEach(c => L.push(c));
     return L.filter(p => p && isFinite(p.lat) && isFinite(p.lng));
   }
   function clearDest(){
@@ -2992,5 +3062,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { QBLUES, bgm, lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { autoGo, autoStop, auto:() => AUTO, cardTap, giveTicket, cpNear, QBLUES, bgm, lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();

@@ -89,7 +89,7 @@ window.__EDOGAWA_DOCS_FN=function(n,e){return{howto:{title:"📖 使い方・遊
 
           <h4>設定・便利な機能</h4>
           <ul>
-            <li><strong>オートモード</strong>…自分の手番も自動でサイコロを振ります。</li>
+            <li><strong>自動運転</strong>…自分の手番も自動でサイコロを振ります。</li>
             <li><strong>👀 視点切替</strong>…真上から・建物の3D表示など、地図の見え方を切りかえます。</li>
             <li><strong>🎨 背景色の選択</strong>…画面の色を選べます。</li>
             <li><strong>🖼️ 画質・解像度変更</strong>…3Dのミニゲームと地図の解像度を選べます。動きが重いときは「軽い」にしてください（「自動」なら端末に合わせて決めます）。</li>
