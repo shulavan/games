@@ -840,6 +840,7 @@
 #eq-roll .r{display:flex;justify-content:space-between;gap:12px;font-size:16px;line-height:2}#eq-roll .r span:last-child{font-size:12px;color:#b8ad95;align-self:center}
 #eq-roll .end{font-size:20px;margin:40px 0 0;color:#f3d48a!important}
 #eq-roll .skip{position:absolute;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));border:1px solid rgba(245,238,220,.4)!important;background:rgba(0,0,0,.4)!important;color:#f5eedc!important;border-radius:20px;padding:8px 16px;font-size:13px}
+.eq-vote{width:100%;border-collapse:collapse;margin:10px 0;font-size:14px}.eq-vote th,.eq-vote td{padding:7px 6px;border-bottom:1px solid #e2e8f0;white-space:nowrap}.eq-vote th{font-size:13px;color:#475569;text-align:right}.eq-vote td{text-align:right;font-variant-numeric:tabular-nums}.eq-vote td:first-child{text-align:left;white-space:normal;font-size:13px;color:#334155}.eq-vote td.w{font-weight:900;color:#b45309}
 .eq-p2{margin:10px 0;text-align:left}.eq-p2>div{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:#f1f5f9;margin:6px 0;font-size:13px}.eq-p2>div.ok{background:#dcfce7}.eq-p2 b{white-space:nowrap}
 #eq-win{position:absolute;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(43,39,35,.45);padding:16px}
 #eq-win.show{display:flex}
@@ -3193,7 +3194,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     SCENE = { img:'https://shulavan.github.io/img/quest/ch-altar.svg', face:'', x:50 };   // 選対本部（必勝の神棚）の絵
     modal('<div class="sub">' + (PART === 2 ? '二度目の選挙・' : '') + '投開票の夜</div><h3>江戸川区長選挙 開票結果</h3>' +
       '<p>当選の見込み（認知度・人助け・仲間・手がかりから）：<b>' + Math.round(p * 100) + '%</b></p><div class="bar"><i style="width:' + Math.round(p * 100) + '%"></i></div>' +
-      rows.map(x => '<p>' + esc(x[0]) + '：' + esc(me) + ' ' + f(x[1]).toLocaleString() + '票　' + opp + ' ' + f(x[2]).toLocaleString() + '票</p>').join('') +
+      '<table class="eq-vote"><tr><th></th><th>' + esc(me) + '</th><th>' + opp + '</th></tr>' + rows.map(x => '<tr><td>' + esc(x[0]) + '</td><td class="' + (x[1] >= x[2] ? 'w' : '') + '">' + f(x[1]).toLocaleString() + '票</td><td class="' + (x[2] > x[1] ? 'w' : '') + '">' + f(x[2]).toLocaleString() + '票</td></tr>').join('') + '</table>' +
       '<p style="font-size:18px"><b>' + (win_ ? '🎉 ' + esc(me) + ' ' + f(ak).toLocaleString() + '票 ― 当選！' : '😢 あと一歩……' + opp + ' ' + f(mt).toLocaleString() + '票') + '</b></p>' +
       (win_ ? '<button type="button" class="btn" id="eq-epi">📖 最終章とエピローグを読む</button>' + '<button type="button" class="btn" id="eq-rollbtn">🎬 エンドロール' + (PART === 1 ? '・第二部へ' : '') + '</button>'
         : '<p>街の声が、まだ届ききらなかった。もう一度、北・中央・南の陣をまわって応援演説を続けよう。町の人と話したり、困りごとを助けたりするほど、見込みが上がります（50%で当選）。</p><button type="button" class="btn" id="eq-retry">📣 応援演説を続ける（北の陣から）</button>') +
