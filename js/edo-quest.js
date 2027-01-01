@@ -2310,10 +2310,19 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       return modal('<div class="say"><i>' + t.who + '</i><p>「本当に助かりました……！」</p></div>' + rw + '<p>🤝 人助け！ 認知度 ' + rtxt(gv) + '</p>' + sl + '<div class="eq-row2"><button type="button" class="btn" id="eq-ok">どういたしまして</button><button type="button" class="btn sec" id="eq-mg">🏥 ミニゲームをする</button></div>', b => { b.querySelector('#eq-ok').onclick = () => { unmodal(); nearCheck(); }; b.querySelector('#eq-mg').onclick = () => { unmodal(); playMini('clinic'); }; });
     }
   }
+  // 遠くの施設をタップ：「◯◯（87m先）」の吹き出しを出し、それをタップすると自動運転でそこまで行きます（本編の目的地は🎟️オートマチケットが要ります）
+  function farPoi(p, d){
+    const n = $('eq-near'), c = CH[S.ch], main = !!(c && c.to && c.to.name === p.name);
+    if(AUTO && AUTO.key === 'poi:' + p.name){ autoStop(); return toast('🚗 自動運転を止めました'); }
+    n.classList.remove('hot', 'talk'); n.classList.add('show');
+    n.textContent = p.e + ' ' + p.name + '（' + Math.round(d) + 'm先' + (main ? '' : '・タップで自動運転') + '）';
+    NEAR = main ? null : { f:() => { NEAR = null; autoGo({ lat:p.lat, lng:p.lng }, p.name, 'poi:' + p.name); } };
+    clearTimeout(n._t); n._t = setTimeout(() => nearCheck(), 4000);
+  }
   function tapPoi(p){
     if(blocked()) return;
     const d = dist(p, S.pos), c = CH[S.ch];
-    if(!atPlace(p, 60)) return toast(p.e + ' ' + p.name + '（' + Math.round(d) + 'm先）');
+    if(!atPlace(p, 60)) return farPoi(p, d);
     const t = S.task;
     if(t && t.type === 'escort' && p.e === t.kind && p.name === t.name){ if(atPlace(p, 45)) return finishTask(); return toast(t.who + '「あと' + Math.round(d) + 'mです……」'); }
     // 用事：お店で買う → 届ける
