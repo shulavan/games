@@ -51,7 +51,7 @@
 
   // ---------- 章 ----------
   // area：その章の目的地のエリア（謎解きの認知度が上がる） mini：ミニゲーム（練習モード）
-  const CH = [
+  const CH1 = [
     { no:'第一章', title:'西葛西の夜と、消えた水脈の噂', to:P.yu, dir:'西葛西8丁目', intro:'秋の長雨が上がった夜。西葛西駅を降りて、行きつけの『ゆう』へ向かおう。',
       story:['カウンターには、区のハザードマップと、タカババ開発のピカピカのパンフレット。','パンフレットに地図はない。あるのは完成予想図が4枚だけ。アーシャのタブレットには、師匠から届いた昔の江戸川区の空中写真。','ママ「気になるなら、まずは自分の足で歩いてみることね」'],
       quiz:{ q:'予想図の背景に描かれているのは？ 建つ場所を割り出す手がかりになるものを選ぼう', a:['タワーホール船堀・観覧車・荒川の鉄橋・東西線の高架','富士山・東京タワー・海','雲・夕焼け・鳥'], ok:0, ev:'予想図の背景（計画地は昔の水路の上）', exp:'背景の建物の向きと大きさから場所を割り出すと、計画地は昔の水路の上・浸水しやすい土地に重なっていた。' },
@@ -123,6 +123,100 @@
     { no:'最終章', title:'マイク納め ― 水脈の記憶、そして新しい朝へ ―', to:P.yu, dir:'西葛西8丁目', camp:true, final:true, intro:'最終日、午後七時過ぎ。物語が始まった『ゆう』の前へ。',
       story:['アキラ「わたし自身の足で、この江戸川区の水脈と、ここに生きる人たちの笑顔を守っていきたいです」','アキバ亭ニシやん「元気ーモンキーウッキッキー！」'] }
   ];
+  // ===================== 第二部『水脈（みお）の記憶 第二部 ― 七十万人の四年、そして次の川へ ―』 =====================
+  // 小説は data/edogawa2.md。進み方・謎解き・選挙戦（camp）は第一部と同じしくみです
+  const P2 = {
+    honcho:{ name:'江戸川区役所（本庁舎）', lat:35.70690, lng:139.86830 },
+    nanushi:{ name:'一之江名主屋敷', lat:35.698105, lng:139.889923 },
+    sensu:{ name:'江戸扇子工房まつ井（北篠崎）', lat:35.719087, lng:139.89493 },
+    zoo:{ name:'江戸川区自然動物園（行船公園）', lat:35.671264, lng:139.858203 },
+    shinkawa:{ name:'新川さくら館（火の見やぐら）', lat:35.675307, lng:139.869225 },
+    dogrun:{ name:'篠崎公園ドッグラン', lat:35.717683, lng:139.899958 },
+    kaihin:{ name:'葛西海浜公園 西なぎさ', lat:35.637812, lng:139.856214 },
+    metro:{ name:'地下鉄博物館', lat:35.663505, lng:139.874389 },
+    zenyoji:{ name:'善養寺（影向の松）', lat:35.727345, lng:139.892853 },
+    shobu:{ name:'小岩菖蒲園', lat:35.738345, lng:139.898329 },
+    hanabi:{ name:'江戸川河川敷（花火大会）', lat:35.718589, lng:139.90155 },
+    fureai:{ name:'旧中川ふれあい橋', lat:35.700705, lng:139.841186 },
+    komatsu:{ name:'小松川千本桜', lat:35.698067, lng:139.854098 },
+    bonsai:{ name:'春花園BONSAI美術館', lat:35.702837, lng:139.888294 }
+  };
+  const CH2 = [
+    { no:'第一章', title:'本庁舎の迷宮と、百年の図面', to:P2.honcho, dir:'中央一丁目', intro:'区長に就任して最初の春。中央一丁目の本庁舎へ。',
+      story:['新庁舎推進課のユースケ「一日でも早く、船堀へ移るべきです」','南棟の地下の書庫から、昭和三十七年の青焼きの図面。斜めに走る一本の水路と、鉛筆の書き込み『水の道、残すこと』――丸で囲んだ「ミ」の字。'],
+      quiz:{ q:'図面の水路が流れていた場所は、いまの街のどこに残っていた？', a:['同じ角度で斜めに走る細い路地','区役所の屋上','荒川の堤防の上'], ok:0, ev:'昭和の図面の「水の道」', exp:'川は消えても、道の形が覚えている。' },
+      allies:['ユースケ'] },
+    { no:'第二章', title:'一之江名主屋敷と、迷い犬の来た日', to:P2.nanushi, dir:'春江町', intro:'初夏の日曜日。春江町の一之江名主屋敷へ。',
+      story:['ユースケ「図面には、理由のない線は一本もありませんから」','屋敷林の陰から、首輪のない子犬。アキラの靴紐をくわえて離さない。――ヒロシ「豆みたいにちっこいから、マメだ！」'],
+      quiz:{ q:'名主屋敷の堀を歩きながら、ユースケが気づいたことは？', a:['水の通り道を埋めたら、どこかで必ず困る','堀はただの飾り','屋敷林は日よけのためだけ'], ok:0, ev:'水の通り道を残す知恵', exp:'新田を開くことは、水を引くことでもあった。' },
+      allies:['マメ'] },
+    { no:'第三章', title:'江戸風鈴と江戸扇子、夏の音を繋ぐ手', to:P2.sensu, dir:'北篠崎', intro:'梅雨明けの真夏日。北篠崎の江戸扇子の工房へ。',
+      story:['若い扇子職人ユーキ「綺麗だって言われるだけじゃ、工房は続けられないんです」','記念扇を三百本。扇面には白地図と、環七に沿って並ぶ赤い丸が七つ。丸の横に『未来の駅』。'],
+      quiz:{ q:'記念扇の赤い丸七つは、何を表していた？', a:['まだどこにも決まっていない「未来の駅」','江戸風鈴の工房','花火の打ち上げ場所'], ok:0, ev:'赤い丸が七つの記念扇', exp:'メトロセブンの駅は、まだ一つも決まっていない。' },
+      allies:['ユーキ'] },
+    { no:'第四章', title:'浅間神社のぼり祭り、綱を引く手', to:P.sengen, dir:'上篠崎', intro:'七月一日。ミツキとの約束どおり、上篠崎の浅間神社へ。',
+      story:['「せーのっ！」何十本もの手で、大幟が夏空へ立ち上がる。','ミツキのチラシ『この辺りに、将来「駅」ができるかもしれません』。地図も会社の名前もない。'],
+      quiz:{ q:'ミツキのチラシに、選挙の前のビラと違って無かったものは？', a:['地図と印刷所の番号','電話番号','「駅」という言葉'], ok:0, ev:'地図も番号もないチラシ', exp:'あのときの失敗から、学んだ誰かがいる。' },
+      allies:['ミツキ'] },
+    { no:'第五章', title:'行船公園の自然動物園と、古い写真', to:P2.zoo, dir:'北葛西', intro:'秋晴れの土曜日。マメの散歩をかねて、行船公園の自然動物園へ。',
+      story:['ユーキ「子どものころ、兄貴と母と、しょっちゅう来てたんです」','区の窓口に「駅予定地の近くの土地を売れと言われた」という問い合わせが増えている。'],
+      quiz:{ q:'問い合わせが来た場所を地図に落とすと、点はどう並んだ？', a:['環七沿いに、北から南へ','川沿いにだけ','西葛西の駅前にだけ'], ok:0, ev:'環七沿いに並ぶ問い合わせ', exp:'まだ見えない線路の上に並べたように。' } },
+    { no:'第六章', title:'新川の火の見やぐらと、塩の道', to:P2.shinkawa, dir:'船堀', intro:'年の瀬。ケイコに誘われて、新川の遊歩道へ。',
+      story:['ケイコ「川は、物を運んで、人を運んで、噂も運んだの」','火の見やぐらの上で、地図付きのチラシ。赤い丸が七つ――丸の横に『区の検討資料より』。'],
+      quiz:{ q:'チラシに書き加えられていた、うその言葉は？', a:['区の検討資料より','駅前再開発決定','売り切れ御免'], ok:0, ev:'「区の検討資料より」という嘘', exp:'駅の場所を決めた資料など、区のどこにもない。' },
+      allies:['ケイコ'] },
+    { no:'第七章', title:'篠崎公園ドッグランと、ドッグ・らんらんらん♫', to:P2.dogrun, dir:'上篠崎', intro:'二年目の春。マメを連れて、篠崎公園のドッグランへ。',
+      story:['イワサキ「勉強会に妙な人が来る。駅はどこにできそうかって、そればかり聞くんだ」','飼い主「『駅ができるから今のうちに売りませんか』ってチラシ。扇子みたいに、丸が七つ描いてある地図で」'],
+      quiz:{ q:'飼い主の言う「丸が七つの地図」。アキラはそれをどこで見た？', a:['北篠崎の扇子の工房（記念扇）','地下鉄博物館','区役所の書庫'], ok:0, ev:'チラシと記念扇は同じ地図', exp:'同じ地図が、扇子とチラシの両方に使われていた。' },
+      mini:{ k:'dogrun', label:'🐶 ドッグ・らんらんらん♫' }, unlockDog:true, allies:['イワサキ'] },
+    { no:'第八章', title:'葛西海浜公園、干潟が覚えていること', to:P2.kaihin, dir:'臨海町', intro:'二年目の夏。潮の引いた葛西海浜公園の西なぎさへ。',
+      story:['師匠『噂の地図は、どこで生まれたか。紙ではなく、上から見てごらん』','空き地を真上から撮った投稿『未来の駅前、今が買いどき』。場所は、あの七つの丸と重なる。'],
+      quiz:{ q:'投稿の主について、写真から分かることは？', a:['一度も地上を歩いていない（写真はぜんぶ真上から）','干潟の鳥にくわしい','区役所の職員'], ok:0, ev:'真上からだけの写真', exp:'投稿のいちばん古い日付は、アキラが初めて当選した選挙の一週間後だった。' } },
+    { no:'第九章', title:'ボートレース江戸川と、水面の熱狂', to:P.boatrace, dir:'東小松川', intro:'二年目の秋。大きなレースの日のボートレース江戸川へ。',
+      story:['マツモト「……アライが、独立した。新しい会社を作って、また土地を集めているらしい」','「あいつは、荒れた日だけを集めた男だ。今度はきっと、都合のいい『線』だけを集めるだろう」'],
+      quiz:{ q:'記念扇の注文主「ミオ・プランニング」の代表者は？', a:['アライ','マツモト','イワサキ'], ok:0, ev:'ミオ・プランニング＝アライ', exp:'都合のいい線も、きっとどこかで、現実の流れとぶつかる。' },
+      mini:{ k:'boat', label:'🚤 ボートレースに挑戦' }, allies:['マツモト'] },
+    { no:'第十章', title:'地下鉄博物館と、南北の夢の続き', to:P2.metro, dir:'東葛西', intro:'二年目の冬。葛西駅の高架下、地下鉄博物館へ。',
+      story:['チラシ『メトロセブン、駅予定地はここだ！』――跡地のあたりが、ユースケの検討図とそっくり。','ユースケ「……疑われても仕方がありません」'],
+      quiz:{ q:'チラシの地図が、区の中のデータではないと分かった決め手は？', a:['今はない水路の線が描かれていた（昭和の図面が下敷き）','色がきれいだった','区のマークがなかった'], ok:0, ev:'今はない水路が描かれたチラシ', exp:'隅には『印 K-0715』。選挙の前のビラと、同じ番号だった。' } },
+    { no:'第十一章', title:'善養寺の影向の松と、小さな印刷所', to:P2.zenyoji, dir:'東小岩', intro:'三年目の春。親方に連れられて、東小岩の善養寺へ。',
+      story:['印刷所のおじいさん「Kは小岩のK。0715は、死んだ親父がこの店を開いた日だ」','孫に聞かれた。「じいちゃん、駅、できるの？」――答えられなかった。'],
+      quiz:{ q:'チラシの配布先の一覧は、何と同じ順番だった？', a:['選挙の前にタカババ開発が買い集めようとした土地の一覧','電話帳','町内会の名簿'], ok:0, ev:'昔の名簿の使い回し', exp:'おじいさん「本当のことを書いた紙なら、いくらでも刷らせてくれ」' },
+      allies:['印刷所のおじいさん'] },
+    { no:'第十二章', title:'小岩菖蒲園、紫の花と水の記憶', to:P2.shobu, dir:'北小岩', intro:'三年目の初夏。江戸川の河川敷の小岩菖蒲園へ。',
+      story:['ユーキの新しい扇子「江戸川の水脈扇」。昔の水路が、藍色の細い線で描かれている。','ユーキ「な、兄貴」――ヒロシと親方「……兄貴！？」'],
+      quiz:{ q:'水脈扇の線のもとになった図面を見つけたのは？', a:['兄のユースケ','アライ','マツモト'], ok:0, ev:'水脈扇と兄弟', exp:'ユースケ「仕事に、家族のことは持ち込みたくなかったので」' } },
+    { no:'第十三章', title:'江戸川区花火大会、五秒間の千発', to:P2.hanabi, dir:'江戸川河川敷', intro:'三年目の夏。江戸川の河川敷の花火大会へ。',
+      story:['五秒間で千発。夜空が、一瞬で昼になった。','土手の上の兄弟の、少し後ろ。着物姿のママが、花火ではなく二人の背中を見つめていた。'],
+      quiz:{ q:'『ゆう』が年に一度だけ出す貼り紙は？', a:['花火大会の日の臨時休業','カラオケ大会のお知らせ','閉店のお知らせ'], ok:0, ev:'年に一度の臨時休業', exp:'三人で、毎年、店を休んで見ていた花火だった。' } },
+    { no:'第十四章', title:'旧中川の防災訓練と、大雨の夜', to:P2.fureai, dir:'平井', intro:'三年目の秋。平井の旧中川の防災訓練へ。',
+      story:['その夜、一時間に八十ミリを超える雨。「中央一丁目、本庁舎の裏の路地で冠水！」','水は、昭和の図面の水路と、まったく同じ角度で流れていた。'],
+      quiz:{ q:'大雨の夜、水に浸かったのは？', a:['昭和の図面の水路と同じ角度の路地だけ','まわりの広い道路ぜんぶ','区役所の屋上'], ok:0, ev:'水は昔の道を覚えている', exp:'ユースケ「跡地の図面、全部引き直します」' },
+      mini:{ k:'canoe', label:'🚣 カヌーの救助訓練' } },
+    { no:'第十五章', title:'小松川千本桜の下で交わす約束', to:P2.komatsu, dir:'小松川', intro:'四年目の春。満開の小松川千本桜へ。',
+      story:['アライ「古い図面なら、誰も中身を確かめない。まさか、その一本の線で、足元をすくわれるとはな」','ヒロシ「アキラ、次の区長選、どうするんだ？」'],
+      quiz:{ q:'アライが最後まで分からなかったことは？', a:['図面の「水の道、残すこと」を書いたのは誰か','駅の場所','花見の場所'], ok:0, ev:'アライの告白', exp:'アキラ「今度は、現場を歩いてから、地図を描いてください」' } },
+    { no:'第十六章', title:'ひらい圓藏亭、「ミ」の字の噺', to:P.enzo, dir:'平井', intro:'四年目の夏。平井のひらい圓藏亭へ。ニシやんの新作落語。',
+      story:['ニシやん「ミってのは、ミカンのミだ」「いや、ミスのミだ」','「ミってのはな、名前じゃねえ。この町に住む、まだ生まれてない誰かへの手紙だよ」'],
+      quiz:{ q:'ニシやんに噺のネタを教えた人が言った、「ミの字の意味」を知る方法は？', a:['新堀の盆栽を見に行け','船堀のタワーに上れ','区役所の書庫を探せ'], ok:0, ev:'ミの字の噺', exp:'肝心なことを、最後まで言わない人。この街には、一人しかいない。' },
+      allies:['アキバ亭ニシやん'] },
+    { no:'第十七章', title:'春花園BONSAI美術館、百年の時間', to:P2.bonsai, dir:'新堀', intro:'任期満了を目前にした秋。新堀の春花園BONSAI美術館へ。',
+      story:['ヨネクラ「盆栽はな、一代では完成しないんだよ」','「これは、私の師匠の字だ」'],
+      quiz:{ q:'図面の「ミ」の字の、本当の意味は？', a:['水脈（みお）のミ','ミツキのミ','ミオ・プランニングのミ'], ok:0, ev:'水脈のミ', exp:'「自分がいなくなっても、水の道のほうが残ればいい」' },
+      allies:['ヨネクラ'] },
+    { no:'最終章', title:'二度目の選挙（北の陣）', to:P.koiwaSta, dir:'小岩', camp:true, intro:'区長選挙の告示日。ヒロシの軽トラで北の小岩駅へ。', story:['親方とカリームが、小岩の印刷所で刷った「正直な地図」を配っている。'] },
+    { no:'最終章', title:'二度目の選挙（中央・東部の陣）', to:P.funaboriSta, dir:'船堀', camp:true, intro:'中央・東部の陣、船堀駅へ。', story:['ミツキと大幟の若い衆が、花を配ってくれた。'] },
+    { no:'最終章', title:'二度目の選挙（南の陣）', to:P.kasaiSta, dir:'葛西', camp:true, intro:'南の陣、葛西駅へ。', story:['アーシャとケイコが、干潟の写真を見せながら話している。'] },
+    { no:'最終章', title:'投開票の夜 ― 水脈の答え合わせ ―', to:P.hq, dir:'西葛西', camp:true, final:true, intro:'投開票の夜。西葛西の小さな事務所へ。',
+      story:['アキラ「駅の場所は、まだ決まっていません。決まっていないことを、決まっていないと、正直にお伝えします」'] }
+  ];
+  const CUT1 = { '第一章':3, '第二章':1, '第三章':1, '第四章':1, '第五章':1, '第六章':1, '第七章':1, '第八章':2, '第九章':2, '第十章':2, '第十一章':2, '第十二章':3, '第十三章':3, '第十四章':1, '第十五章':1, '第十六章':3, '第十七章':2, '最終章':2 };
+  const CUT2 = { '第一章':3, '第二章':2, '第三章':1, '第四章':2, '第五章':2, '第六章':2, '第七章':2, '第八章':2, '第九章':2, '第十章':2, '第十一章':2, '第十二章':2, '第十三章':3, '第十四章':2, '第十五章':2, '第十六章':2, '第十七章':2, '最終章':3 };
+  // 第二部の挿絵（img/quest/p2-◯◯.svg）
+  const CH_ART2 = { 第一章:['p2-honcho', '50% 40%'], 第二章:['p2-nanushi', '50% 45%'], 第三章:['p2-fuurin', '50% 40%'], 第四章:['ch-nobori', '50% 45%'], 第五章:['p2-zoo', '50% 45%'], 第六章:['p2-shinkawa', '50% 35%'],
+    第七章:['p2-dogrun', '50% 45%'], 第八章:['p2-kaihin', '50% 45%'], 第九章:['ch-boat', '50% 18%'], 第十章:['p2-metro', '50% 40%'], 第十一章:['p2-zenyoji', '50% 45%'], 第十二章:['p2-shobu', '50% 45%'], 第十三章:['p2-hanabi', '50% 35%'],
+    第十四章:['p2-rain', '50% 45%'], 第十五章:['p2-sakura', '50% 40%'], 第十六章:['ch-enzo', '50% 48%'], 第十七章:['p2-bonsai', '50% 45%'], 最終章:['ch-speech', '50% 45%'], エピローグ:['ch-yuin', '50% 35%'] };
+  let CH = CH1, CUT = CUT1, PART = 1;
 
   // ---------- 通りの人との会話 ----------
   const PEOPLE = ['👵','👴','🧑‍🦱','👩','👨‍🍳','🧑‍💼','👩‍👧','🧒','👷','🧑‍🎓','👩‍🦳','🧔','👨‍👩‍👦','🧑‍🔧','💁‍♀️'];
@@ -179,7 +273,7 @@
   }
   function loadNovel(){
     if(NOVEL_P) return NOVEL_P;
-    const urls = ['../data/edogawa.md', 'https://shulavan.github.io/data/edogawa.md'];
+    const f = PART === 2 ? 'edogawa2.md' : 'edogawa.md', urls = ['../data/' + f, 'https://shulavan.github.io/data/' + f];
     NOVEL_P = (async () => {
       for(const u of urls){
         try{
@@ -193,7 +287,6 @@
   }
   // 章の本文を、①地域の説明 ②出発までの書き出し ③着いてからの続き に分けます
   // CUT：書き出し（出発まで）の段落の数。目的地の名前が出てくるところまで
-  const CUT = { '第一章':3, '第二章':1, '第三章':1, '第四章':1, '第五章':1, '第六章':1, '第七章':1, '第八章':2, '第九章':2, '第十章':2, '第十一章':2, '第十二章':3, '第十三章':3, '第十四章':1, '第十五章':1, '第十六章':3, '第十七章':2, '最終章':2 };
   function chapterParts(c){
     const key = c.camp ? '最終章' : c.no;
     const sec = NOVEL && NOVEL[key];
@@ -284,7 +377,7 @@
     blocks.forEach(blk => {
       if(blk.tag === 'h3'){ if(cur || parts.length) flush(); return; }   // 小見出し（###）は出さずに、ページだけ替えます
       if((blk.tag === 'h2' || blk.brk) && (cur || parts.length)) flush();   // brk：ここから次のページ
-      { const tx = String(blk.text || '').replace(/\*/g, ''), aa = ART_AT.find(x => tx.startsWith(x.s)); if(aa){ if(cur || parts.length) flush(); art = aa.art; } }   // この文のページから絵を替える
+      { const tx = String(blk.text || '').replace(/\*/g, ''), aa = PART === 2 ? null : ART_AT.find(x => tx.startsWith(x.s)); if(aa){ if(cur || parts.length) flush(); art = aa.art; } }   // この文のページから絵を替える
       if(blk.art) art = blk.art;   // ここから絵を替える（エピローグなど）
       let a = atoms(blk.text), cont = false;
       if(fits(cur + blockHtml(blk, a, cont), RG[ri])){ cur += blockHtml(blk, a, cont); return; }
@@ -339,7 +432,11 @@
     { s:'壇上で、マツモトはその拍手', art:['ch-yuin', '50% 35%'] }    // 第十六章：その夜の「ゆう」
   ];
   const INTRO_ART = { 第一章:['ch-nishikasai', '50% 50%'] };   // 章の書き出し（目的地に着く前）だけ別の絵の章
-  const chArt = no => CH_ART[no] || ['ch-yu', '50% 45%'];
+  const chArt = no => {
+    if(PART !== 2) return CH_ART[no] || ['ch-yu', '50% 45%'];
+    const a = CH_ART2[no] || ['ch-yuin', '50% 35%'];
+    return a;
+  };
   function nvArt(art){
     if(!art) return;
     const im = $('eq-nv-art').querySelector('img'), src = 'https://shulavan.github.io/img/quest/' + art[0] + '.svg';
@@ -497,7 +594,9 @@
   // ---------- 保存 ----------
   const fresh = () => ({ ch:0, pos:null, head:0, money:3000, recog:{ north:0, center:0, south:0 }, allies:[], ev:[], talked:0, helped:0, unlocked:{}, items:{}, hint:0, seen:{}, task:null, coupon:null, coupons:[], auto:true, sento:{}, found:false, done:false, result:null, fuel:0, wara:{ i:0 } });
   let S = fresh();
-  function load(){ try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && typeof o.ch === 'number' && o.v === 2) S = Object.assign(fresh(), o); }catch(e){} if(!S.recog7){ const r = S.recog || {}; S.recog7 = { ks:r.north || 0, ch:r.center || 0, kz:r.south || 0 }; } if(!Array.isArray(S.coupons)) S.coupons = []; if(S.coupon){ if(!S.coupons.some(c => c.name === S.coupon.name)) S.coupons.push(S.coupon); S.coupon = null; } if(S.auto == null) S.auto = true; if(!S.items) S.items = {}; }
+  function load(){ try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && typeof o.ch === 'number' && o.v === 2) S = Object.assign(fresh(), o); }catch(e){} if(!S.recog7){ const r = S.recog || {}; S.recog7 = { ks:r.north || 0, ch:r.center || 0, kz:r.south || 0 }; } if(!Array.isArray(S.coupons)) S.coupons = []; if(S.coupon){ if(!S.coupons.some(c => c.name === S.coupon.name)) S.coupons.push(S.coupon); S.coupon = null; } if(S.auto == null) S.auto = true; if(!S.items) S.items = {}; setPart(S.part || 1); }
+  // 第一部・第二部の切りかえ（章・小説・絵）
+  function setPart(n){ n = n === 2 ? 2 : 1; if(PART !== n){ NOVEL = null; NOVEL_P = null; } PART = n; CH = n === 2 ? CH2 : CH1; CUT = n === 2 ? CUT2 : CUT1; }
   function save(){ try{ S.v = 2; localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 
   // ---------- 町の人（丸顔） ----------
@@ -733,6 +832,15 @@
 #eq-nv-pg{position:absolute;right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 4px);font-size:12px;opacity:.55;z-index:4;pointer-events:none}
 #eq-nv-hint{display:none}
 /* 小説の上のウィンドウ（謎解き・結果） */
+#eq-roll{position:absolute;inset:0;z-index:30;background:#0b0a08;color:#f5eedc;overflow:hidden;opacity:0;transition:opacity .5s;font-family:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif}
+#eq-roll.show{opacity:1}
+#eq-roll .roll{position:absolute;left:0;right:0;top:0;text-align:center;padding:0 24px}
+#eq-roll .t{font-size:26px;font-weight:700;line-height:1.5;margin-bottom:60px;color:#f3d48a}#eq-roll .t small{font-size:15px;color:#e8dcc0}
+#eq-roll .sc{margin:0 auto 54px;max-width:420px}#eq-roll .h{font-size:13px;letter-spacing:.4em;color:#c9a35a;margin-bottom:14px}
+#eq-roll .r{display:flex;justify-content:space-between;gap:12px;font-size:16px;line-height:2}#eq-roll .r span:last-child{font-size:12px;color:#b8ad95;align-self:center}
+#eq-roll .end{font-size:20px;margin:40px 0 0;color:#f3d48a}
+#eq-roll .skip{position:absolute;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));border:1px solid rgba(245,238,220,.4);background:rgba(0,0,0,.4);color:#f5eedc;border-radius:20px;padding:8px 16px;font-size:13px}
+.eq-p2{margin:10px 0;text-align:left}.eq-p2>div{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:#f1f5f9;margin:6px 0;font-size:13px}.eq-p2>div.ok{background:#dcfce7}.eq-p2 b{white-space:nowrap}
 #eq-win{position:absolute;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(43,39,35,.45);padding:16px}
 #eq-win.show{display:flex}
 #eq-win .wb{width:100%;max-width:440px;max-height:84vh;overflow:auto;background:#fffdf8;color:#2b2723;border:2px solid #7c5c3e;border-radius:16px;padding:18px 16px;box-shadow:0 14px 40px rgba(0,0,0,.35);font-family:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;font-size:16px;line-height:1.8}
@@ -940,7 +1048,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
 
   // ---------- 章で歩ける範囲（章の順番どおり。ほかのエリアには行けない） ----------
-  function startOf(i){ return i === 0 ? P.nishikasaiSta : CH[i - 1].to; }
+  function startOf(i){ return i === 0 ? (PART === 2 ? P.yu : P.nishikasaiSta) : CH[i - 1].to; }
   function area(){
     const c = CH[S.ch], a = startOf(S.ch), b = c.to;
     const ctr = { lat:(a.lat + b.lat) / 2, lng:(a.lng + b.lng) / 2 };
@@ -2480,8 +2588,6 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(r.practice) html += '<p>（双六の保存データがないため、練習として遊びました）</p>';
     else {
       earn(MG_PRIZE); const gv = addRecog(ar, MG_RECOG); save(); hud();
-      // 篠崎公園ドッグランの「ドッグ・らんらんらん♫」を遊んだら（この章をクリアしたら）、双六の★マスでも出るように
-      if(k === 'dogrun'){ try{ if(localStorage.getItem('edogawa_dogrun_unlock_v1') !== '1'){ localStorage.setItem('edogawa_dogrun_unlock_v1', '1'); html += '<p>🐶 これで、双六モードの★マスでも「ドッグ・らんらんらん♫」が出るようになりました！</p>'; } }catch(e){} }
       html += (r.gain ? '<p>💴 ' + (r.gain > 0 ? 'ゲームの賞金 ＋' : '所持金 －') + Math.abs(r.gain).toLocaleString() + '円</p>' : '') + '<p>🎮 参加賞 ＋' + MG_PRIZE.toLocaleString() + '円・認知度（' + esc(AREA_NAME[ar]) + '）' + rtxt(gv) + '</p>';
     }
     await new Promise(res => modal(html + '<button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = () => { unmodal(); res(); }));
@@ -2781,8 +2887,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // 選んだ章から、いまのところ（クリアした章）まで続けて読めます
   function chapterBlocks(x){
     const c = CH[x.i], parts = chapterParts(c), sec = NOVEL && NOVEL[x.key];
-    const ia = INTRO_ART[x.key], art0 = ia || chArt(x.key);
-    const A = parts.a.slice(); if(x.key === '第一章') A.push(VEND_BLOCK);
+    const ia = PART === 2 ? null : INTRO_ART[x.key], art0 = ia || chArt(x.key);
+    const A = parts.a.slice(); if(x.key === '第一章' && PART === 1) A.push(VEND_BLOCK);
     const B = parts.b.map((y, j) => j || !ia ? y : Object.assign({}, y, { art:chArt(x.key), brk:true }));
     let body = x.now ? A : A.concat(B);
     if(x.key === '最終章' && S.done && S.result && S.result.win){ body = (NOVEL['最終章'] || []).slice(1).concat((NOVEL['エピローグ'] || []).map((y, j) => j ? y : Object.assign({}, y, { art:chArt('エピローグ') }))); }
@@ -2798,7 +2904,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     let blocks = first.body.slice();
     L.slice(k + 1).forEach(y => { const o = chapterBlocks(y); blocks = blocks.concat([o.head], o.reg, o.body); });
     unmodal();
-    openNovel({ art:INTRO_ART[x.key] || chArt(x.key), closable:true, title:{ no:x.key, title:t ? t[2] : x.title }, region:first.parts.region, blocks, onEnd:() => { nearCheck(); } });
+    openNovel({ art:(PART === 1 && INTRO_ART[x.key]) || chArt(x.key), closable:true, title:{ no:x.key, title:t ? t[2] : x.title }, region:first.parts.region, blocks, onEnd:() => { nearCheck(); } });
   }
   function chapterButtons(){
     const L = chapterList().reverse();
@@ -2982,8 +3088,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const key = c.camp ? '最終章' : c.no, sec = NOVEL && NOVEL[key];
     const t = sec && sec[0] ? /^(第[一二三四五六七八九十]+章|最終章)[：:]\s*(.+)$/.exec(sec[0].text) : null;
     const blocks = parts.a.slice();
-    if(key === '第一章') blocks.push(VEND_BLOCK);   // 最初から持っている水（人助けの物々交換のはじまり）
-    openNovel({ art:INTRO_ART[key] || chArt(c.camp ? '最終章' : c.no), title:{ no:key, title:t ? t[2] : c.title }, region:parts.region, blocks, onEnd:async () => {
+    if(key === '第一章' && PART === 1) blocks.push(VEND_BLOCK);   // 最初から持っている水（人助けの物々交換のはじまり）
+    openNovel({ art:(PART === 1 && INTRO_ART[key]) || chArt(c.camp ? '最終章' : c.no), title:{ no:key, title:t ? t[2] : c.title }, region:parts.region, blocks, onEnd:async () => {
       await startMap(c);
     } });
   }
@@ -3036,11 +3142,13 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         if(!S.ev.includes(q.ev)) S.ev.push(q.ev);
         (c.allies || []).forEach(x => { if(!S.allies.includes(x)) S.allies.push(x); });
         if(c.unlockAfter === 'boat') S.unlocked.boat = true;
+        let dogMsg = '';   // 第二部「篠崎公園ドッグラン」の章をクリア → 双六の★マスでも「ドッグ・らんらんらん♫」
+        if(c.unlockDog){ try{ if(localStorage.getItem('edogawa_dogrun_unlock_v1') !== '1'){ localStorage.setItem('edogawa_dogrun_unlock_v1', '1'); dogMsg = '<p>🐶 ' + hText('双六モードの★マスでも「**ドッグ・らんらんらん♫**」が出るようになった。') + '</p>'; } }catch(e){} }
         save(); hud();
         const html = '<div class="ws">' + hText(c.no + '・謎解き成功！') + '</div><p>' + hText(q.exp) + '</p>' +
           '<p>🧩 ' + hText('手がかり「**' + q.ev + '**」を手に入れた。' + AREA_NAME[ar] + 'の認知度 ' + rtxt(gv)) + '</p>' + sl +
           ((c.allies || []).length ? '<p>🤝 ' + hText('仲間：**' + c.allies.join('・') + '**') + '</p>' : '') +
-          (c.unlockAfter === 'boat' ? '<p>🛥️ ' + hText('親方の**船**を呼べるようになった（川のある章で、川の近くで）。') + '</p>' : '');
+          (c.unlockAfter === 'boat' ? '<p>🛥️ ' + hText('親方の**船**を呼べるようになった（川のある章で、川の近くで）。') + '</p>' : '') + dogMsg;
         const btns = [];
         if(c.mini) btns.push({ t:c.mini.label + '\n（ミニゲーム）', cls:'mini', f:() => { unwin(); closeNovel(); mini(c.mini.k); } });
         btns.push({ t:'次の章へ', cls:'go', f:() => { unwin(); closeNovel(); next(); } });
@@ -3078,26 +3186,98 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       ak += a; mt += m; rows.push([AREA_NAME[k], a, m]);
     });
     const p = 1 / (1 + Math.exp(-(ak - mt) / 12000));
-    const win_ = S.result ? S.result.win : Math.random() < p;
+    // 当選は運ではなく、がんばりで決まります（見込み50%以上で当選）。足りないときは、応援演説をもう一周
+    const win_ = p >= .5;
     S.done = true; S.result = { win:win_, ak, mt, p:Math.round(p * 100) }; save();
-    const f = n => Math.round(n / 100) * 100, me = heroName();
-    modal('<div class="sub">投開票の夜</div><h3>江戸川区長選挙 開票結果</h3>' +
+    const f = n => Math.round(n / 100) * 100, me = heroName(), opp = PART === 2 ? '対立候補' : 'マツモト';
+    SCENE = { img:'https://shulavan.github.io/img/quest/ch-altar.svg', face:'', x:50 };   // 選対本部（必勝の神棚）の絵
+    modal('<div class="sub">' + (PART === 2 ? '二度目の選挙・' : '') + '投開票の夜</div><h3>江戸川区長選挙 開票結果</h3>' +
       '<p>当選の見込み（認知度・人助け・仲間・手がかりから）：<b>' + Math.round(p * 100) + '%</b></p><div class="bar"><i style="width:' + Math.round(p * 100) + '%"></i></div>' +
-      rows.map(x => '<p>' + esc(x[0]) + '：' + esc(me) + ' ' + f(x[1]).toLocaleString() + '票　マツモト ' + f(x[2]).toLocaleString() + '票</p>').join('') +
-      '<p style="font-size:18px"><b>' + (win_ ? '🎉 ' + esc(me) + ' ' + f(ak).toLocaleString() + '票 ― 当選！' : '😢 あと一歩……マツモト ' + f(mt).toLocaleString() + '票') + '</b></p>' +
-      (win_ ? '<button type="button" class="btn" id="eq-epi">📖 最終章とエピローグを読む</button>' : '<p>街の声が、まだ届ききらなかった。もう一度、町の人を助けて話してみよう。</p><button type="button" class="btn" id="eq-retry">選挙戦をやり直す（北の陣から）</button>') +
-      '<button type="button" class="btn sec" id="eq-reset">最初から遊ぶ</button><button type="button" class="btn sec" id="eq-close">閉じる</button>', b => {
+      rows.map(x => '<p>' + esc(x[0]) + '：' + esc(me) + ' ' + f(x[1]).toLocaleString() + '票　' + opp + ' ' + f(x[2]).toLocaleString() + '票</p>').join('') +
+      '<p style="font-size:18px"><b>' + (win_ ? '🎉 ' + esc(me) + ' ' + f(ak).toLocaleString() + '票 ― 当選！' : '😢 あと一歩……' + opp + ' ' + f(mt).toLocaleString() + '票') + '</b></p>' +
+      (win_ ? '<button type="button" class="btn" id="eq-epi">📖 最終章とエピローグを読む</button>' + '<button type="button" class="btn" id="eq-roll">🎬 エンドロール' + (PART === 1 ? '・第二部へ' : '') + '</button>'
+        : '<p>街の声が、まだ届ききらなかった。もう一度、北・中央・南の陣をまわって応援演説を続けよう。町の人と話したり、困りごとを助けたりするほど、見込みが上がります（50%で当選）。</p><button type="button" class="btn" id="eq-retry">📣 応援演説を続ける（北の陣から）</button>') +
+      '<button type="button" class="btn sec" id="eq-close">閉じる</button>', b => {
         const ep = b.querySelector('#eq-epi'); if(ep) ep.onclick = async () => {
           await loadNovel(); unmodal();
           const fin = NOVEL['最終章'] || [], k = fin.findIndex(x => x.tag === 'h3');
-          const epi = (NOVEL['エピローグ'] || []).map((x, j) => j ? x : Object.assign({}, x, { art:chArt('エピローグ') }));   // エピローグからは江戸切子の絵
-          const blocks = (k > 0 ? fin.slice(k) : fin).concat(epi);
-          openNovel({ art:chArt('最終章'), blocks:blocks.length ? blocks : [{ tag:'p', text:'乾杯――江戸川区の新しい朝と、二人の新しい一歩に！' }], onLast:() => win('<div class="ws">（完）</div><h3>' + hText('『水脈の記憶 ― 川が繋ぐ、七十万人の明日 ―』') + '</h3>', [{ t:'結果にもどる', f:() => { unwin(); closeNovel(); election(); } }, { t:'閉じる', cls:'go', f:() => { unwin(); closeNovel(); close(); } }]) });
+          const epi = (NOVEL['エピローグ'] || []).map((x, j) => j ? x : Object.assign({}, x, { art:chArt('エピローグ') }));   // エピローグの絵
+          const blocks = (k > 0 ? fin.slice(k) : fin.slice(1)).concat(epi);
+          const title = PART === 2 ? '『水脈（みお）の記憶 第二部 ― 七十万人の四年、そして次の川へ ―』' : '『水脈の記憶 ― 川が繋ぐ、七十万人の明日 ―』';
+          openNovel({ art:chArt('最終章'), blocks:blocks.length ? blocks : [{ tag:'p', text:'乾杯――江戸川区の新しい朝と、二人の新しい一歩に！' }], onLast:() => { S.read = true; save(); win('<div class="ws">（完）</div><h3>' + hText(title) + '</h3>', [{ t:'結果にもどる', f:() => { unwin(); closeNovel(); election(); } }, { t:'🎬 エンドロールへ', cls:'go', f:() => { unwin(); closeNovel(); endRoll(); } }]); } });
         };
+        const rl = b.querySelector('#eq-roll'); if(rl) rl.onclick = () => { unmodal(); endRoll(); };
         const rt = b.querySelector('#eq-retry'); if(rt) rt.onclick = async () => { S.done = false; S.result = null; S.ch = CH.findIndex(c => c.camp) - 1; unmodal(); await next(); };
-        b.querySelector('#eq-reset').onclick = async () => { S = fresh(); S.pos = { lat:P.nishikasaiSta.lat, lng:P.nishikasaiSta.lng }; S.head = bearing(P.nishikasaiSta, CH[0].to); save(); unmodal(); paintGoal(); BUILT_AT = null; await intro(); };
-        b.querySelector('#eq-close').onclick = close;
+        b.querySelector('#eq-close').onclick = () => { unmodal(); nearCheck(); };   // クエストの地図にもどります（双六にはもどりません）
       });
+  }
+
+  // ---------- エンドロール → 第二部へ ----------
+  const P2_NEED = [
+    { k:'wara', ic:'🤝', n:'人助け（物々交換）をコンプリート', need:1 },
+    { k:'goals', ic:'🏁', n:'双六モードのゴール', need:20, u:'回' },
+    { k:'stamp', ic:'㊞', n:'散歩モードのスタンプ', need:20, u:'個' },
+    { k:'goshuin', ic:'📿', n:'御朱印', need:20, u:'個' },
+    { k:'mini', ic:'🎮', n:'ミニゲームで遊んだ回数', need:50, u:'回' }
+  ];
+  function p2Status(){
+    const B = window.__EDOGAWA_BADGES, val = k => { try{ B && B.check && B.check(); }catch(e){} try{ return Math.max(0, Math.floor(Number(B && B.value(k)) || 0)); }catch(e){ return 0; } };
+    return P2_NEED.map(x => {
+      let cur = 0;
+      if(x.k === 'wara') cur = waraLap() >= 2 ? 1 : 0;
+      else if(x.k === 'goshuin') cur = Math.max(gsCount(), val('goshuin'));
+      else cur = val(x.k);
+      if(window.__EQ_P2_FORCE) cur = x.need;
+      return Object.assign({ cur, ok:cur >= x.need }, x);
+    });
+  }
+  const CAST1 = [['アキラ','アナタ'],['ヒロシ','西葛西の八百屋'],['アーシャ','ITエンジニア'],['『ゆう』のママ','カラオケ酔処『ゆう』'],['親方','小岩の船大工'],['カリーム','小松菜スパイスの店'],['ケイコ','葛西臨海公園のガイド'],['アキバ亭ニシやん','落語家'],['ミツキ','鹿骨の花農家'],['イワサキ','元・区議'],['マツモト','タカババ開発'],['アライ','タカババ開発の顧問'],['ヨネクラ','謎の日本人']];
+  const CAST2 = [['アキラ','江戸川区長（アナタ）'],['マメ','相棒の犬'],['ユースケ','新庁舎推進課'],['ユーキ','江戸扇子の職人'],['ヒロシ','西葛西の八百屋'],['アーシャ','ITエンジニア'],['カリーム','小松菜スパイスの店'],['親方','小岩の船大工'],['ミツキ','鹿骨の花農家'],['ケイコ','葛西臨海公園のガイド'],['アキバ亭ニシやん','落語家'],['イワサキ','元・区議'],['マツモト','タカババ開発の前社長'],['アライ','ミオ・プランニング'],['印刷所のおじいさん','小岩'],['ヨネクラ','元・防災担当'],['『ゆう』のママ','ユースケとユーキの母']];
+  function endRoll(){
+    holdStop(); unmodal();
+    let o = $('eq-roll'); if(o) o.remove();
+    o = document.createElement('div'); o.id = 'eq-roll'; $('edo-quest').appendChild(o);
+    const cast = PART === 2 ? CAST2 : CAST1;
+    const places = CH.filter(c => !c.camp).map(c => c.to.name).concat(PART === 2 ? ['小岩駅・船堀駅・葛西駅', 'カラオケ酔処『ゆう』'] : ['小岩駅・船堀駅・葛西駅']);
+    const title = PART === 2 ? '水脈（みお）の記憶 第二部<br><small>― 七十万人の四年、そして次の川へ ―</small>' : '水脈（みお）の記憶<br><small>― 川が繋ぐ、七十万人の明日 ―</small>';
+    const sec = (h, rows) => '<div class="sc"><div class="h">' + h + '</div>' + rows.map(r => '<div class="r"><span>' + esc(r[0]) + '</span><span>' + esc(r[1] || '') + '</span></div>').join('') + '</div>';
+    o.innerHTML = '<div class="roll"><div class="t">' + title + '</div>' +
+      sec('登場人物', cast.map(x => [x[0] === 'アキラ' ? heroName() : x[0], x[1]])) +
+      sec('舞台', places.map(n => [n, ''])) +
+      sec('地図・データ', [['地理院タイル', '国土地理院'], ['3D都市モデル（PLATEAU）', '国土交通省'], ['オープンデータ', '江戸川区'], ['道のデータ', 'OpenStreetMap']]) +
+      sec('江戸川双六', [['企画・制作', 'M.Tsuda'], ['遊んでくれた人', heroName()]]) +
+      '<div class="end">' + (PART === 2 ? 'おしまい' : 'そして、物語は次の川へ――') + '</div></div><button type="button" class="skip">スキップ ≫</button>';
+    const roll = o.querySelector('.roll');
+    requestAnimationFrame(() => o.classList.add('show'));
+    const H = () => roll.scrollHeight + innerHeight;
+    const dur = window.__EQ_FAST ? 300 : Math.min(60000, Math.max(30000, H() * 22));
+    roll.style.transition = 'transform ' + dur + 'ms linear'; roll.style.transform = 'translateY(' + innerHeight + 'px)';
+    requestAnimationFrame(() => requestAnimationFrame(() => { roll.style.transform = 'translateY(' + (-roll.scrollHeight) + 'px)'; }));
+    let done = false;
+    const fin = () => { if(done) return; done = true; o.classList.remove('show'); setTimeout(() => { o.remove(); if(PART === 1) part2Gate(); else { election(); } }, 500); };
+    o.querySelector('.skip').onclick = fin; setTimeout(fin, dur + 300);
+  }
+  function part2Gate(){
+    const st = p2Status(), ok = st.every(x => x.ok);
+    SCENE = null;
+    modal('<div class="sub">第二部</div><h3>水脈（みお）の記憶 第二部<br><span style="font-size:14px">― 七十万人の四年、そして次の川へ ―</span></h3>' +
+      '<p style="font-size:13px">区長になったアキラの四年間。新しい仲間と、相棒の🐶といっしょに、次の水脈を掘りにいこう。</p>' +
+      '<div class="eq-p2">' + st.map(x => '<div class="' + (x.ok ? 'ok' : '') + '"><span>' + (x.ok ? '✅' : x.ic) + ' ' + esc(x.n) + '</span><b>' + (x.k === 'wara' ? (x.ok ? 'クリア' : 'まだ') : Math.min(x.cur, x.need) + '/' + x.need + (x.u || '')) + '</b></div>').join('') + '</div>' +
+      (ok ? '<button type="button" class="btn" id="eq-p2go">📘 第二部をはじめる</button>' : '<p style="font-size:13px;color:#b45309">すべての条件をそろえると、第二部がはじまります。そろったら、この画面（クエストを開いたときの結果の画面の「🎬 エンドロール・第二部へ」）から始められます。</p>') +
+      '<button type="button" class="btn sec" id="eq-close">閉じる</button>', b => {
+        b.querySelector('#eq-close').onclick = () => { unmodal(); nearCheck(); };
+        const g = b.querySelector('#eq-p2go'); if(g) g.onclick = startPart2;
+      });
+  }
+  async function startPart2(){
+    unmodal();
+    // 第一部の結果は残して、第二部の最初の章から（認知度・持ちもの・クーポン・人助けの周回などは引きつぎます）
+    S.p1 = { result:S.result, ev:S.ev, allies:S.allies, read:true };
+    S.part = 2; setPart(2);
+    S.ch = 0; S.done = false; S.result = null; S.read = false; S.ev = []; S.allies = []; S.hint = 0; S.found = false; S.task = null; S.truckOn = false; S.bikeOn = false; S.fuel = 100;
+    S.pos = { lat:P.yu.lat, lng:P.yu.lng }; S.head = bearing(P.yu, CH[0].to); ON = null;
+    clearDest(); save(); paintGoal(); BUILT_AT = null; hud();
+    await intro();
   }
 
   // ---------- 開く・閉じる ----------
@@ -3162,5 +3342,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { petFetch, petStep, sceneHtml, isFace, bag, autoGo, autoStop, auto:() => AUTO, cardTap, giveTicket, cpNear, QBLUES, bgm, lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { endRoll, part2Gate, startPart2, p2Status, setPart, part:() => PART, petFetch, petStep, sceneHtml, isFace, bag, autoGo, autoStop, auto:() => AUTO, cardTap, giveTicket, cpNear, QBLUES, bgm, lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
