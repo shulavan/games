@@ -832,14 +832,14 @@
 #eq-nv-pg{position:absolute;right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 4px);font-size:12px;opacity:.55;z-index:4;pointer-events:none}
 #eq-nv-hint{display:none}
 /* 小説の上のウィンドウ（謎解き・結果） */
-#eq-roll{position:absolute;inset:0;z-index:30;background:#0b0a08;color:#f5eedc;overflow:hidden;opacity:0;transition:opacity .5s;font-family:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif}
+#eq-roll{position:absolute;inset:0;z-index:30;background:#0b0a08!important;color:#f5eedc!important;overflow:hidden;opacity:0;transition:opacity .5s;font-family:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif}
 #eq-roll.show{opacity:1}
 #eq-roll .roll{position:absolute;left:0;right:0;top:0;text-align:center;padding:0 24px}
-#eq-roll .t{font-size:26px;font-weight:700;line-height:1.5;margin-bottom:60px;color:#f3d48a}#eq-roll .t small{font-size:15px;color:#e8dcc0}
-#eq-roll .sc{margin:0 auto 54px;max-width:420px}#eq-roll .h{font-size:13px;letter-spacing:.4em;color:#c9a35a;margin-bottom:14px}
+#eq-roll .t{font-size:26px;font-weight:700;line-height:1.5;margin-bottom:60px;color:#f3d48a!important}#eq-roll .t small{font-size:15px;color:#e8dcc0!important}
+#eq-roll .sc{margin:0 auto 54px;max-width:420px}#eq-roll .h{font-size:13px;letter-spacing:.4em;color:#c9a35a!important;margin-bottom:14px}
 #eq-roll .r{display:flex;justify-content:space-between;gap:12px;font-size:16px;line-height:2}#eq-roll .r span:last-child{font-size:12px;color:#b8ad95;align-self:center}
-#eq-roll .end{font-size:20px;margin:40px 0 0;color:#f3d48a}
-#eq-roll .skip{position:absolute;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));border:1px solid rgba(245,238,220,.4);background:rgba(0,0,0,.4);color:#f5eedc;border-radius:20px;padding:8px 16px;font-size:13px}
+#eq-roll .end{font-size:20px;margin:40px 0 0;color:#f3d48a!important}
+#eq-roll .skip{position:absolute;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));border:1px solid rgba(245,238,220,.4)!important;background:rgba(0,0,0,.4)!important;color:#f5eedc!important;border-radius:20px;padding:8px 16px;font-size:13px}
 .eq-p2{margin:10px 0;text-align:left}.eq-p2>div{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:#f1f5f9;margin:6px 0;font-size:13px}.eq-p2>div.ok{background:#dcfce7}.eq-p2 b{white-space:nowrap}
 #eq-win{position:absolute;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(43,39,35,.45);padding:16px}
 #eq-win.show{display:flex}
@@ -3195,7 +3195,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       '<p>当選の見込み（認知度・人助け・仲間・手がかりから）：<b>' + Math.round(p * 100) + '%</b></p><div class="bar"><i style="width:' + Math.round(p * 100) + '%"></i></div>' +
       rows.map(x => '<p>' + esc(x[0]) + '：' + esc(me) + ' ' + f(x[1]).toLocaleString() + '票　' + opp + ' ' + f(x[2]).toLocaleString() + '票</p>').join('') +
       '<p style="font-size:18px"><b>' + (win_ ? '🎉 ' + esc(me) + ' ' + f(ak).toLocaleString() + '票 ― 当選！' : '😢 あと一歩……' + opp + ' ' + f(mt).toLocaleString() + '票') + '</b></p>' +
-      (win_ ? '<button type="button" class="btn" id="eq-epi">📖 最終章とエピローグを読む</button>' + '<button type="button" class="btn" id="eq-roll">🎬 エンドロール' + (PART === 1 ? '・第二部へ' : '') + '</button>'
+      (win_ ? '<button type="button" class="btn" id="eq-epi">📖 最終章とエピローグを読む</button>' + '<button type="button" class="btn" id="eq-rollbtn">🎬 エンドロール' + (PART === 1 ? '・第二部へ' : '') + '</button>'
         : '<p>街の声が、まだ届ききらなかった。もう一度、北・中央・南の陣をまわって応援演説を続けよう。町の人と話したり、困りごとを助けたりするほど、見込みが上がります（50%で当選）。</p><button type="button" class="btn" id="eq-retry">📣 応援演説を続ける（北の陣から）</button>') +
       '<button type="button" class="btn sec" id="eq-close">閉じる</button>', b => {
         const ep = b.querySelector('#eq-epi'); if(ep) ep.onclick = async () => {
@@ -3206,7 +3206,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
           const title = PART === 2 ? '『水脈（みお）の記憶 第二部 ― 七十万人の四年、そして次の川へ ―』' : '『水脈の記憶 ― 川が繋ぐ、七十万人の明日 ―』';
           openNovel({ art:chArt('最終章'), blocks:blocks.length ? blocks : [{ tag:'p', text:'乾杯――江戸川区の新しい朝と、二人の新しい一歩に！' }], onLast:() => { S.read = true; save(); win('<div class="ws">（完）</div><h3>' + hText(title) + '</h3>', [{ t:'結果にもどる', f:() => { unwin(); closeNovel(); election(); } }, { t:'🎬 エンドロールへ', cls:'go', f:() => { unwin(); closeNovel(); endRoll(); } }]); } });
         };
-        const rl = b.querySelector('#eq-roll'); if(rl) rl.onclick = () => { unmodal(); endRoll(); };
+        const rl = b.querySelector('#eq-rollbtn'); if(rl) rl.onclick = () => { unmodal(); endRoll(); };
         const rt = b.querySelector('#eq-retry'); if(rt) rt.onclick = async () => { S.done = false; S.result = null; S.ch = CH.findIndex(c => c.camp) - 1; unmodal(); await next(); };
         b.querySelector('#eq-close').onclick = () => { unmodal(); nearCheck(); };   // クエストの地図にもどります（双六にはもどりません）
       });
@@ -3248,11 +3248,14 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       sec('江戸川双六', [['企画・制作', 'M.Tsuda'], ['遊んでくれた人', heroName()]]) +
       '<div class="end">' + (PART === 2 ? 'おしまい' : 'そして、物語は次の川へ――') + '</div></div><button type="button" class="skip">スキップ ≫</button>';
     const roll = o.querySelector('.roll');
-    requestAnimationFrame(() => o.classList.add('show'));
+    o.classList.add('show');
     const H = () => roll.scrollHeight + innerHeight;
     const dur = window.__EQ_FAST ? 300 : Math.min(60000, Math.max(30000, H() * 22));
-    roll.style.transition = 'transform ' + dur + 'ms linear'; roll.style.transform = 'translateY(' + innerHeight + 'px)';
-    requestAnimationFrame(() => requestAnimationFrame(() => { roll.style.transform = 'translateY(' + (-roll.scrollHeight) + 'px)'; }));
+    // テーマの色の置きかえ・「動きを減らす」設定に左右されないよう、色は直接、動きは Web Animations で
+    o.style.setProperty('background', '#0b0a08', 'important'); o.style.setProperty('color', '#f5eedc', 'important'); o.style.setProperty('opacity', '1', 'important');
+    const y0 = Math.round(innerHeight * .55);   // 題名は最初から画面の下のほうに見えるように
+    roll.style.transform = 'translateY(' + y0 + 'px)';
+    try{ roll.animate([{ transform:'translateY(' + y0 + 'px)' }, { transform:'translateY(' + (-roll.scrollHeight) + 'px)' }], { duration:dur, easing:'linear', fill:'forwards' }); }catch(e){}
     let done = false;
     const fin = () => { if(done) return; done = true; o.classList.remove('show'); setTimeout(() => { o.remove(); if(PART === 1) part2Gate(); else { election(); } }, 500); };
     o.querySelector('.skip').onclick = fin; setTimeout(fin, dur + 300);
