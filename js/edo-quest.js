@@ -1607,6 +1607,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     FERRIES.forEach(f => out.push(f));
     try{ (await lottoList()).forEach(p => out.push({ e:'🎫', name:p.name, lat:p.lat, lng:p.lng, lotto:true })); }catch(e){}   // 宝くじ売り場（赤枠・宝くじ売り場ミニゲーム）
     try{ if(!famOn()) (await pachinkoList()).forEach(p => out.push({ e:'🎰', name:p.name, lat:p.lat, lng:p.lng, pachinko:p })); }catch(e){}   // パチンコ店（白枠・入店でパチンコ）
+    out.push({ e:'🐕', name:'篠崎公園ドッグラン', lat:35.717683, lng:139.899958, dogrun:true });   // 🐶と「ドッグ・らんらんらん♫」（双六の★マスと同じミニゲーム）
     greenwayEnds().forEach(g => out.push({ e:'🏞️', name:g.name, lat:g.lat, lng:g.lng, gwId:g.id }));   // 緑道の端（双六と同じ・自転車ミニゲームで反対側へ）
     POI_ALL = out; BUS_ALL = out.filter(p => p.e === '🚏' && p.bus && p.bus.kei && p.bus.kei.length);
     return POI_ALL;
@@ -2343,6 +2344,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       SCENE = { img:'https://shulavan.github.io/img/quest/ch-boat.svg', face:'', x:50 };   // ボートレース江戸川の絵（第七章と同じ）
       return modal('<p>🚤 <b>' + esc(p.name) + '</b></p><p>ボートレース江戸川。舟券を買って、レースを見ていきますか？</p><div class="eq-row2"><button type="button" class="btn" id="eq-yes">競艇で遊ぶ</button><button type="button" class="btn sec" id="eq-no">やめる</button></div>', b => { b.querySelector('#eq-no').onclick = unmodal; b.querySelector('#eq-yes').onclick = () => { unmodal(); playMini('boat'); }; });
     }
+    if(p.dogrun){
+      if(!petOn()) return modal('<p>🐕 <b>' + esc(p.name) + '</b></p><p>相棒の🐶がいると、「ドッグ・らんらんらん♫」に出場できます。</p><p style="font-size:13px;color:#64748b">🐶は、散歩モードで目的地まで歩いてクリアすると、ついてくるようになります。</p><button type="button" class="btn" id="eq-ok">OK</button>', b => { b.querySelector('#eq-ok').onclick = unmodal; });
+      return modal('<p>🐕 <b>' + esc(p.name) + '</b></p><p>🐶と「ドッグ・らんらんらん♫」に出場しますか？<br><span style="font-size:13px;color:#64748b">フリスビー・ハードル・玉入れ・だるまさんがころんだ・100m走の5種目。合計点 × ￥100 が賞金です。</span></p><div class="eq-row2"><button type="button" class="btn" id="eq-yes">出場する</button><button type="button" class="btn sec" id="eq-no">やめる</button></div>', b => { b.querySelector('#eq-no').onclick = unmodal; b.querySelector('#eq-yes').onclick = () => { unmodal(); playMini('dogrun'); }; });
+    }
     if(p.e === '🎰' && p.pachinko) return modal('<p>🎰 <b>' + esc(p.name) + '</b></p><p>お店に入って、パチンコで遊んでいきますか？</p><div class="eq-row2"><button type="button" class="btn" id="eq-yes">入店する</button><button type="button" class="btn sec" id="eq-no">やめる</button></div>', b => { b.querySelector('#eq-no').onclick = unmodal; b.querySelector('#eq-yes').onclick = () => { unmodal(); playMini('pachinko', { place:p.pachinko }); }; });
     modal('<p>' + p.e + ' <b>' + esc(p.name) + '</b></p><p style="color:#475569;font-size:13px">（いまは特に用事はないようだ）</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
   }
@@ -2386,7 +2391,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   // ===================== 双六のミニゲームを、クエストから遊びます =====================
   //   本番のプレーヤー（me）で遊ぶので、所持金・バッジ・ランキングは双六と同じように増えます（双六の番は進めません）
   const MG = { quiz:['🧠', '江戸川クイズ'], shiritori:['🔤', 'しりとり'], fight:['🥊', '江戸川街道 闘魂ロード'], bus:['🚌', '江戸川GoGoバス乗車'], train:['🚃', '電車シミュレーター'],
-    bicycle:['🚴', '爆走！親水緑道SeSeラギー'], clinic:['🏥', '江戸川診療所'], mart:['🛒', 'Edogawaマート'], delivery:['🛵', '出前バイク配達'], canoe:['🚣', '左近川カヌー'], lottery_shop:['🎫', '江戸川ジャンボ宝くじ 売り場'], lottery_draw:['🎊', '江戸川ジャンボ宝くじ 抽選会'], pachinko:['🎰', 'CR EDOGAWA フィーバー'], kanken:['✍️', '漢字書き取り'], wheel:['🎡', 'ダイヤと花の大観覧車'], bowling:['🎳', '江戸川ボーリング部'],
+    bicycle:['🚴', '爆走！親水緑道SeSeラギー'], clinic:['🏥', '江戸川診療所'], mart:['🛒', 'Edogawaマート'], delivery:['🛵', '出前バイク配達'], canoe:['🚣', '左近川カヌー'], lottery_shop:['🎫', '江戸川ジャンボ宝くじ 売り場'], lottery_draw:['🎊', '江戸川ジャンボ宝くじ 抽選会'], pachinko:['🎰', 'CR EDOGAWA フィーバー'], dogrun:['🐶', 'ドッグ・らんらんらん♫'], kanken:['✍️', '漢字書き取り'], wheel:['🎡', 'ダイヤと花の大観覧車'], bowling:['🎳', '江戸川ボーリング部'],
     boat:['🚤', '江戸川競艇'], tower:['🏗', '増築船堀タワー'], kingyo:['🐟', '江戸川金魚すくい'], fishing:['🎣', 'えどがわ釣りスポット'], toilet:['🚻', '公園トイレ脱出大作戦'], lunch:['🍱', 'えどがわ給食当番'] };
   const MG_PRIZE = 1000, MG_RECOG = 3;   // クエストからの参加賞（ゲームの賞金とは別に）
   let MG_ON = false;
@@ -2466,6 +2471,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     if(r.practice) html += '<p>（双六の保存データがないため、練習として遊びました）</p>';
     else {
       earn(MG_PRIZE); const gv = addRecog(ar, MG_RECOG); save(); hud();
+      // 篠崎公園ドッグランの「ドッグ・らんらんらん♫」を遊んだら（この章をクリアしたら）、双六の★マスでも出るように
+      if(k === 'dogrun'){ try{ if(localStorage.getItem('edogawa_dogrun_unlock_v1') !== '1'){ localStorage.setItem('edogawa_dogrun_unlock_v1', '1'); html += '<p>🐶 これで、双六モードの★マスでも「ドッグ・らんらんらん♫」が出るようになりました！</p>'; } }catch(e){} }
       html += (r.gain ? '<p>💴 ' + (r.gain > 0 ? 'ゲームの賞金 ＋' : '所持金 －') + Math.abs(r.gain).toLocaleString() + '円</p>' : '') + '<p>🎮 参加賞 ＋' + MG_PRIZE.toLocaleString() + '円・認知度（' + esc(AREA_NAME[ar]) + '）' + rtxt(gv) + '</p>';
     }
     await new Promise(res => modal(html + '<button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = () => { unmodal(); res(); }));
