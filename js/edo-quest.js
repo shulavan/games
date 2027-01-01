@@ -3181,21 +3181,25 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const r = S.recog, A = S.allies.length, E = S.ev.length, Hp = S.helped;
     const per = { north:38000, center:42000, south:36000 };
     let ak = 0, mt = 0; const rows = [];
+    // 票数は、エリアごとの有権者の多さ・投票率のゆらぎで端数まで出します（同じ保存データなら毎回同じ数字）
+    const seed = (heroName() + '|' + PART + '|' + (S.ch || 0) + '|' + Math.round(RECOG_ALL())).split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+    let rs = seed || 1; const rnd = () => { rs ^= rs << 13; rs >>>= 0; rs ^= rs >>> 17; rs ^= rs << 5; rs >>>= 0; return rs / 4294967296; };
+    const W = { north:.96, center:1.08, south:1.01 };
     Object.keys(per).forEach(k => {
       const sc = 1 - Math.exp(-r[k] / 45);
-      const a = 23000 + 15000 * sc + A * 250 + E * 200 + Hp * 300, m = per[k] - 3000 * sc;
-      ak += a; mt += m; rows.push([AREA_NAME[k], a, m]);
+      const a = (23000 + 15000 * sc + A * 250 + E * 200 + Hp * 300) * W[k] * (.93 + rnd() * .14), m = (per[k] - 3000 * sc) * (.94 + rnd() * .12);
+      ak += Math.round(a); mt += Math.round(m); rows.push([AREA_NAME[k], Math.round(a), Math.round(m)]);
     });
     const p = 1 / (1 + Math.exp(-(ak - mt) / 12000));
     // 当選は運ではなく、がんばりで決まります（見込み50%以上で当選）。足りないときは、応援演説をもう一周
     const win_ = p >= .5;
     S.done = true; S.result = { win:win_, ak, mt, p:Math.round(p * 100) }; save();
-    const f = n => Math.round(n / 100) * 100, me = heroName(), opp = PART === 2 ? 'ニーヅマ' : 'マツモト';
+    const f = n => Math.round(n), me = heroName(), opp = PART === 2 ? 'ニーヅマ' : 'マツモト';
     SCENE = { img:'https://shulavan.github.io/img/quest/ch-altar.svg', face:'', x:50 };   // 選対本部（必勝の神棚）の絵
     modal('<div class="sub">' + (PART === 2 ? '二度目の選挙・' : '') + '投開票の夜</div><h3>江戸川区長選挙 開票結果</h3>' +
       '<p>当選の見込み（認知度・人助け・仲間・手がかりから）：<b>' + Math.round(p * 100) + '%</b></p><div class="bar"><i style="width:' + Math.round(p * 100) + '%"></i></div>' +
       '<table class="eq-vote"><tr><th></th><th>' + esc(me) + '</th><th>' + opp + '</th></tr>' + rows.map(x => '<tr><td>' + esc(x[0]) + '</td><td class="' + (x[1] >= x[2] ? 'w' : '') + '">' + f(x[1]).toLocaleString() + '票</td><td class="' + (x[2] > x[1] ? 'w' : '') + '">' + f(x[2]).toLocaleString() + '票</td></tr>').join('') + '</table>' +
-      '<p style="font-size:18px"><b>' + (win_ ? '🎉 ' + esc(me) + ' ' + f(ak).toLocaleString() + '票 ― 当選！' : '😢 あと一歩……' + opp + ' ' + f(mt).toLocaleString() + '票') + '</b></p>' +
+      '<p style="font-size:18px"><b>' + (win_ ? '🎉 ' + esc(me) + '　' + f(ak).toLocaleString() + '票 ― 当選！' : '😢 あと一歩……' + opp + '　' + f(mt).toLocaleString() + '票') + '</b></p>' +
       (win_ ? '<button type="button" class="btn" id="eq-epi">📖 最終章とエピローグを読む</button>' + '<button type="button" class="btn" id="eq-rollbtn">🎬 エンドロール' + (PART === 1 ? '・第二部へ' : '') + '</button>'
         : '<p>街の声が、まだ届ききらなかった。もう一度、北・中央・南の陣をまわって応援演説を続けよう。町の人と話したり、困りごとを助けたりするほど、見込みが上がります（50%で当選）。</p><button type="button" class="btn" id="eq-retry">📣 応援演説を続ける（北の陣から）</button>') +
       '<button type="button" class="btn sec" id="eq-close">閉じる</button>', b => {
