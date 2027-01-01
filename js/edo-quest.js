@@ -2521,7 +2521,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       if(MG_ON) return resolve(null);
       const p = me();
       MG_ON = true; holdStop(); qHide(true);
-      const fin = r => { MG_ON = false; qHide(false); try{ syncHead(); }catch(e){} resolve(r); };
+      // ミニゲームの前後に出る双六の案内・結果のカード（#edo-mini-common）の後ろは、双六の画面ではなくクエストの地図に
+      const cmIv = setInterval(() => { const c = document.getElementById('edo-mini-common'); qHide(!(c && c.classList.contains('show'))); }, 150);
+      const fin = r => { clearInterval(cmIv); MG_ON = false; qHide(false); try{ syncHead(); }catch(e){} resolve(r); };
       if(!p){   // 双六の保存データがないときは、練習（所持金は動きません）
         if(!app.__edoRunMiniTest){ fin(null); return; }
         try{ app.__edoRunMiniTest(k, { practice:true, onEnd:() => fin({ practice:true, gain:0 }) }); }catch(e){ fin(null); }
@@ -2914,7 +2916,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function bindChapters(b){ const L = chapterList().reverse(); b.querySelectorAll('.eq-chs button').forEach(o => o.onclick = () => readChapter(L[+o.dataset.k])); }
   function readMenu(){
     if(blocked()) return;
-    modal('<h3>📖 小説を読む</h3><p style="font-size:12px;color:#64748b">『水脈の記憶』本編で進んだところまで読めます。</p>' + chapterButtons() + '<button type="button" class="btn" id="eq-ok">閉じる</button>', b => { bindChapters(b); b.querySelector('#eq-ok').onclick = unmodal; });
+    modal('<h3>📖 小説を読む</h3><p style="font-size:12px;color:#64748b">' + (PART === 2 ? '『水脈の記憶 第二部』' : '『水脈の記憶』') + '本編で進んだところまで読めます。</p>' + chapterButtons() + '<button type="button" class="btn" id="eq-ok">閉じる</button>', b => { bindChapters(b); b.querySelector('#eq-ok').onclick = unmodal; });
   }
   // マイページ：江戸川区の7つの地区ごとの認知度・物々交換の品の歩み・章の履歴
   const AREA7 = { kn:['小岩北', 60, 10.5], ks:['小岩南', 69, 29], to:['東部', 76, 44], hi:['平井', 13.5, 55], ch:['中央', 45, 52], kk:['葛西北', 42, 73.5], kz:['葛西南', 42, 91] };
@@ -3167,7 +3169,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   async function next(){
     unmodal(); unwin(); closeNovel();
-    S.ch++; S.hint = 0; S.found = false; S.task = null; S.truckOn = false; S.bikeOn = false;
+    S.ch++; S.hint = 0; S.found = false; S.truckOn = false; S.bikeOn = false;   // 手持ちの困りごと（S.task）は、章が変わっても持ちこします
     S.fuel = 100;
     if(S.ch >= CH.length) return election();
     const st = startOf(S.ch); S.pos = { lat:st.lat, lng:st.lng }; S.head = bearing(st, CH[S.ch].to); ON = null;
@@ -3350,5 +3352,5 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   setInterval(addMenu, 800);
   // テスト用
-  window.__EDOGAWA_QUEST_TEST = { endRoll, part2Gate, startPart2, p2Status, setPart, part:() => PART, petFetch, petStep, sceneHtml, isFace, bag, autoGo, autoStop, auto:() => AUTO, cardTap, giveTicket, cpNear, QBLUES, bgm, lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
+  window.__EDOGAWA_QUEST_TEST = { finishTask, boatMenu, askRideMini, ride, bagItems, nvPrev, riding:() => RIDING, endRoll, part2Gate, startPart2, p2Status, setPart, part:() => PART, petFetch, petStep, sceneHtml, isFace, bag, autoGo, autoStop, auto:() => AUTO, cardTap, giveTicket, cpNear, QBLUES, bgm, lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
