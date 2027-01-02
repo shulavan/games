@@ -597,7 +597,7 @@
   function load(){ try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && typeof o.ch === 'number' && o.v === 2) S = Object.assign(fresh(), o); }catch(e){} if(!S.recog7){ const r = S.recog || {}; S.recog7 = { ks:r.north || 0, ch:r.center || 0, kz:r.south || 0 }; } if(!Array.isArray(S.coupons)) S.coupons = []; if(S.coupon){ if(!S.coupons.some(c => c.name === S.coupon.name)) S.coupons.push(S.coupon); S.coupon = null; } if(S.auto == null) S.auto = true; if(!S.items) S.items = {}; setPart(S.part || 1); }
   // 第一部・第二部の切りかえ（章・小説・絵）
   function setPart(n){ n = n === 2 ? 2 : 1; if(PART !== n){ NOVEL = null; NOVEL_P = null; } PART = n; CH = n === 2 ? CH2 : CH1; CUT = n === 2 ? CUT2 : CUT1; }
-  function save(){ try{ S.v = 2; localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+  function save(){ try{ S.v = 2; localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} try{ const q = qStatus(); localStorage.setItem('edogawa_quest_lobby_v1', JSON.stringify(q || null)); }catch(e){} }   // トップページのカード（第◯章・認知）を、読みこみの最初から出すための控え
 
   // ---------- 町の人（丸顔） ----------
   const FACES_ALL = '😀😃😄😁😆😅😂🤣😭🥹🥺😗😙😚😘🥰😍🤩😉🥲🙂🙃🫠😋😛😝😜🤪🫪😳🙄😊☺️😌🙂‍↕️🙂‍↔️😏😬😑😐😶😶‍🌫️🫥🤐🤫🫡🤔🫢🤭🥱🤗🫣😱🤨🧐😮‍💨😤😠😡🤬😔😞😓😟😥😢☹️🙁🫤😕😰😨😧😦😮😯😲😖😣😩😫😵😵‍💫🫨🤯🥴🥵🥶🤢🤮🫩😴😪🤤🤧🤒🤕😷🤥🤑😇🤠🥳🤓😎🥸';
@@ -3508,27 +3508,16 @@ body.eqlb-on #edo-sp-h-game,body.eqlb-on #edo-sp-h-sampo{display:none!important}
   }
   function lobbyTick(){
     const lb = $('lobby-screen'); if(!lb || lb.classList.contains('hidden') || getComputedStyle(lb).display === 'none') return;
-    const sg = $('start-game-btn'), G = sg && sg.closest('.relative.z-10.max-w-3xl'); if(!G) return;
     lobbyCss();
-    let W = $('eq-lobby');
-    if(!W){
-      const grid = G.querySelector(':scope > .grid'), col = sg.parentElement, mp = $('edo-mp-panel'); if(!grid || !col || !mp) return;
-      W = document.createElement('div'); W.id = 'eq-lobby';
-      W.innerHTML = '<div class="eqlb-sc"><div class="eqlb-card" data-k="game"><div class="eqlb-h">江戸川すごろく</div><div class="eqlb-body"></div></div>' +
-        '<div class="eqlb-card" data-k="quest"><div class="eqlb-h">江戸川クエスト</div><div class="eqlb-body">' +
-        '<button type="button" class="eqlb-qres" id="eqlb-qres"><span class="i">💾</span><span class="t">前回の続きから遊ぶ</span><span class="s"></span><span class="r"></span></button>' +
-        '<button type="button" class="eqlb-sub" id="eqlb-qnew"><span class="rn-t">最初から遊ぶ</span><span class="rn-s">（今の状態を引き継ぎます）</span></button>' +
-        '<button type="button" class="eqlb-sub eqlb-read" id="eqlb-qread">📖 小説を読む</button></div></div></div><div class="eqlb-dots"></div>';
-      const body = W.querySelector('[data-k="game"] .eqlb-body');
-      body.appendChild(col); body.appendChild(mp);
-      grid.style.display = 'none';
-      G.insertBefore(W, G.firstChild);
+    // トップページの3枚のカードは sugoroku.html に書いてあります（前の版のトップページは出しません）。ここではボタンの動きを付けるだけ
+    const W = $('eq-lobby'); if(!W) return;
+    if(!W.__bound){
+      W.__bound = true;
       const go = mode => { try{ open(mode); }catch(e){ console.warn('[quest lobby]', e); } };
       W.querySelector('#eqlb-qres').onclick = () => go(qStatus() ? 'cont' : 'start');
       W.querySelector('#eqlb-qnew').onclick = () => go('new');
       W.querySelector('#eqlb-qread').onclick = () => go('read');
-      const sc = W.querySelector('.eqlb-sc');
-      sc.addEventListener('scroll', () => lobbyDots(), { passive:true });
+      W.querySelector('.eqlb-sc').addEventListener('scroll', () => lobbyDots(), { passive:true });
       document.body.classList.add('eqlb-on');
     }
     // さんぽ（使えるようになっている人だけ）：いまの散歩の枠を3枚目のカードに
