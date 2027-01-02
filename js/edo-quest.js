@@ -1249,7 +1249,7 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     afterMove(speed());
     if(A.i >= A.P.length - 1 || dist(S.pos, A.to) < 6){
       autoStop(); snapRoad(); paintMe(200); nearCheck();
-      toast('🚗 ' + A.label + 'に着きました');
+      if(!NEAR) toast('🚗 ' + A.label + 'に着きました');   // 着いた所の赤枠（白枠）のボタンが出ているときは、そのまま（「着きました」で一度消さない）
     }
   }
   // オートマチケット（クエストだけのアイテム）：住民がときどきくれます
