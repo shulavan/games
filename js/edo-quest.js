@@ -360,6 +360,7 @@
     X = Math.min(X, W - 80);
     return [{ w:W - X, h:H, x:X }, { w:X, h:Math.max(60, H - cut), x:0 }];
   }
+  let PG_PART = null;   // 本（第一部・第二部）を続けて読むとき、どちらの部の本文か
   function paginate(blocks){
     const ms = $('eq-nv-ms'), RG0 = nvRegions();
     const fits = (html, g) => { ms.style.height = g.h + 'px'; ms.innerHTML = html; return ms.scrollWidth <= g.w - 4; };
@@ -377,7 +378,7 @@
     blocks.forEach(blk => {
       if(blk.tag === 'h3'){ if(cur || parts.length) flush(); return; }   // 小見出し（###）は出さずに、ページだけ替えます
       if((blk.tag === 'h2' || blk.brk) && (cur || parts.length)) flush();   // brk：ここから次のページ
-      { const tx = String(blk.text || '').replace(/\*/g, ''), aa = PART === 2 ? null : ART_AT.find(x => tx.startsWith(x.s)); if(aa){ if(cur || parts.length) flush(); art = aa.art; } }   // この文のページから絵を替える
+      { const tx = String(blk.text || '').replace(/\*/g, ''), aa = (PG_PART || PART) === 2 ? null : ART_AT.find(x => tx.startsWith(x.s)); if(aa){ if(cur || parts.length) flush(); art = aa.art; } }   // この文のページから絵を替える
       if(blk.art) art = blk.art;   // ここから絵を替える（エピローグなど）
       let a = atoms(blk.text), cont = false;
       if(fits(cur + blockHtml(blk, a, cont), RG[ri])){ cur += blockHtml(blk, a, cont); return; }
@@ -534,7 +535,7 @@
   function openNovel(spec){
     const nv = $('eq-nv'); nv.classList.add('show'); nvTheme(true);
     const art = spec.art; nv.classList.toggle('art', !!art);
-    nvArt(art); nv.classList.remove('t', 'hz'); nv.classList.toggle('cl', !!spec.closable);   // 前の小説の「横書き」の状態を外してから、ページの大きさを測ります
+    nvArt(art); nv.classList.remove('t', 'hz', 'toc'); nv.classList.toggle('cl', !!spec.closable);   // 前の小説の「横書き」の状態を外してから、ページの大きさを測ります
     NV = { pages:[], i:0, spec };
     if(OPEN) bgm('sampo');   // 小説の画面は、散歩モードのBGM
     $('eq-nv-vc').innerHTML = ''; $('eq-nv-pg').textContent = '';
@@ -547,6 +548,15 @@
   }
   function buildPages(spec){
     const pages = [];
+    // 本：表紙（扉）・目次・各章を続けて
+    if(spec.seq){
+      spec.seq.forEach(sg => {
+        if(sg.k === 'title') pages.push({ k:'title', s:sg.s });
+        else if(sg.k === 'toc') pages.push({ k:'toc', sg });
+        else { PG_PART = sg.part; try{ sg.at = pages.length; const ps = paginate(sg.blocks); ps.forEach((h, j) => pages.push({ k:'v', html:h, art:ps.arts[j] })); }finally{ PG_PART = null; } }
+      });
+      return pages.length ? pages : [{ k:'v', html:'' }];
+    }
     if(spec.title) pages.push({ k:'title' });
     if(spec.region) pages.push({ k:'v', html:'<h2>' + vText('【' + spec.region.name + '】') + '</h2><p class="ind">' + vText(spec.region.text) + '</p>', art:spec.regionArt });
     if(spec.blocks && spec.blocks.length){ const ps = paginate(spec.blocks); ps.forEach((h, j) => pages.push({ k:'v', html:h, art:ps.arts[j] })); }
@@ -560,21 +570,22 @@
     const cur = NV.pages[NV.i] || {}, key = cur.k === 'v' ? pgText(cur.html).slice(0, 14) : null;
     NV.pages = buildPages(NV.spec);
     let j = NV.i;
-    if(cur.k === 'title') j = 0; else if(cur.k === 'h') j = NV.pages.length - 1;
+    if(NV.spec.seq && (cur.k === 'title' || cur.k === 'toc')) j = Math.min(NV.i, NV.pages.length - 1); else if(cur.k === 'title') j = 0; else if(cur.k === 'h') j = NV.pages.length - 1;
     else if(key){ const f = NV.pages.findIndex(p => p.k === 'v' && pgText(p.html).includes(key)); if(f >= 0) j = f; }
     showPage(j);
   }
   try{ document.fonts && document.fonts.addEventListener('loadingdone', () => { if(NV && NV.pages.length && $('eq-nv').classList.contains('show')){ clearTimeout(NV.ft); NV.ft = setTimeout(() => { NV && (NV.fx = 0, rebuildNV()); }, 120); } }); }catch(e){}
-  function closeNovel(){ $('eq-nv').classList.remove('show', 't', 'hz', 'art', 'cl'); NV = null; nvTheme(false); if(OPEN) bgm('quest'); }
+  function closeNovel(){ $('eq-nv').classList.remove('show', 't', 'hz', 'art', 'cl', 'toc'); NV = null; nvTheme(false); if(OPEN) bgm('quest'); }
   function showPage(i){
     if(!NV) return;
     i = Math.max(0, Math.min(NV.pages.length - 1, i)); NV.i = i;
     const pg = NV.pages[i], nv = $('eq-nv'), vc = $('eq-nv-vc'), hb = $('eq-nv-h'), tt = $('eq-nv-title');
-    nv.classList.toggle('t', pg.k === 'title'); nvTheme(true, pg.k === 'title' ? ((getComputedStyle(nv).getPropertyValue('--eq-title-bg') || '').trim() || '#000') : null); nv.classList.toggle('hz', pg.k === 'h');
+    nv.classList.toggle('t', pg.k === 'title'); nvTheme(true, pg.k === 'title' ? ((getComputedStyle(nv).getPropertyValue('--eq-title-bg') || '').trim() || '#000') : null); nv.classList.toggle('hz', pg.k === 'h' || pg.k === 'toc'); nv.classList.toggle('toc', pg.k === 'toc');
     vc.innerHTML = ''; hb.innerHTML = ''; tt.innerHTML = '';
     if(NV.spec.art) nvArt(pg.art || NV.spec.art);
+    if(pg.k === 'toc'){ tocRender(hb, pg.sg); $('eq-nv-pg').textContent = (i + 1) + ' / ' + NV.pages.length; return; }
     if(pg.k === 'title'){
-      const s = NV.spec.title;
+      const s = pg.s || NV.spec.title;
       tt.innerHTML = '<div class="bx"><div class="no">' + hText(s.no) + '</div>' + titleLines(nm(s.title)).map(x => '<div class="ln">' + hText(x) + '</div>').join('') + '</div>';
     } else if(pg.k === 'h'){ NV.spec.tail(hb); }
     else {
@@ -594,10 +605,10 @@
   // ---------- 保存 ----------
   const fresh = () => ({ ch:0, pos:null, head:0, money:3000, recog:{ north:0, center:0, south:0 }, allies:[], ev:[], talked:0, helped:0, unlocked:{}, items:{}, hint:0, seen:{}, task:null, coupon:null, coupons:[], auto:true, sento:{}, found:false, done:false, result:null, fuel:0, wara:{ i:0 } });
   let S = fresh();
-  function load(){ try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && typeof o.ch === 'number' && o.v === 2) S = Object.assign(fresh(), o); }catch(e){} if(!S.recog7){ const r = S.recog || {}; S.recog7 = { ks:r.north || 0, ch:r.center || 0, kz:r.south || 0 }; } if(!Array.isArray(S.coupons)) S.coupons = []; if(S.coupon){ if(!S.coupons.some(c => c.name === S.coupon.name)) S.coupons.push(S.coupon); S.coupon = null; } if(S.auto == null) S.auto = true; if(!S.items) S.items = {}; setPart(S.part || 1); }
+  function load(){ try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && typeof o.ch === 'number' && o.v === 2) S = Object.assign(fresh(), o); }catch(e){} if(!S.recog7){ const r = S.recog || {}; S.recog7 = { ks:r.north || 0, ch:r.center || 0, kz:r.south || 0 }; } if(!Array.isArray(S.coupons)) S.coupons = []; if(S.coupon){ if(!S.coupons.some(c => c.name === S.coupon.name)) S.coupons.push(S.coupon); S.coupon = null; } if(S.auto == null) S.auto = true; if(!S.items) S.items = {}; setPart(S.part || 1); try{ rmaxUp(); }catch(e){} }
   // 第一部・第二部の切りかえ（章・小説・絵）
   function setPart(n){ n = n === 2 ? 2 : 1; if(PART !== n){ NOVEL = null; NOVEL_P = null; } PART = n; CH = n === 2 ? CH2 : CH1; CUT = n === 2 ? CUT2 : CUT1; }
-  function save(){ try{ S.v = 2; localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} try{ const q = qStatus(); localStorage.setItem('edogawa_quest_lobby_v1', JSON.stringify(q || null)); }catch(e){} }   // トップページのカード（第◯章・認知）を、読みこみの最初から出すための控え
+  function save(){ try{ rmaxUp(); }catch(e){} try{ S.v = 2; localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} try{ const q = qStatus(); localStorage.setItem('edogawa_quest_lobby_v1', JSON.stringify(q || null)); }catch(e){} }   // トップページのカード（第◯章・認知）を、読みこみの最初から出すための控え
 
   // ---------- 町の人（丸顔） ----------
   const FACES_ALL = '😀😃😄😁😆😅😂🤣😭🥹🥺😗😙😚😘🥰😍🤩😉🥲🙂🙃🫠😋😛😝😜🤪🫪😳🙄😊☺️😌🙂‍↕️🙂‍↔️😏😬😑😐😶😶‍🌫️🫥🤐🤫🫡🤔🫢🤭🥱🤗🫣😱🤨🧐😮‍💨😤😠😡🤬😔😞😓😟😥😢☹️🙁🫤😕😰😨😧😦😮😯😲😖😣😩😫😵😵‍💫🫨🤯🥴🥵🥶🤢🤮🫩😴😪🤤🤧🤒🤕😷🤥🤑😇🤠🥳🤓😎🥸';
@@ -825,7 +836,9 @@
 #eq-nv-title .ln{font-size:24px;letter-spacing:.08em;line-height:1.8;padding-left:2em}
 #eq-nv.t{background:var(--eq-title-bg,#000)}#eq-nv.t #eq-nv-pg{display:none}
 #eq-nv-h{display:none;position:absolute;left:18px;right:18px;top:calc(env(safe-area-inset-top,0px) + 34px);bottom:calc(env(safe-area-inset-bottom,0px) + 160px);overflow:auto;z-index:4;writing-mode:horizontal-tb;font-size:17px;line-height:1.85}
-#eq-nv.hz #eq-nv-h{display:block}#eq-nv.hz .nv-sheet{display:none}
+#eq-nv.hz #eq-nv-h{display:block}
+#eq-nv.toc #eq-nv-art{display:none!important}#eq-nv.toc #eq-nv-h{bottom:calc(env(safe-area-inset-bottom,0px) + 130px)}
+#eq-nv-h .eq-toc{padding-bottom:10px}#eq-nv-h .eq-toc-h{font-size:13px;font-weight:800;opacity:.75;margin-bottom:2px}#eq-nv-h .eq-toc-t{font-size:22px;font-weight:900;letter-spacing:.3em;margin-bottom:10px}#eq-nv-h .eq-toc button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid rgba(127,127,127,.3);background:none;color:inherit;font:inherit;font-size:15px;font-weight:800;line-height:1.4;padding:8px 2px;cursor:pointer}#eq-nv-h .eq-toc button small{display:block;font-size:12px;font-weight:600;opacity:.8}#eq-nv-h .eq-toc-m{font-size:12px;opacity:.7;margin-top:10px}#eq-nv.hz .nv-sheet{display:none}
 #eq-nv .nv-z{position:absolute;top:0;bottom:0;z-index:2}
 #eq-nv .nv-zl{left:0;width:50%}#eq-nv .nv-zr{right:0;width:50%}
 #eq-nv-x{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);right:10px;z-index:8;width:42px;height:42px;border-radius:12px;border:1px solid rgba(255,255,255,.6);background:rgba(15,23,42,.72);color:#fff;font-size:20px;display:none}
@@ -2950,13 +2963,13 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
   }
   // 小説：本編で進んだところまで読めます（いまの章は、目的地に着く前の書き出しまで）
   function chapterList(){
-    const out = [], seen = new Set();
-    for(let i = 0; i <= Math.min(S.ch, CH.length - 1); i++){
+    const out = [], seen = new Set(), up = Math.max(S.ch, rmaxOf(PART));   // 「最初から遊ぶ」でやり直していても、前に進んだ章までは読めます
+    for(let i = 0; i <= Math.min(up, CH.length - 1); i++){
       const c = CH[i], key = c.camp ? '最終章' : c.no; if(seen.has(key)) continue; seen.add(key);
       out.push({ i, key, title:c.camp ? '選挙戦' : c.title });
     }
-    const curKey = (CH[S.ch] || {}).camp ? '最終章' : (CH[S.ch] || {}).no;
-    out.forEach(x => { x.now = x.key === curKey && !S.done; });
+    const top = CH[Math.min(up, CH.length - 1)] || {}, curKey = top.camp ? '最終章' : top.no;
+    out.forEach(x => { x.now = x.key === curKey && !(S.done && up === S.ch); });
     return out;
   }
   // 選んだ章から、いまのところ（クリアした章）まで続けて読めます
@@ -2981,6 +2994,83 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     unmodal();
     openNovel({ art:(PART === 1 && INTRO_ART[x.key]) || chArt(x.key), closable:true, title:{ no:x.key, title:t ? t[2] : x.title }, region:first.parts.region, blocks, onEnd:() => { nearCheck(); } });
   }
+  // ---------- 本：第一部（表紙・目次・本文）→ 第二部（表紙・目次・本文）。進んだ章まで ----------
+  //   いちばん進んだ章（rmax）は「最初から遊ぶ」でやり直しても残ります。第一部をクリアしたら、第一部は全部（エピローグまで）
+  function rmaxOf(p){ const r = S.rmax || {}; return Math.max(0, +r['p' + p] || 0); }
+  function p1Clear(){ return !!(S.p1 || (S.part || 1) > 1 || (S.rmax && S.rmax.p1done) || ((S.part || 1) === 1 && S.done && S.result && S.result.win)); }
+  function rmaxUp(){
+    if(!S.rmax) S.rmax = {};
+    const k = 'p' + PART; S.rmax[k] = Math.max(+S.rmax[k] || 0, S.ch || 0);
+    if(p1Clear()) S.rmax.p1done = true;
+    if(PART === 2 && S.done && S.result && S.result.win) S.rmax.p2done = true;
+  }
+  const BOOK = {};
+  function loadBook(p){
+    if(BOOK[p]) return BOOK[p];
+    const f = p === 2 ? 'edogawa2.md' : 'edogawa.md', urls = ['../data/' + f, 'https://shulavan.github.io/data/' + f];
+    BOOK[p] = (async () => {
+      if(PART === p && NOVEL && Object.keys(NOVEL).length >= 5) return { secs:NOVEL, title:null };
+      for(const u of urls){
+        try{
+          const r = await Promise.race([ fetch(u, { cache:'no-cache' }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 8000)) ]);
+          if(r && r.ok){ const t = await r.text(); const sc = parseNovel(t); if(Object.keys(sc).length >= 5){ const m = /^#\s+(.+)$/m.exec(t); return { secs:sc, title:m ? m[1].trim() : null }; } }
+        }catch(e){}
+      }
+      BOOK[p] = null; return { secs:{}, title:null };
+    })();
+    return BOOK[p];
+  }
+  // 部 p の、読める章（ブロック）を作ります。chapterBlocks などは「いまの部」の変数を使うので、一時的に切りかえます
+  function bookPart(p, secs, upTo, full){
+    const keep = { PART, CH, CUT, NOVEL };
+    PART = p; CH = p === 2 ? CH2 : CH1; CUT = p === 2 ? CUT2 : CUT1; NOVEL = secs;
+    try{
+      const list = [], seen = new Set(), up = full ? CH.length - 1 : Math.min(upTo, CH.length - 1);
+      for(let i = 0; i <= up; i++){ const c = CH[i], key = c.camp ? '最終章' : c.no; if(seen.has(key)) continue; seen.add(key); list.push({ i, key, title:c.camp ? '選挙戦' : c.title }); }
+      const lastKey = list.length ? list[list.length - 1].key : null;
+      const out = list.map(x => {
+        x.now = !full && x.key === lastKey;
+        let blocks;
+        if(full && x.key === '最終章' && secs['最終章']){
+          const sec = secs['最終章'];
+          blocks = [{ tag:'h2', text:sec[0].text, art:chArt('最終章') }].concat(sec.slice(1), (secs['エピローグ'] || []).map((y, j) => j ? y : Object.assign({}, y, { art:chArt('エピローグ'), brk:true })));
+        } else {
+          const o = chapterBlocks(x);
+          blocks = [o.head].concat(o.reg, o.body);
+        }
+        const sec = secs[x.key], t = sec && sec[0] ? /^(第[一二三四五六七八九十]+章|最終章)[：:]\s*(.+)$/.exec(sec[0].text) : null;
+        return { key:x.key, title:t ? t[2] : x.title, now:x.now, blocks };
+      });
+      if(full && secs['エピローグ'] && !out.some(x => x.key === '最終章')) out.push({ key:'エピローグ', title:'', blocks:secs['エピローグ'].map((y, j) => j ? y : Object.assign({}, y, { art:chArt('エピローグ') })) });
+      return out;
+    } finally { PART = keep.PART; CH = keep.CH; CUT = keep.CUT; NOVEL = keep.NOVEL; }
+  }
+  function tocRender(hb, sg){
+    hb.innerHTML = '<div class="eq-toc"><div class="eq-toc-h">' + esc(sg.label) + '</div><div class="eq-toc-t">目次</div>' +
+      sg.items.map((x, j) => '<button type="button" data-j="' + j + '">' + esc(x.key) + (x.title ? '<small>' + esc(nm(x.title)) + (x.now ? '（目的地に着くまで）' : '') + '</small>' : '') + '</button>').join('') +
+      (sg.more ? '<p class="eq-toc-m">この先は、クエストを進めると読めます。</p>' : '') + '</div>';
+    hb.querySelectorAll('.eq-toc button').forEach(b => b.onclick = ev => { ev.stopPropagation(); const it = sg.items[+b.dataset.j]; if(it && it.seg && it.seg.at != null) showPage(it.seg.at); });
+  }
+  async function readBook(){
+    if(blocked()) return;
+    rmaxUp();
+    const two = (S.part || 1) > 1, c1 = p1Clear();
+    const up1 = two ? 0 : Math.max(S.ch, rmaxOf(1)), up2 = Math.max(two ? S.ch : 0, rmaxOf(2));
+    const [b1, b2] = await Promise.all([loadBook(1), two ? loadBook(2) : Promise.resolve(null)]);
+    const seq = [];
+    const addPart = (p, bk, upTo, full, label) => {
+      const chs = bookPart(p, (bk && bk.secs) || {}, upTo, full);
+      const tl = String((bk && bk.title) || (p === 2 ? '『水脈（みお）の記憶 第二部 ― 七十万人の四年、そして次の川へ ―』' : '『水脈（みお）の記憶 ― 川が繋ぐ、七十万人の明日 ―』')).replace(/^『|』$/g, '').replace(/\s*第二部\s*/, ' ');
+      seq.push({ k:'title', s:{ no:label || '', title:tl } });
+      const toc = { k:'toc', label:(label ? label + '　' : '') + '『' + tl.replace(/\s*―.*$/, '') + '』', items:[], more:!full };
+      seq.push(toc);
+      chs.forEach(ch => { const seg = { k:'v', part:p, blocks:ch.blocks }; seq.push(seg); toc.items.push({ key:ch.key, title:ch.title, now:ch.now, seg }); });
+    };
+    addPart(1, b1, up1, c1 && (two || S.done || up1 >= CH1.length - 1 || (S.rmax && S.rmax.p1done)), two ? '第一部' : '');
+    if(two) addPart(2, b2, up2, !!(S.rmax && S.rmax.p2done), '第二部');
+    unmodal();
+    openNovel({ art:CH_ART['第一章'] || ['ch-yuin', '50% 35%'], closable:true, seq, onEnd:() => { nearCheck(); } });
+  }
   function chapterButtons(){
     const L = chapterList().reverse();
     return '<div class="eq-chs">' + L.map((x, k) => '<button type="button" class="' + (x.now ? 'now' : '') + '" data-k="' + k + '">' + (x.now ? '📖 いまの章：' : '📘 ') + esc(x.key) + '<small>' + esc(nm(x.title)) + (x.now ? '（目的地に着くまでの書き出し）' : '') + '</small></button>').join('') + '</div>';
@@ -2988,6 +3078,7 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
   function bindChapters(b){ const L = chapterList().reverse(); b.querySelectorAll('.eq-chs button').forEach(o => o.onclick = () => readChapter(L[+o.dataset.k])); }
   function readMenu(){
     if(blocked()) return;
+    return readBook();
     modal('<h3>📖 小説を読む</h3><p style="font-size:12px;color:#64748b">' + (PART === 2 ? '『水脈の記憶 第二部』' : '『水脈の記憶』') + '本編で進んだところまで読めます。</p>' + chapterButtons() + '<button type="button" class="btn" id="eq-ok">閉じる</button>', b => { bindChapters(b); b.querySelector('#eq-ok').onclick = unmodal; });
   }
   // マイページ：江戸川区の7つの地区ごとの認知度・物々交換の品の歩み・章の履歴
@@ -3378,6 +3469,7 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
   async function contGo(){ unmodal(); paintGoal(); if(S.found) showDest(CH[S.ch].to); ON = null; routeAdd(S.pos, CH[S.ch].to, true); needRoads(S.pos, 2); if(snapRoad()) alignHead(); paintMe(0); await rebuild(true); hud(); nearCheck(); await ensureOnRoad(); if(!ON) snapRoad(); alignHead(); paintMe(400); }
   // 最初から（今の状態を引き継ぎます）：いまの部の第一章からやり直し。認知度・持ちもの・タダ券・人助け・物々交換の進み具合・所持金はそのまま
   async function newKeep(){
+    rmaxUp();   // やり直す前に、いちばん進んだ章を控えます（小説はそこまで読めます）
     if(PART === 1 && S.done && S.result && S.result.win && !S.p1) S.p1 = { result:S.result, ev:S.ev, allies:S.allies, read:true };   // 区長になった記録（👑）は残します
     S.ch = 0; S.done = false; S.result = null; S.read = false; S.ev = []; S.allies = []; S.hint = 0; S.found = false; S.task = null; S.truckOn = false; S.bikeOn = false; S.fuel = 100; S.sento = {}; S.unlocked = {};
     const st = PART === 2 ? P.yu : P.nishikasaiSta;
@@ -3403,7 +3495,7 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     loadNovel(); loadWara(); poiAll();
     await ensureMap();
     const has = S.ch > 0 || S.talked > 0 || S.hint > 0 || (S.part || 1) > 1;
-    if(mode === 'read'){ if(!has){ S.pos = { lat:P.nishikasaiSta.lat, lng:P.nishikasaiSta.lng }; S.head = bearing(P.nishikasaiSta, CH[0].to); save(); } await contGo(); return readMenu(); }
+    if(mode === 'read'){ if(!has){ S.pos = { lat:P.nishikasaiSta.lat, lng:P.nishikasaiSta.lng }; S.head = bearing(P.nishikasaiSta, CH[0].to); save(); } await contGo(); return readBook(); }
     if(mode === 'new' && has) return modal('<h3>最初から遊ぶ</h3><p>' + (PART === 2 ? '第二部の' : '') + '第一章から、物語をやり直しますか？</p><p style="font-size:13px;color:#475569">認知度・持ちもの・タダ券・人助けの数・所持金は、今の状態を引き継ぎます。</p><div class="eq-row2"><button type="button" class="btn" id="eq-yes">最初から遊ぶ</button><button type="button" class="btn sec" id="eq-no">続きから遊ぶ</button></div>', b => { b.querySelector('#eq-yes').onclick = newKeep; b.querySelector('#eq-no').onclick = contGo; });
     if(S.done && S.result) return election();
     if(mode === 'cont' && has) return contGo();
