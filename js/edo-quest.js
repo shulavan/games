@@ -439,10 +439,22 @@
     const a = CH_ART2[no] || ['ch-yuin', '50% 35%'];
     return a;
   };
+  const artUrl = art => 'https://shulavan.github.io/img/quest/' + art[0] + '.svg' + (/^p2-/.test(art[0]) ? '?v=draw2' : '');   // 第二部の絵は描き直したので、古いキャッシュを使わない
+  const ART_C = {};
+  // 絵を先に読みこんでおきます（次のページ・次の章の絵）
+  function preArt(art){ if(!art) return null; const u = artUrl(art); if(ART_C[u]) return ART_C[u]; const im = new Image(); im.decoding = 'async'; im.src = u; ART_C[u] = im; return im; }
+  // 絵を替えるとき：新しい絵が読みこまれるまでは、前の絵を出さずに空けておきます（一瞬ちがう絵が見えないように）
   function nvArt(art){
     if(!art) return;
-    const im = $('eq-nv-art').querySelector('img'), src = 'https://shulavan.github.io/img/quest/' + art[0] + '.svg' + (/^p2-/.test(art[0]) ? '?v=draw2' : '');   // 第二部の絵は描き直したので、古いキャッシュを使わない
-    if(im.getAttribute('src') !== src) im.setAttribute('src', src); im.style.objectPosition = art[1];
+    const im = $('eq-nv-art').querySelector('img'), src = artUrl(art);
+    if(im.getAttribute('src') !== src){
+      const c = preArt(art), ready = c && c.complete && c.naturalWidth > 0;
+      im.style.opacity = ready ? '1' : '0';
+      im.onload = () => { if(im.getAttribute('src') === src) im.style.opacity = '1'; };
+      im.setAttribute('src', src);
+      if(ready) im.style.opacity = '1';
+    }
+    im.style.objectPosition = art[1];
   }
   // ===================== BGM =====================
   //   3Dマップ：「江戸川ブルース」（カラオケのB面）のような、シャッフルの12小節ブルース（その場で音を作ります）
@@ -546,10 +558,12 @@
       loadFont().then(() => { if(NV === ref && spec.seq.some(x => x.k === 'v')) seqBuild(false); });
       return;
     }
+    if(spec.title){ NV.pages = [{ k:'title' }]; NV.building = true; showPage(0); }   // 章の扉（題）は、文字の読みこみを待たずにすぐ
     loadFont().then(() => requestAnimationFrame(() => {
       if(NV !== ref) return;
-      NV.pages = buildPages(spec); NV.fx = 0;
-      showPage(0);
+      NV.pages = buildPages(spec); NV.fx = 0; NV.building = false;
+      const w = NV.want; NV.want = null;
+      showPage(w != null ? w : 0);
     }));
   }
   // 本のページを、区切り（表紙・目次・章）ごとに作ります。1回に約40msずつ進めて、あいだに画面の操作を受けつけます
@@ -629,6 +643,8 @@
     nv.classList.toggle('t', pg.k === 'title'); nvTheme(true, pg.k === 'title' ? ((getComputedStyle(nv).getPropertyValue('--eq-title-bg') || '').trim() || '#000') : null); nv.classList.toggle('hz', pg.k === 'h' || pg.k === 'toc'); nv.classList.toggle('toc', pg.k === 'toc');
     vc.innerHTML = ''; hb.innerHTML = ''; tt.innerHTML = '';
     if(NV.spec.art) nvArt(pg.art || NV.spec.art);
+    for(let j = i + 1; j <= i + 3 && j < NV.pages.length; j++) if(NV.pages[j].art) preArt(NV.pages[j].art);   // 次のページの絵は先に
+    if(pg.k === 'toc') pg.sg.items.slice(0, 3).forEach(x => { const f = x.seg && x.seg.blocks && x.seg.blocks.find(y => y.art); if(f) preArt(f.art); });
     if(pg.k === 'toc'){ tocRender(hb, pg.sg); pgLabel(); return; }
     if(pg.k === 'title'){
       const s = pg.s || NV.spec.title;
@@ -863,7 +879,7 @@
 #eq-nv .nv-sheet{position:absolute;left:18px;right:18px;top:calc(env(safe-area-inset-top,0px) + 30px);bottom:calc(env(safe-area-inset-bottom,0px) + 24px)}
 #eq-nv-vc .rg{position:absolute;top:0;overflow:hidden}
 #eq-nv-art{position:absolute;left:0;right:0;top:0;height:34%;display:none;overflow:hidden;z-index:1;pointer-events:none}
-#eq-nv-art img{width:100%;height:100%;object-fit:cover;display:block}
+#eq-nv-art img{width:100%;height:100%;object-fit:cover;display:block;transition:opacity .12s}
 #eq-nv-art:after{content:"";position:absolute;left:0;right:0;bottom:0;height:22%;background:linear-gradient(rgba(0,0,0,0),var(--nv-bg,#f7f4ed))}
 #eq-nv.art #eq-nv-art{display:block}#eq-nv.art.t #eq-nv-art{display:none}
 #eq-nv.art .nv-sheet{top:calc(34% + 10px)}
@@ -915,6 +931,7 @@
 #eq-win .wo.ok{background:#dcfce7;border-color:#16a34a;color:#166534}#eq-win .wo.ng{background:#fee2e2;border-color:#dc2626;color:#991b1b}
 #eq-win .wo.go{background:#7c5c3e;color:#f7f4ed;text-align:center}#eq-win .wo.mini{background:#f59e0b;border-color:#b45309;color:#1e293b;text-align:center}
 body.edo-quest-open .edo-hand{display:none!important}
+body.edo-quest-open #edo-tutorial{display:none!important}
 /* 施設の詳細（双六と同じ施設情報）を、クエストの上に出します。レビューの入力（2147483250）などは、さらにその上 */
 body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     document.head.appendChild(st);
@@ -2322,12 +2339,15 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     SCENE = { img:sceneImg(k), face:x.face, x:30 + Math.round(Math.random() * 40), name:SCENES[k] };
     lotCount();   // 宝くじ：会った住民の数
     const f = $('eq-flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
-    setTimeout(() => {
+    // 場面の絵が読みこまれてから（最大0.7秒）ウィンドウを出します（灰色の枠のあとで絵が出ないように）
+    const sim = new Image(); sim.src = SCENE.img; const t0 = Date.now();
+    const show = fn => { const w = () => (sim.complete || Date.now() - t0 > 700 || window.__EQ_FAST) ? fn() : setTimeout(w, 40); w(); };
+    setTimeout(() => show(() => {
       modal('<p class="lead">' + esc(MG_PEOPLE[role] ? MG_PEOPLE[role].lead : LEAD[role]) + '<br>話しかけてみますか？</p><button type="button" class="btn" id="eq-yes">はい</button><button type="button" class="btn sec" id="eq-no">いいえ</button>', b => {
         b.querySelector('#eq-yes').onclick = () => talk(x);
         b.querySelector('#eq-no').onclick = () => { unmodal(); nearCheck(); };
       });
-    }, window.__EQ_FAST ? 0 : 260);
+    }), window.__EQ_FAST ? 0 : 260);
   }
   // 歩いた距離で、ときどき出会います（軽トラ・乗りものの中では出会いません）
   function encounterStep(m){
@@ -3106,7 +3126,8 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     const two0 = (S.part || 1) > 1;
     const cover0 = { k:'title', s:{ no:two0 ? '第一部' : '', title:'水脈（みお）の記憶 ― 川が繋ぐ、七十万人の明日 ―' } };
     unmodal();
-    openNovel({ art:CH_ART['第一章'] || ['ch-yuin', '50% 35%'], closable:true, seq:[cover0], onEnd:() => { if(OPEN) nearCheck(); } });
+    const art0 = INTRO_ART['第一章'] || CH_ART['第一章'] || ['ch-yuin', '50% 35%'];   // 最初のページ（第一章の書き出し：西葛西駅）の絵を、表紙のあいだに読みこんでおきます
+    openNovel({ art:art0, closable:true, seq:[cover0], onEnd:() => { if(OPEN) nearCheck(); } });
     const ref = NV;
     const two = (S.part || 1) > 1, c1 = p1Clear();
     const up1 = two ? 0 : Math.max(S.ch, rmaxOf(1)), up2 = Math.max(two ? S.ch : 0, rmaxOf(2));
@@ -3557,7 +3578,8 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     load();
     try{ const t = bgmHook(); BGM_PREV = t && t.currentBgmType !== 'quest' && t.currentBgmType !== 'sampo' ? t.currentBgmType : BGM_PREV; bgm(NV ? 'sampo' : 'quest'); }catch(e){}
     if(!linked && !me()) setTimeout(() => toast('双六の保存データがないため、クエストだけの所持金で遊びます'), 1200);
-    const o = el(); o.classList.add('show'); o.style.display = '';
+    const o = el(); try{ hud(); syncHead(); }catch(e){}   // 前回の表示（章の題など）が一瞬見えないよう、中身を今の状態にしてから出します
+    o.classList.add('show'); o.style.display = '';
     document.body.classList.add('edo-quest-open');
     try{ app.tryFullscreen && app.tryFullscreen(); }catch(e){}   // 双六と同じ全画面に
     clockTick(); syncHead(); setTimeout(syncHead, 400); setTimeout(syncHead, 1500);
@@ -3566,6 +3588,7 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     if(!S.pos){ const st = startOf(S.ch); S.pos = { lat:st.lat, lng:st.lng }; S.head = bearing(st, CH[S.ch].to); }
     hud(); layoutMini();
     loadNovel(); loadWara(); poiAll();
+    setTimeout(() => { try{ Object.keys(SCENES).forEach(k => preArt ? (new Image().src = sceneImg(k)) : 0); }catch(e){} }, 4000);   // 出会いの場面の絵を先に読みこんでおきます（ウィンドウを開いたときに絵が遅れて出ないように）
     await ensureMap();
     const has = S.ch > 0 || S.talked > 0 || S.hint > 0 || (S.part || 1) > 1;
     if(mode === 'read'){ if(!has){ S.pos = { lat:P.nishikasaiSta.lat, lng:P.nishikasaiSta.lng }; S.head = bearing(P.nishikasaiSta, CH[0].to); save(); } await contGo(); return readBook(); }
