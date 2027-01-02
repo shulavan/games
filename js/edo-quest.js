@@ -1835,8 +1835,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     POI_NOW.forEach(p => { const d = dist(p, S.pos); if(d < 55 || (isHot(p) && atPlace(p, 55))){ const h = isHot(p); take({ pri:h ? 3 : 1, d, cls:h ? 'hot' : '', t:p.e + ' ' + p.name + (h ? (p.e === '🚉' ? '（電車に乗る）' : p.e === '🚏' ? '（バスに乗る）' : p.e === '⛴️' ? '（船に乗る）' : p.e === '⛩️' ? '（御朱印）' : p.gwId ? '（自転車で走る）' : p.lotto ? '（宝くじ売り場）' : isBoatRace(p) ? '（競艇）' : '') : ''), f:() => tapPoi(p) }); } });
     WARA_M.forEach(m => { const d = dist(m.p, S.pos); if(atPlace(m.p, 55)) take({ pri:m.j === S.wara.i ? 7 : 6, d, cls:'hot', t:WARA[m.j][5] + ' 話しかける', f:() => waraTalk(m.j) }); });
     const tk = S.task;
-    if(tk && tk.type === 'escort' && atPlace(tk.at, 45)) take({ pri:8, d:0, cls:'hot', t:'🏥 ' + tk.who + 'を' + tk.name + 'へ（到着）', f:() => finishTask() });
-    if(tk && tk.type === 'errand' && tk.step === 'bring' && atPlace(tk.home, 40)) take({ pri:8, d:0, cls:'hot', t:'📦 ' + tk.who + 'に' + tk.what + 'を渡す', f:() => errandCheck() });
+    if(tk && tk.type === 'escort' && atPlace(tk.at, 45)) take({ pri:8, d:0, cls:'hot', t:'🏥 ' + tk.name + 'に到着', f:() => finishTask() });
+    if(tk && tk.type === 'errand' && tk.step === 'bring' && atPlace(tk.home, 40)) take({ pri:8, d:0, cls:'hot', t:'📦 ' + tk.what + 'を渡す（' + tk.who + '）', f:() => errandCheck() });
     const c = CH[S.ch];
     if(atPlace(c.to, 70) && (S.found || S.hint >= 1)) take({ pri:9, d:0, cls:'hot', t:'🏁 ' + c.to.name + 'に入る', f:() => arrive() });
     lotSync();
@@ -3038,7 +3038,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     const mx = IW * dpr / ((MB.east - MB.west) * 111000 * Math.cos(rad(35.69))), my = IH * dpr / ((MB.north - MB.south) * 111000);
     const ell = (p, r) => { g.beginPath(); g.ellipse(X(p.lng), Y(p.lat), r * mx, r * my, 0, 0, Math.PI * 2); };
     const a = area();
-    ell(a.c, a.r); g.fillStyle = 'rgba(15,23,42,.08)'; g.fill(); g.strokeStyle = 'rgba(194,65,12,.9)'; g.setLineDash([4 * u, 3 * u]); g.lineWidth = 1.4 * u; g.stroke(); g.setLineDash([]);
+    // 点線の丸は、この章で行ける範囲。物々交換の2周目からは範囲の制限がないので出しません
+    if(!window.__EQ_NOAREA && waraLap() < 2){ ell(a.c, a.r); g.fillStyle = 'rgba(15,23,42,.08)'; g.fill(); g.strokeStyle = 'rgba(194,65,12,.9)'; g.setLineDash([4 * u, 3 * u]); g.lineWidth = 1.4 * u; g.stroke(); g.setLineDash([]); }
     // 印（白い丸に絵文字）
     const pin = (p, e, ring) => { const x = X(p.lng), y = Y(p.lat), r = 6.2 * u; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = 'rgba(255,255,255,.95)'; g.fill(); g.lineWidth = 1.3 * u; g.strokeStyle = ring || '#334155'; g.stroke(); g.font = Math.round(8 * u) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, x, y + .5 * u); };
     const c = CH[S.ch];
