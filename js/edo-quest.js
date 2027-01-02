@@ -568,6 +568,8 @@
   function rebuildNV(){
     if(!NV || !NV.pages.length) return;
     const cur = NV.pages[NV.i] || {}, key = cur.k === 'v' ? pgText(cur.html).slice(0, 14) : null;
+    // 扉・目次・謎解きのページを見ているときは本文の枠が隠れていて、大きさを測れません（字が1〜2行ずつの小さなページになってしまう）。いったん本文の画面にして測ります
+    const nv = $('eq-nv'); nv.classList.remove('t', 'hz', 'toc');
     NV.pages = buildPages(NV.spec);
     let j = NV.i;
     if(NV.spec.seq && (cur.k === 'title' || cur.k === 'toc')) j = Math.min(NV.i, NV.pages.length - 1); else if(cur.k === 'title') j = 0; else if(cur.k === 'h') j = NV.pages.length - 1;
