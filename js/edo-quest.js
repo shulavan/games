@@ -841,6 +841,7 @@
 #eq-roll .end{font-size:20px;margin:40px 0 0;color:#f3d48a!important}
 #eq-roll .skip{position:absolute;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));border:1px solid rgba(245,238,220,.4)!important;background:rgba(0,0,0,.4)!important;color:#f5eedc!important;border-radius:20px;padding:8px 16px;font-size:13px}
 .eq-vote{width:100%;border-collapse:collapse;margin:10px 0;font-size:14px}.eq-vote th,.eq-vote td{padding:7px 6px;border-bottom:1px solid #e2e8f0;white-space:nowrap}.eq-vote th{font-size:13px;color:#475569;text-align:right}.eq-vote td{text-align:right;font-variant-numeric:tabular-nums}.eq-vote td:first-child{text-align:left;white-space:normal;font-size:13px;color:#334155}.eq-vote td.w{font-weight:900;color:#b45309}
+.eq-bus-seq{display:flex;flex-direction:column;gap:6px;max-height:56vh;overflow:auto;padding:2px}.eq-bus-seq .opt{display:flex;align-items:center;gap:8px;text-align:left;margin:0}.eq-bus-seq .opt small{margin-left:auto;font-size:11px;color:#64748b;white-space:nowrap}.eq-bus-seq .opt.off{opacity:.45}.eq-bus-no{flex:none;min-width:34px;font-size:11px;font-weight:900;color:#2563eb}.eq-bus-here{padding:10px 12px;border-radius:14px;background:#fef3c7;border:2px solid #f59e0b;font-weight:900;display:flex;align-items:center;gap:8px}.eq-bus-here small{margin-left:auto;font-size:11px;color:#b45309}
 .eq-p2{margin:10px 0;text-align:left}.eq-p2>div{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:#f1f5f9;margin:6px 0;font-size:13px}.eq-p2>div.ok{background:#dcfce7}.eq-p2 b{white-space:nowrap}
 #eq-win{position:absolute;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(43,39,35,.45);padding:16px}
 #eq-win.show{display:flex}
@@ -2784,13 +2785,23 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       xClose(b);
       b.querySelectorAll('.opt').forEach(o => o.onclick = () => {
         const k = keis[+o.dataset.i];
-        const stops = reach(k).sort((a, c) => dist(p, a) - dist(p, c)).slice(0, 12);
+        modal('<div class="sub">🚌 ' + esc(k) + '</div><p>停留所の順番を調べています…</p>');
+        busOrder(k, p).then(seq => {
+        const cur = seq.findIndex(q => q.name === p.name);
+        const stops = seq.filter(q => q.name !== p.name && inArea(q));
         if(!stops.length) return modal('<p>この系統で、いま行けるバス停はないみたい（章が進むと行けるようになります）。</p><button type="button" class="btn" id="eq-ok">OK</button>', bb => bb.querySelector('#eq-ok').onclick = unmodal);
-        modal('<button type="button" class="eq-mx" id="eq-mx" aria-label="閉じる">✕</button><div class="sub">🚌 ' + esc(k) + '</div><p>どこで降りる？</p>' + stops.map((q, i) => '<button type="button" class="opt" data-i="' + i + '">' + esc(q.name) + '（' + dir8(bearing(p, q)) + '・' + (dist(p, q) / 1000).toFixed(1) + 'km）</button>').join(''), bb => {
+        // 停留所の順番どおりに並べ、いまのバス停（乗る所）をその間に。章の範囲の外は、まだ選べません
+        const row = (q, n) => {
+          if(q.name === p.name) return '<div class="eq-bus-here">📍 ' + esc(q.name.replace(/ バス停$/, '')) + '<small>いまここ（ここから乗ります）</small></div>';
+          const d = Math.abs(n - cur), ok = inArea(q);
+          return '<button type="button" class="opt' + (ok ? '' : ' off') + '"' + (ok ? ' data-n="' + stops.indexOf(q) + '"' : ' disabled') + '><span class="eq-bus-no">' + (n < cur ? '▲' : '▼') + d + '</span>' + esc(q.name.replace(/ バス停$/, '')) + '<small>' + (ok ? (dist(p, q) / 1000).toFixed(1) + 'km' : '章が進むと行けます') + '</small></button>';
+        };
+        modal('<button type="button" class="eq-mx" id="eq-mx" aria-label="閉じる">✕</button><div class="sub">🚌 ' + esc(k) + '</div><p>どこで降りる？<br><small style="color:#64748b">停留所の順（' + seq.length + 'か所' + (seq.src === 'odpt' ? '' : '・地図の並びからの推定') + '）。▲▼の数字は、いまのバス停からいくつ目か</small></p><div class="eq-bus-seq">' + seq.map(row).join('') + '</div>', bb => {
           xClose(bb);
-          bb.querySelectorAll('.opt').forEach(oo => oo.onclick = () => {
+          try{ const h = bb.querySelector('.eq-bus-here'); if(h) h.scrollIntoView({ block:'center' }); }catch(e){}
+          bb.querySelectorAll('.opt[data-n]').forEach(oo => oo.onclick = () => {
             if(!pay(RIDE.bus)){ return toast('お金が足りない……'); }
-            unmodal(); const q = stops[+oo.dataset.i], from = { lat:S.pos.lat, lng:S.pos.lng };
+            unmodal(); const q = stops[+oo.dataset.n], from = { lat:S.pos.lat, lng:S.pos.lng };
             askRideMini('🚌 バス移動中にミニゲームはいかがでしょうか？<br><small>（江戸川GoGoバス乗車・賞金と認知度がもらえます）</small>', async () => {
               await playMini('bus');
               await jumpArrive(from, { lat:q.lat, lng:q.lng }, '🚌', k + '　' + q.name + 'ゆき');
@@ -2800,8 +2811,44 @@ body.edo-quest-open .edo-hand{display:none!important}`;
             });
           });
         });
+        });
       });
     });
+  }
+  // 系統の停留所の順番：中継（公共交通オープンデータ odpt:BusroutePattern）→ なければ地図上の並びから推定
+  const BUS_SEQ = {};
+  function busProxy(){ try{ return window.__EDO_BUS_PROXY_URL || (typeof HOTPEPPER_PROXY_URL !== 'undefined' ? HOTPEPPER_PROXY_URL : ''); }catch(e){ return window.__EDO_BUS_PROXY_URL || ''; } }
+  async function busOrder(k, p){
+    const all = (BUS_ALL || []).filter(q => q.bus && (q.bus.kei || []).includes(k));
+    if(!all.some(q => q.name === p.name)) all.push(p);
+    const key = k + '@' + p.name;
+    if(BUS_SEQ[key]) return BUS_SEQ[key];
+    let seq = null;
+    const u = busProxy();
+    if(u){
+      try{
+        const ac = typeof AbortController === 'function' ? new AbortController() : null, tm = setTimeout(() => { try{ ac && ac.abort(); }catch(e){} }, 8000);
+        const j = await (await fetch(u + (u.includes('?') ? '&' : '?') + 'route=' + encodeURIComponent(k), ac ? { signal:ac.signal } : {})).json();
+        clearTimeout(tm);
+        const pole = {}; all.forEach(q => (q.bus.pid || []).forEach(id => { pole[id] = q; }));
+        const mine = new Set(p.bus.pid || []);
+        const pats = (j && j.patterns || []).filter(x => x.poles.some(id => mine.has(id))).sort((a, b) => b.poles.length - a.poles.length);
+        if(pats.length){
+          const out = []; pats[0].poles.forEach(id => { const q = pole[id]; if(q && out[out.length - 1] !== q && !out.includes(q)) out.push(q); });   // 区外の停留所（データにないもの）ははぶきます
+          if(out.length > 1 && out.includes(p)){ seq = out; seq.src = 'odpt'; }
+        }
+      }catch(e){}
+    }
+    if(!seq){   // 推定：いちばん離れた2つの停留所の片方から、近い順にたどります
+      let a = all[0], far = -1;
+      all.forEach(x => all.forEach(y => { const d = dist(x, y); if(d > far){ far = d; a = x; } }));
+      const left = all.slice(), out = [];
+      let c = a; left.splice(left.indexOf(c), 1); out.push(c);
+      while(left.length){ left.sort((x, y) => dist(c, x) - dist(c, y)); c = left.shift(); out.push(c); }
+      seq = out; seq.src = 'guess';
+    }
+    BUS_SEQ[key] = seq;
+    return seq;
   }
   function trainMenu(p){
     const line = LINES.find(l => l.st.includes(p.name));
