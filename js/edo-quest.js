@@ -671,7 +671,7 @@
   function load(){ try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if(o && typeof o.ch === 'number' && o.v === 2) S = Object.assign(fresh(), o); }catch(e){} if(!S.recog7){ const r = S.recog || {}; S.recog7 = { ks:r.north || 0, ch:r.center || 0, kz:r.south || 0 }; } if(!Array.isArray(S.coupons)) S.coupons = []; if(S.coupon){ if(!S.coupons.some(c => c.name === S.coupon.name)) S.coupons.push(S.coupon); S.coupon = null; } if(S.auto == null) S.auto = true; if(!S.items) S.items = {}; setPart(S.part || 1); try{ rmaxUp(); }catch(e){} }
   // 第一部・第二部の切りかえ（章・小説・絵）
   function setPart(n){ n = n === 2 ? 2 : 1; if(PART !== n){ NOVEL = null; NOVEL_P = null; } PART = n; CH = n === 2 ? CH2 : CH1; CUT = n === 2 ? CUT2 : CUT1; }
-  function save(){ try{ rmaxUp(); }catch(e){} try{ S.v = 2; localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} try{ const q = qStatus(); localStorage.setItem('edogawa_quest_lobby_v1', JSON.stringify(q || null)); }catch(e){} }   // トップページのカード（第◯章・認知）を、読みこみの最初から出すための控え
+  function save(){ try{ rmaxUp(); }catch(e){} try{ const k = Object.keys(S.seen || {}); if(k.length > 400){ const n = {}; k.slice(-300).forEach(x => { n[x] = S.seen[x]; }); S.seen = n; } }catch(e){}   /* 会った人の記録は新しい300人まで（保存データが増え続けて重くならないように） */ try{ S.v = 2; localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} try{ const q = qStatus(); localStorage.setItem('edogawa_quest_lobby_v1', JSON.stringify(q || null)); }catch(e){} }   // トップページのカード（第◯章・認知）を、読みこみの最初から出すための控え
 
   // ---------- 町の人（丸顔） ----------
   const FACES_ALL = '😀😃😄😁😆😅😂🤣😭🥹🥺😗😙😚😘🥰😍🤩😉🥲🙂🙃🫠😋😛😝😜🤪🫪😳🙄😊☺️😌🙂‍↕️🙂‍↔️😏😬😑😐😶😶‍🌫️🫥🤐🤫🫡🤔🫢🤭🥱🤗🫣😱🤨🧐😮‍💨😤😠😡🤬😔😞😓😟😥😢☹️🙁🫤😕😰😨😧😦😮😯😲😖😣😩😫😵😵‍💫🫨🤯🥴🥵🥶🤢🤮🫩😴😪🤤🤧🤒🤕😷🤥🤑😇🤠🥳🤓😎🥸';
@@ -1821,25 +1821,6 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
   }
   // 町の人：200m四方ごとに2〜3人（同じ場所には、いつも同じ人）
   function rng(seed){ let x = seed >>> 0 || 1; return () => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return ((x >>> 0) % 100000) / 100000; }; }
-  function peopleAround(p){
-    const out = [], G = 0.0018, gi = Math.floor(p.lat / G), gj = Math.floor(p.lng / G);
-    for(let i = gi - 2; i <= gi + 2; i++) for(let j = gj - 2; j <= gj + 2; j++){
-      const r = rng((i * 73856093) ^ (j * 19349663) ^ (S.ch * 83492791));
-      const n = 2 + Math.floor(r() * 2);
-      for(let k = 0; k < n; k++){
-        const q = { lat:(i + r()) * G, lng:(j + r()) * G };
-        const face = FACES[Math.floor(r() * FACES.length)];
-        const id = S.ch + ':' + i + ':' + j + ':' + k;
-        const role = SICK.has(face) ? 'sick' : TROUBLE.has(face) ? 'errand' : SECRET.has(face) ? 'secret' : (r() < .55 ? 'hint' : 'chat');
-        const seed = Math.floor(r() * 1e6);
-        if(!inArea(q)) continue;
-        let onRoad = false;
-        if(RN.nodes.length){ const sq = rnSnap(q, 70); if(!sq) continue; q.lat = sq.lat; q.lng = sq.lng; onRoad = true; }   // 町の人は道の上に
-        out.push({ id, lat:q.lat, lng:q.lng, face, role, seed, onRoad });
-      }
-    }
-    return out;
-  }
   async function rebuild(force){
     if(!S.pos || !MAP) return;
     if(!force && BUILT_AT && dist(BUILT_AT, S.pos) < 120) return;
@@ -2035,18 +2016,7 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
   }
   // 🚚ヒロシの軽トラ：占いのラッキーアイテムが🚗の日（と選挙戦の章）に使えます
   const truckAvail = () => truckDay();   // 🚚は占いのラッキーアイテムが🚗の日だけ
-  function toggleTruck(){
-    if(blocked()) return;
-    if(!truckAvail()){ toast('🚚ヒロシの軽トラは、占いのラッキーアイテムが🚗の日に使えます'); return; }
-    if(!S.truckOn && S.fuel <= 0){ toast('ガソリンがありません（章が進むと、ヒロシが入れてくれます）'); return; }
-    S.truckOn = !S.truckOn; if(S.truckOn) S.bikeOn = false; hud(); paintMe(300); save();
-  }
   // 🚲レンタサイクル：占いのラッキーアイテムが🚲の日に使えます
-  function toggleBike(){
-    if(blocked()) return;
-    if(!bikeDay()){ toast('🚲レンタサイクルは、占いのラッキーアイテムが🚲の日に使えます'); return; }
-    S.bikeOn = !S.bikeOn; if(S.bikeOn) S.truckOn = false; hud(); paintMe(300); save();
-  }
 
   // ---------- 会話・ミニイベント ----------
   // お礼：ヒントがそろうまでは目的地のヒント。そろったあとは、ときどきアイテム（地域振興券・宝くじ・飲食店のタダ券）
@@ -3170,11 +3140,6 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     return '<div class="eq-chs">' + L.map((x, k) => '<button type="button" class="' + (x.now ? 'now' : '') + '" data-k="' + k + '">' + (x.now ? '📖 いまの章：' : '📘 ') + esc(x.key) + '<small>' + esc(nm(x.title)) + (x.now ? '（目的地に着くまでの書き出し）' : '') + '</small></button>').join('') + '</div>';
   }
   function bindChapters(b){ const L = chapterList().reverse(); b.querySelectorAll('.eq-chs button').forEach(o => o.onclick = () => readChapter(L[+o.dataset.k])); }
-  function readMenu(){
-    if(blocked()) return;
-    return readBook();
-    modal('<h3>📖 小説を読む</h3><p style="font-size:12px;color:#64748b">' + (PART === 2 ? '『水脈の記憶 第二部』' : '『水脈の記憶』') + '本編で進んだところまで読めます。</p>' + chapterButtons() + '<button type="button" class="btn" id="eq-ok">閉じる</button>', b => { bindChapters(b); b.querySelector('#eq-ok').onclick = unmodal; });
-  }
   // マイページ：江戸川区の7つの地区ごとの認知度・物々交換の品の歩み・章の履歴
   const AREA7 = { kn:['小岩北', 60, 10.5], ks:['小岩南', 69, 29], to:['東部', 76, 44], hi:['平井', 13.5, 55], ch:['中央', 45, 52], kk:['葛西北', 42, 73.5], kz:['葛西南', 42, 91] };
   function area7(p){
@@ -3642,61 +3607,8 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     const no = c.camp ? '最終章' : (c.no || '第一章');
     return { no:(part === 2 ? '第二部 ' : '') + no, rc };
   }
-  function lobbyCss(){
-    if($('eq-lobby-css')) return;
-    const st = document.createElement('style'); st.id = 'eq-lobby-css';
-    st.textContent = `
-#eq-lobby{padding-top:2px}
-#eq-lobby .eqlb-sc{display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y;padding-bottom:2px}
-#eq-lobby .eqlb-sc::-webkit-scrollbar{display:none}
-#eq-lobby .eqlb-card{flex:0 0 var(--eqlb-w,calc((100% - 12px) / 2));width:var(--eqlb-w,auto);scroll-snap-align:start;display:flex;flex-direction:column;gap:8px;min-width:0}
-#eq-lobby .eqlb-card:first-child{margin-left:auto}#eq-lobby .eqlb-card:last-of-type{margin-right:auto}
-#eq-lobby.eqlb-ms .eqlb-card{flex:0 0 auto!important;width:max-content!important}
-#eq-lobby.eqlb-ms .eqlb-card button{width:auto!important}
-#eq-lobby.eqlb-ms #resume-save-dest{display:none!important}
-#eq-lobby .eqlb-card button,#eq-lobby .eqlb-card button *{white-space:nowrap}
-#eq-lobby .eqlb-h{font-weight:900;font-size:16px;letter-spacing:.04em;text-align:center;color:#fcd34d;text-shadow:0 1px 0 rgba(0,0,0,.5);line-height:1.2;white-space:nowrap}
-#eq-lobby .eqlb-body{display:flex;flex-direction:column;gap:8px;min-height:0}
-#eq-lobby .eqlb-body > .flex.flex-col{gap:8px}
-#eq-lobby #resume-save-btn,#eq-lobby #start-game-btn{min-height:118px;flex:0 0 auto!important}
-#eq-lobby #restart-new-btn{flex:0 0 auto}
-#eq-lobby .eqlb-dots{display:flex;justify-content:center;gap:6px;margin-top:10px}
-#eq-lobby .eqlb-dots i{width:6px;height:6px;border-radius:50%;background:#475569;transition:background .2s}
-#eq-lobby .eqlb-dots i.on{background:#fbbf24}
-/* すごろく：マルチプレイの枠を「最初から遊ぶ」と同じ大きさのボタンに */
-#eq-lobby #edo-mp-panel{background:none!important;border:0!important;padding:0!important;gap:0!important;display:block!important}
-#eq-lobby #edo-mp-panel > span:not(#room-status-badge),#eq-lobby #edo-mp-panel > p,#eq-lobby #room-status-badge{display:none!important}
-#eq-lobby #recruit-btn,#eq-lobby .spl-rb{width:100%!important;height:auto!important;height:var(--eqlb-subh,44px)!important;border-radius:.75rem!important;display:flex!important;flex-direction:column!important;align-items:center;justify-content:center;gap:1px!important;padding:5px 4px!important;box-shadow:none!important;--tw-ring-shadow:0 0 #0000!important}
-#eq-lobby #recruit-btn-emoji,#eq-lobby .spl-rb > .text-lg{display:none!important}
-#eq-lobby .eqlb-mt{font-size:12px;font-weight:900;line-height:1.15;white-space:nowrap}
-#eq-lobby #recruit-btn-label,#eq-lobby .spl-rl{font-size:10px!important;font-weight:800;line-height:1.15;opacity:.95;padding:0!important}
-#eq-lobby #recruit-btn-label br,#eq-lobby .spl-rl br{display:none}
-#eq-lobby #recruit-btn-label::before,#eq-lobby .spl-rl::before{content:'（'}
-#eq-lobby #recruit-btn-label::after,#eq-lobby .spl-rl::after{content:'）'}
-#eq-lobby .edo-mp-off #recruit-btn,#eq-lobby .edo-mp-off.spl-mp .spl-rb,#eq-lobby #recruit-btn:disabled,#eq-lobby .spl-rb:disabled{filter:grayscale(1);opacity:.75}
-/* さんぽ：いまの散歩の枠を、カードの中に */
-#eq-lobby #edo-sp-lobby{background:none!important;border:0!important;padding:0!important;margin:0!important;box-shadow:none!important;backdrop-filter:none!important;max-width:none!important;display:flex;flex-direction:column}
-#eq-lobby #edo-sp-lobby > .grid{display:flex!important;flex-direction:column;gap:8px!important;padding:0!important}
-#eq-lobby #edo-sp-lobby .spl-col{display:flex;flex-direction:column;gap:8px;height:calc(var(--eqlb-h1,118px) + 8px + var(--eqlb-subh,44px))}
-#eq-lobby #edo-sp-lobby .spl-col .spl-b{flex:1 1 0;min-height:0;padding-top:0!important;padding-bottom:0!important}
-#eq-lobby #edo-sp-lobby .spl-mp{background:none!important;border:0!important;padding:0!important;display:block!important}
-#eq-lobby #edo-sp-lobby .spl-mp > span,#eq-lobby #edo-sp-lobby .spl-mp > p{display:none!important}
-body.eqlb-on #edo-sp-h-game,body.eqlb-on #edo-sp-h-sampo{display:none!important}
-/* クエスト */
-#eq-lobby .eqlb-qres{width:100%;flex:0 0 auto;height:var(--eqlb-h1,118px);border:0;border-radius:1rem;color:#fff;font-weight:700;padding:12px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center;line-height:1.25;background:linear-gradient(#8b5cf6,#6d28d9);box-shadow:0 4px 10px rgba(0,0,0,.25);cursor:pointer}
-#eq-lobby .eqlb-qres:active,#eq-lobby .eqlb-sub:active{transform:scale(.98)}
-#eq-lobby .eqlb-qres .i{font-size:30px;line-height:1.1}
-#eq-lobby .eqlb-qres .t{font-size:13px;font-weight:900}
-#eq-lobby .eqlb-qres .s{font-size:11px;font-weight:800;color:#ede9fe;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-#eq-lobby .eqlb-qres .r{font-size:11px;font-weight:900;color:#fde68a}
-#eq-lobby .eqlb-sub{width:100%;height:var(--eqlb-subh,44px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:5px 4px;cursor:pointer}
-#eq-lobby .eqlb-read{border:0;border-radius:.75rem;background:#334155;color:#f8fafc;font-weight:900;font-size:13px}
-`;
-    document.head.appendChild(st);
-  }
   function lobbyTick(){
     const lb = $('lobby-screen'); if(!lb || lb.classList.contains('hidden') || getComputedStyle(lb).display === 'none') return;
-    lobbyCss();
     // トップページの3枚のカードは sugoroku.html に書いてあります（前の版のトップページは出しません）。ここではボタンの動きを付けるだけ
     const W = $('eq-lobby'); if(!W) return;
     if(!W.__bound){
