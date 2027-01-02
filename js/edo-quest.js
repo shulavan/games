@@ -776,6 +776,7 @@
 .eq-md{position:absolute;inset:0;background:rgba(2,6,23,.55);display:none;align-items:center;justify-content:center;padding:10px;z-index:8}
 .eq-md.show{display:flex}
 .eq-btns{display:flex;gap:8px;margin-top:12px}
+#eq-bx .eq-infob{display:block;width:100%;margin-top:10px;padding:9px 8px;border-radius:12px;border:1.5px solid #cbd5e1;background:#f8fafc;color:#1e3a8a;font-weight:800;font-size:13px;cursor:pointer}
 .eq-btns>button.lt{text-align:left!important;justify-content:flex-start!important}
 .eq-btns>button{flex:1 1 0;min-width:0;margin-top:0!important;min-height:54px;line-height:1.3;padding:8px 6px!important;font-size:14.5px!important;text-align:center!important;display:flex!important;align-items:center;justify-content:center}
 .eq-scene{position:relative;width:calc(100% + 32px);margin:-16px -16px 10px;aspect-ratio:1/1;overflow:hidden;border-radius:18px 18px 0 0;background:#cbd5e1}
@@ -852,7 +853,9 @@
 #eq-win .wo{display:block;width:100%;text-align:left;margin-top:9px;font-family:inherit;font-size:15.5px;line-height:1.6;padding:11px 13px;border:1.5px solid #7c5c3e;border-radius:10px;background:rgba(124,92,62,.08);color:#4a3726;font-weight:700}
 #eq-win .wo.ok{background:#dcfce7;border-color:#16a34a;color:#166534}#eq-win .wo.ng{background:#fee2e2;border-color:#dc2626;color:#991b1b}
 #eq-win .wo.go{background:#7c5c3e;color:#f7f4ed;text-align:center}#eq-win .wo.mini{background:#f59e0b;border-color:#b45309;color:#1e293b;text-align:center}
-body.edo-quest-open .edo-hand{display:none!important}`;
+body.edo-quest-open .edo-hand{display:none!important}
+/* 施設の詳細（双六と同じ施設情報）を、クエストの上に出します。レビューの入力（2147483250）などは、さらにその上 */
+body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     document.head.appendChild(st);
   }
   function el(){
@@ -962,7 +965,21 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     b.classList.toggle('scene', !!SCENE);
     m.classList.add('show'); b.scrollTop = 0;
     rowButtons(b);
+    // 施設をタップして出したウィンドウには「施設の詳細」（双六と同じ施設情報：診療時間・写真・営業時間・レビュー など）
+    const ip = INFO_P; INFO_P = null;
+    if(ip && Date.now() - ip.t < 4000 && facOk(ip.p)){ const ib = document.createElement('button'); ib.type = 'button'; ib.className = 'eq-infob'; ib.textContent = ip.p.e === '🚏' ? 'ℹ️ バス停の詳細（時刻表・レビュー）' : ip.p.e === '🚉' ? 'ℹ️ 駅の詳細（レビュー）' : 'ℹ️ 施設の詳細（営業時間・写真・レビュー）'; ib.onclick = () => facOpen(ip.p); b.appendChild(ib); }
     if(bind) bind(b);
+  }
+  // ---------- 施設の詳細：双六モードと同じ画面（施設情報のモーダル）を、クエストの上に開きます ----------
+  let INFO_P = null;
+  const facOk = p => !!(p && p.name && typeof app.showFacilityDetail === 'function');
+  async function facOpen(p){
+    if(!facOk(p)) return false;
+    holdStop(); if(AUTO) autoStop();
+    try{ if(p.e === '🚏' && app.loadBusStopData) await app.loadBusStopData(); }catch(e){}
+    try{ app.showFacilityDetail({ name:p.name, lat:p.lat, lng:p.lng, emoji:p.e }, p.e === '🚏' ? { heading:'🚏 バス停' } : {}); }catch(e){ console.warn('[quest facility]', e); return false; }
+    const m = document.getElementById('facility-modal');
+    return !!(m && !m.classList.contains('hidden'));
   }
   // 閉じたら、近くのボタン（「◯◯を渡す」「◯◯に入る」など）を今の状態に合わせて出し直します（用事が済んだボタンが残らないように）
   // 右上の✕・枠の外のタップで閉じるモーダル
@@ -2443,6 +2460,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       pay(t.price); t.step = 'bring'; t.at = t.home; save(); hud(); nav(); rebuild(true);
       return modal('<p>' + p.e + ' ' + esc(p.name) + 'で <b>' + esc(t.what) + '</b> を買った（' + t.price + '円）。</p><p>' + t.who + ' のところへ届けよう（オレンジの矢印）。</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
     }
+    INFO_P = { p, t:Date.now() };   // このあと出すウィンドウに「施設の詳細」ボタンを付けます
     // タダ券のお店
     if(cpHas(p.name)){
       S.coupons = S.coupons.filter(c => c.name !== p.name); const gv = addRecog(areaOf(p), 3); const rw = reward(p); const sl = statLine([stat('stamina', 3), stat('luck', 1)]); save(); hud(); nav(); rebuild(true);
@@ -2470,7 +2488,9 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       return modal('<p>🐕 <b>' + esc(p.name) + '</b></p><p>🐶と「ドッグ・らんらんらん♫」に出場しますか？<br><span style="font-size:13px;color:#64748b">フリスビー・ハードル・玉入れ・だるまさんがころんだ・100m走の5種目。合計点 × ￥100 が賞金です。</span></p><div class="eq-row2"><button type="button" class="btn" id="eq-yes">出場する</button><button type="button" class="btn sec" id="eq-no">やめる</button></div>', b => { b.querySelector('#eq-no').onclick = unmodal; b.querySelector('#eq-yes').onclick = () => { unmodal(); playMini('dogrun'); }; });
     }
     if(p.e === '🎰' && p.pachinko) return modal('<p>🎰 <b>' + esc(p.name) + '</b></p><p>お店に入って、パチンコで遊んでいきますか？</p><div class="eq-row2"><button type="button" class="btn" id="eq-yes">入店する</button><button type="button" class="btn sec" id="eq-no">やめる</button></div>', b => { b.querySelector('#eq-no').onclick = unmodal; b.querySelector('#eq-yes').onclick = () => { unmodal(); playMini('pachinko', { place:p.pachinko }); }; });
-    modal('<p>' + p.e + ' <b>' + esc(p.name) + '</b></p><p style="color:#475569;font-size:13px">（いまは特に用事はないようだ）</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal);
+    // 用事のない施設は、双六モードと同じ施設の詳細（診療時間・写真・営業時間・レビュー など）をそのまま開きます
+    INFO_P = null;
+    facOpen(p).then(ok => { if(!ok) modal('<p>' + p.e + ' <b>' + esc(p.name) + '</b></p><p style="color:#475569;font-size:13px">（いまは特に用事はないようだ）</p><button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = unmodal); });
   }
   // 用事の「届ける」：本人の近くに行くと渡せます
   function errandCheck(){
@@ -2724,7 +2744,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
         let back = false;
         const done = () => { if(back) return; back = true; app.finishTurn = keep.finishTurn; app.turnSettled = keep.turnSettled; app.isRolling = false; app.miniGameActive = false; qHide(false);
           const gv = addRecog(areaOf(S.pos), 2); save(); hud(); rebuild(true); toast('📿 ' + t.name + 'の御朱印をいただいた！ 認知度 +' + gv); };
-        app.finishTurn = done; qHide(true);
+        app.finishTurn = done;   // 御朱印帳はクエストより上に出るので、クエストは隠しません（後ろが双六の画面にならないように）
         try{ app.__goshuin.receive(pl, t); }catch(e){ console.warn('[quest goshuin]', e); done(); }
         // 念のため：御朱印帳が閉じたらもどります
         const iv = setInterval(() => { const g = document.getElementById('edo-goshuin'); if(back || (g && !g.classList.contains('show'))){ clearInterval(iv); setTimeout(done, 200); } }, 500);
@@ -2736,8 +2756,10 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   function bdCount(){ try{ const B = window.__EDOGAWA_BADGES; if(!B) return ''; try{ B.check(); }catch(e){} const D = B.DEFS || []; return D.reduce((a, d) => a + (B.level(d.id) || 0), 0) + '/' + D.length * 4; }catch(e){ return ''; } }
   // 双六の画面（御朱印帳・バッジ）を、クエストの上に開きます（閉じたらクエストにもどります）
   function extOpen(fn, id){
-    qHide(true);
+    // 御朱印帳・バッジはクエストより上に出るので、クエストは隠しません（後ろが双六の画面にならないように）。上に出ない画面のときだけ隠します
+    const under = () => { const g = document.getElementById(id); if(!g) return false; const z = parseInt(getComputedStyle(g).zIndex, 10); return !(z > 2147482000); };
     try{ fn(); }catch(e){ console.warn('[quest ext]', e); }
+    if(under()) qHide(true);
     let n = 0;
     const iv = setInterval(() => { const g = document.getElementById(id); n++; if((n > 4 && (!g || !g.classList.contains('show'))) || n > 2400){ clearInterval(iv); qHide(false); } }, 250);
   }
@@ -3352,7 +3374,19 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   app.__edoQuestRecog = () => { try{ return OPEN && S ? RECOG_ALL() : null; }catch(e){ return null; } };   // バッジ「認知」（開いていないときは保存データから）
   app.__edoQuestHelped = () => { try{ return OPEN && S ? (S.helped || 0) : null; }catch(e){ return null; } };   // バッジ「人助け」
-  async function open(){
+  // 続きから：前回の場所・章から
+  async function contGo(){ unmodal(); paintGoal(); if(S.found) showDest(CH[S.ch].to); ON = null; routeAdd(S.pos, CH[S.ch].to, true); needRoads(S.pos, 2); if(snapRoad()) alignHead(); paintMe(0); await rebuild(true); hud(); nearCheck(); await ensureOnRoad(); if(!ON) snapRoad(); alignHead(); paintMe(400); }
+  // 最初から（今の状態を引き継ぎます）：いまの部の第一章からやり直し。認知度・持ちもの・タダ券・人助け・物々交換の進み具合・所持金はそのまま
+  async function newKeep(){
+    if(PART === 1 && S.done && S.result && S.result.win && !S.p1) S.p1 = { result:S.result, ev:S.ev, allies:S.allies, read:true };   // 区長になった記録（👑）は残します
+    S.ch = 0; S.done = false; S.result = null; S.read = false; S.ev = []; S.allies = []; S.hint = 0; S.found = false; S.task = null; S.truckOn = false; S.bikeOn = false; S.fuel = 100; S.sento = {}; S.unlocked = {};
+    const st = PART === 2 ? P.yu : P.nishikasaiSta;
+    S.pos = { lat:st.lat, lng:st.lng }; S.head = bearing(st, CH[0].to); ON = null;
+    clearDest(); save(); unmodal(); paintGoal(); BUILT_AT = null; hud();
+    await intro();
+  }
+  // mode：'cont'＝続きから／'new'＝最初から（引き継ぎ）／'read'＝小説を読む（トップページのボタンから）
+  async function open(mode){
     if(OPEN) return; OPEN = true; app.__edoQuestOpen = true;   // 双六側のペット（自分の番に1回）は、クエストを開いているあいだ止めます
     const linked = await resumeSugoroku();
     load();
@@ -3368,10 +3402,14 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     hud(); layoutMini();
     loadNovel(); loadWara(); poiAll();
     await ensureMap();
+    const has = S.ch > 0 || S.talked > 0 || S.hint > 0 || (S.part || 1) > 1;
+    if(mode === 'read'){ if(!has){ S.pos = { lat:P.nishikasaiSta.lat, lng:P.nishikasaiSta.lng }; S.head = bearing(P.nishikasaiSta, CH[0].to); save(); } await contGo(); return readMenu(); }
+    if(mode === 'new' && has) return modal('<h3>最初から遊ぶ</h3><p>' + (PART === 2 ? '第二部の' : '') + '第一章から、物語をやり直しますか？</p><p style="font-size:13px;color:#475569">認知度・持ちもの・タダ券・人助けの数・所持金は、今の状態を引き継ぎます。</p><div class="eq-row2"><button type="button" class="btn" id="eq-yes">最初から遊ぶ</button><button type="button" class="btn sec" id="eq-no">続きから遊ぶ</button></div>', b => { b.querySelector('#eq-yes').onclick = newKeep; b.querySelector('#eq-no').onclick = contGo; });
     if(S.done && S.result) return election();
+    if(mode === 'cont' && has) return contGo();
     if(S.ch > 0 || S.talked > 0 || S.hint > 0){
-      modal('<h3>江戸川クエスト（試作）</h3><p>前回の続き：' + esc((CH[S.ch] || {}).no || '') + '「' + esc((CH[S.ch] || {}).title || '') + '」</p><button type="button" class="btn" id="eq-cont">続きから</button><button type="button" class="btn sec" id="eq-new">最初から</button>', b => {
-        b.querySelector('#eq-cont').onclick = async () => { unmodal(); paintGoal(); if(S.found) showDest(CH[S.ch].to); ON = null; routeAdd(S.pos, CH[S.ch].to, true); needRoads(S.pos, 2); if(snapRoad()) alignHead(); paintMe(0); await rebuild(true); hud(); nearCheck(); await ensureOnRoad(); if(!ON) snapRoad(); alignHead(); paintMe(400); };
+      modal('<h3>江戸川クエスト</h3><p>前回の続き：' + esc((CH[S.ch] || {}).no || '') + '「' + esc((CH[S.ch] || {}).title || '') + '」</p><button type="button" class="btn" id="eq-cont">続きから</button><button type="button" class="btn sec" id="eq-new">最初から</button>', b => {
+        b.querySelector('#eq-cont').onclick = contGo;
         b.querySelector('#eq-new').onclick = async () => { S = fresh(); S.pos = { lat:P.nishikasaiSta.lat, lng:P.nishikasaiSta.lng }; S.head = bearing(P.nishikasaiSta, CH[0].to); save(); unmodal(); paintGoal(); BUILT_AT = null; await intro(); };
       });
       return;
@@ -3402,6 +3440,147 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     after.insertAdjacentElement('afterend', b);
   }
   setInterval(addMenu, 800);
+
+  // ---------- トップページ：「江戸川すごろく」「江戸川クエスト」「江戸川さんぽ」を横並び（左右スワイプで横スクロール） ----------
+  //   すごろく：前回の続き／最初から／👥マルチプレイ4人対戦（これまで右側の丸いボタン）
+  //   クエスト：前回の続き（第◯章・認知）／最初から（今の状態を引き継ぎます）／📖 小説を読む
+  //   さんぽ：散歩モードが使えるようになっている人だけ（イベントへGo！・おでかけフリー探索・江戸川さんぽモード・👥みんなでマルチプレイ）
+  function qSaved(){ try{ const o = JSON.parse(localStorage.getItem(KEY) || 'null'); return o && o.v === 2 && typeof o.ch === 'number' ? o : null; }catch(e){ return null; } }
+  function qStatus(){
+    const o = qSaved(); if(!o) return null;
+    const part = o.part || 1, L = part === 2 ? CH2 : CH1, c = L[Math.min(o.ch, L.length - 1)] || {};
+    const has = o.ch > 0 || o.talked > 0 || o.hint > 0 || part > 1; if(!has) return null;
+    const r = o.recog || {}, rc = Math.round((+r.north || 0) + (+r.center || 0) + (+r.south || 0));
+    const no = c.camp ? '最終章' : (c.no || '第一章');
+    return { no:(part === 2 ? '第二部 ' : '') + no, rc };
+  }
+  function lobbyCss(){
+    if($('eq-lobby-css')) return;
+    const st = document.createElement('style'); st.id = 'eq-lobby-css';
+    st.textContent = `
+#eq-lobby{padding-top:2px}
+#eq-lobby .eqlb-sc{display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y;padding-bottom:2px}
+#eq-lobby .eqlb-sc::-webkit-scrollbar{display:none}
+#eq-lobby .eqlb-card{flex:0 0 var(--eqlb-w,calc((100% - 12px) / 2));width:var(--eqlb-w,auto);scroll-snap-align:start;display:flex;flex-direction:column;gap:8px;min-width:0}
+#eq-lobby .eqlb-card:first-child{margin-left:auto}#eq-lobby .eqlb-card:last-of-type{margin-right:auto}
+#eq-lobby.eqlb-ms .eqlb-card{flex:0 0 auto!important;width:max-content!important}
+#eq-lobby.eqlb-ms .eqlb-card button{width:auto!important}
+#eq-lobby.eqlb-ms #resume-save-dest{display:none!important}
+#eq-lobby .eqlb-card button,#eq-lobby .eqlb-card button *{white-space:nowrap}
+#eq-lobby .eqlb-h{font-weight:900;font-size:16px;letter-spacing:.04em;text-align:center;color:#fcd34d;text-shadow:0 1px 0 rgba(0,0,0,.5);line-height:1.2;white-space:nowrap}
+#eq-lobby .eqlb-body{display:flex;flex-direction:column;gap:8px;min-height:0}
+#eq-lobby .eqlb-body > .flex.flex-col{gap:8px}
+#eq-lobby #resume-save-btn,#eq-lobby #start-game-btn{min-height:118px;flex:0 0 auto!important}
+#eq-lobby #restart-new-btn{flex:0 0 auto}
+#eq-lobby .eqlb-dots{display:flex;justify-content:center;gap:6px;margin-top:10px}
+#eq-lobby .eqlb-dots i{width:6px;height:6px;border-radius:50%;background:#475569;transition:background .2s}
+#eq-lobby .eqlb-dots i.on{background:#fbbf24}
+/* すごろく：マルチプレイの枠を「最初から遊ぶ」と同じ大きさのボタンに */
+#eq-lobby #edo-mp-panel{background:none!important;border:0!important;padding:0!important;gap:0!important;display:block!important}
+#eq-lobby #edo-mp-panel > span:not(#room-status-badge),#eq-lobby #edo-mp-panel > p,#eq-lobby #room-status-badge{display:none!important}
+#eq-lobby #recruit-btn,#eq-lobby .spl-rb{width:100%!important;height:auto!important;height:var(--eqlb-subh,44px)!important;border-radius:.75rem!important;display:flex!important;flex-direction:column!important;align-items:center;justify-content:center;gap:1px!important;padding:5px 4px!important;box-shadow:none!important;--tw-ring-shadow:0 0 #0000!important}
+#eq-lobby #recruit-btn-emoji,#eq-lobby .spl-rb > .text-lg{display:none!important}
+#eq-lobby .eqlb-mt{font-size:12px;font-weight:900;line-height:1.15;white-space:nowrap}
+#eq-lobby #recruit-btn-label,#eq-lobby .spl-rl{font-size:10px!important;font-weight:800;line-height:1.15;opacity:.95;padding:0!important}
+#eq-lobby #recruit-btn-label br,#eq-lobby .spl-rl br{display:none}
+#eq-lobby #recruit-btn-label::before,#eq-lobby .spl-rl::before{content:'（'}
+#eq-lobby #recruit-btn-label::after,#eq-lobby .spl-rl::after{content:'）'}
+#eq-lobby .edo-mp-off #recruit-btn,#eq-lobby .edo-mp-off.spl-mp .spl-rb,#eq-lobby #recruit-btn:disabled,#eq-lobby .spl-rb:disabled{filter:grayscale(1);opacity:.75}
+/* さんぽ：いまの散歩の枠を、カードの中に */
+#eq-lobby #edo-sp-lobby{background:none!important;border:0!important;padding:0!important;margin:0!important;box-shadow:none!important;backdrop-filter:none!important;max-width:none!important;display:flex;flex-direction:column}
+#eq-lobby #edo-sp-lobby > .grid{display:flex!important;flex-direction:column;gap:8px!important;padding:0!important}
+#eq-lobby #edo-sp-lobby .spl-col{display:flex;flex-direction:column;gap:8px;height:calc(var(--eqlb-h1,118px) + 8px + var(--eqlb-subh,44px))}
+#eq-lobby #edo-sp-lobby .spl-col .spl-b{flex:1 1 0;min-height:0;padding-top:0!important;padding-bottom:0!important}
+#eq-lobby #edo-sp-lobby .spl-mp{background:none!important;border:0!important;padding:0!important;display:block!important}
+#eq-lobby #edo-sp-lobby .spl-mp > span,#eq-lobby #edo-sp-lobby .spl-mp > p{display:none!important}
+body.eqlb-on #edo-sp-h-game,body.eqlb-on #edo-sp-h-sampo{display:none!important}
+/* クエスト */
+#eq-lobby .eqlb-qres{width:100%;flex:0 0 auto;height:var(--eqlb-h1,118px);border:0;border-radius:1rem;color:#fff;font-weight:700;padding:12px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center;line-height:1.25;background:linear-gradient(#8b5cf6,#6d28d9);box-shadow:0 4px 10px rgba(0,0,0,.25);cursor:pointer}
+#eq-lobby .eqlb-qres:active,#eq-lobby .eqlb-sub:active{transform:scale(.98)}
+#eq-lobby .eqlb-qres .i{font-size:30px;line-height:1.1}
+#eq-lobby .eqlb-qres .t{font-size:13px;font-weight:900}
+#eq-lobby .eqlb-qres .s{font-size:11px;font-weight:800;color:#ede9fe;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#eq-lobby .eqlb-qres .r{font-size:11px;font-weight:900;color:#fde68a}
+#eq-lobby .eqlb-sub{width:100%;height:var(--eqlb-subh,44px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:5px 4px;cursor:pointer}
+#eq-lobby .eqlb-read{border:0;border-radius:.75rem;background:#334155;color:#f8fafc;font-weight:900;font-size:13px}
+`;
+    document.head.appendChild(st);
+  }
+  function lobbyTick(){
+    const lb = $('lobby-screen'); if(!lb || lb.classList.contains('hidden') || getComputedStyle(lb).display === 'none') return;
+    const sg = $('start-game-btn'), G = sg && sg.closest('.relative.z-10.max-w-3xl'); if(!G) return;
+    lobbyCss();
+    let W = $('eq-lobby');
+    if(!W){
+      const grid = G.querySelector(':scope > .grid'), col = sg.parentElement, mp = $('edo-mp-panel'); if(!grid || !col || !mp) return;
+      W = document.createElement('div'); W.id = 'eq-lobby';
+      W.innerHTML = '<div class="eqlb-sc"><div class="eqlb-card" data-k="game"><div class="eqlb-h">江戸川すごろく</div><div class="eqlb-body"></div></div>' +
+        '<div class="eqlb-card" data-k="quest"><div class="eqlb-h">江戸川クエスト</div><div class="eqlb-body">' +
+        '<button type="button" class="eqlb-qres" id="eqlb-qres"><span class="i">💾</span><span class="t">前回の続きから遊ぶ</span><span class="s"></span><span class="r"></span></button>' +
+        '<button type="button" class="eqlb-sub" id="eqlb-qnew"><span class="rn-t">最初から遊ぶ</span><span class="rn-s">（今の状態を引き継ぎます）</span></button>' +
+        '<button type="button" class="eqlb-sub eqlb-read" id="eqlb-qread">📖 小説を読む</button></div></div></div><div class="eqlb-dots"></div>';
+      const body = W.querySelector('[data-k="game"] .eqlb-body');
+      body.appendChild(col); body.appendChild(mp);
+      grid.style.display = 'none';
+      G.insertBefore(W, G.firstChild);
+      const go = mode => { try{ open(mode); }catch(e){ console.warn('[quest lobby]', e); } };
+      W.querySelector('#eqlb-qres').onclick = () => go(qStatus() ? 'cont' : 'start');
+      W.querySelector('#eqlb-qnew').onclick = () => go('new');
+      W.querySelector('#eqlb-qread').onclick = () => go('read');
+      const sc = W.querySelector('.eqlb-sc');
+      sc.addEventListener('scroll', () => lobbyDots(), { passive:true });
+      document.body.classList.add('eqlb-on');
+    }
+    // さんぽ（使えるようになっている人だけ）：いまの散歩の枠を3枚目のカードに
+    const sp = $('edo-sp-lobby');
+    if(sp && !W.contains(sp)){
+      const card = document.createElement('div'); card.className = 'eqlb-card'; card.dataset.k = 'sampo';
+      card.innerHTML = '<div class="eqlb-h">江戸川さんぽ</div><div class="eqlb-body"></div>';
+      card.querySelector('.eqlb-body').appendChild(sp);
+      W.querySelector('.eqlb-sc').appendChild(card);
+    }
+    { const cd = W.querySelector('.eqlb-card[data-k="sampo"]'), on = document.body.classList.contains('edo-sampo-top'); if(cd && cd.style.display !== (on ? '' : 'none')) cd.style.display = on ? '' : 'none'; }
+    // マルチプレイのボタンの題（双六側がボタンの中身を書きかえても、付けなおします）
+    [[$('recruit-btn'), '👥マルチプレイ4人対戦'], [W.querySelector('.spl-rb'), '👥みんなでマルチプレイ']].forEach(([rb, tx]) => { if(rb && !rb.querySelector('.eqlb-mt')){ const t = document.createElement('span'); t.className = 'eqlb-mt'; t.textContent = tx; rb.insertBefore(t, rb.firstChild); } });
+    // クエストの前回の続き
+    const q = qStatus(), b = $('eqlb-qres');
+    if(b){
+      const s = b.querySelector('.s'), r = b.querySelector('.r'), t = b.querySelector('.t'), i = b.querySelector('.i');
+      const T = q ? '前回の続きから遊ぶ' : 'クエストをはじめる', Sx = q ? q.no : '第一章から', Rx = q ? '認知 ' + q.rc.toLocaleString() : '';
+      if(t.textContent !== T) t.textContent = T; if(s.textContent !== Sx) s.textContent = Sx; if(r.textContent !== Rx) r.textContent = Rx; i.textContent = q ? '💾' : '🗺';
+      const nw = $('eqlb-qnew'); if(nw) nw.style.display = q ? '' : 'none';
+    }
+    // 「最初から遊ぶ」と同じ見た目・高さに
+    const rn = $('restart-new-btn'), nw = $('eqlb-qnew');
+    if(rn && nw && rn.offsetHeight){
+      W.style.setProperty('--eqlb-subh', rn.offsetHeight + 'px');
+      try{ const cs = getComputedStyle(rn); ['background-color', 'background-image', 'color', 'border', 'border-radius', 'box-shadow', 'font-weight'].forEach(k => nw.style.setProperty(k, cs.getPropertyValue(k))); ['.rn-t', '.rn-s'].forEach(sel => { const a = rn.querySelector(sel), c = nw.querySelector(sel); if(a && c){ const x = getComputedStyle(a); ['font-size', 'line-height', 'color', 'font-weight', 'display'].forEach(k => c.style.setProperty(k, x.getPropertyValue(k))); } }); }catch(e){}
+    } else if(nw) W.style.setProperty('--eqlb-subh', '44px');
+    // 「前回の続きから遊ぶ」の文字の大きさも、すごろくと同じに
+    const rs = $('resume-save-btn'), qb = $('eqlb-qres');
+    if(rs && qb && rs.offsetHeight){ try{ const src = [rs.children[0], $('resume-save-label'), $('resume-save-dest'), $('resume-save-stats')], dst = ['.i', '.t', '.s', '.r'].map(k => qb.querySelector(k)); src.forEach((a, j) => { if(!a || !dst[j]) return; const x = getComputedStyle(a); ['font-size', 'line-height', 'font-weight'].forEach(k => dst[j].style.setProperty(k, x.getPropertyValue(k))); }); }catch(e){} }
+    // 3枚の横幅：どのボタンも改行しない、いちばん小さい幅にそろえます（中身が変わったときだけ測りなおし）
+    const sig = [...W.querySelectorAll('.eqlb-card')].map(c => c.style.display === 'none' ? '' : c.innerText).join('|') + '|' + innerWidth;
+    if(W.__sig !== sig){
+      W.__sig = sig; W.classList.add('eqlb-ms');
+      let mw = 0; W.querySelectorAll('.eqlb-card').forEach(c => { if(c.style.display !== 'none') mw = Math.max(mw, c.getBoundingClientRect().width); });
+      W.classList.remove('eqlb-ms');
+      if(mw > 0) W.style.setProperty('--eqlb-w', Math.ceil(Math.max(mw + 2, 120)) + 'px');
+    }
+    // 縦：1段目＝すごろくの「前回の続き」、2段目以降＝「最初から遊ぶ」と同じ高さ
+    const r1 = $('resume-save-btn') && $('resume-save-btn').offsetHeight ? $('resume-save-btn') : $('start-game-btn');
+    if(r1 && r1.offsetHeight) W.style.setProperty('--eqlb-h1', r1.offsetHeight + 'px');
+    lobbyDots();
+  }
+  function lobbyDots(){
+    const W = $('eq-lobby'); if(!W) return;
+    const sc = W.querySelector('.eqlb-sc'), d = W.querySelector('.eqlb-dots'), n = [...sc.children].filter(x => x.style.display !== 'none').length;
+    const pages = Math.max(1, n - 1);   // 2枚ずつ見えるので、ページは（枚数−1）
+    if(d.children.length !== (n > 2 ? pages : 0)) d.innerHTML = n > 2 ? '<i></i>'.repeat(pages) : '';
+    const mx = sc.scrollWidth - sc.clientWidth, k = mx > 0 ? Math.round(sc.scrollLeft / mx * (pages - 1)) : 0;
+    [...d.children].forEach((x, j) => x.classList.toggle('on', j === k));
+  }
+  setInterval(() => { try{ lobbyTick(); }catch(e){ console.warn('[quest lobby]', e); } }, 700);
   // テスト用
   window.__EDOGAWA_QUEST_TEST = { finishTask, boatMenu, askRideMini, ride, bagItems, nvPrev, riding:() => RIDING, endRoll, part2Gate, startPart2, p2Status, setPart, part:() => PART, petFetch, petStep, sceneHtml, isFace, bag, autoGo, autoStop, auto:() => AUTO, cardTap, giveTicket, cpNear, QBLUES, bgm, lottoShop, lottoDraw, lotCount, runMini, playMini, mgTalk, jugeGame, greenwayEnds, greenwayRide, goshuinAsk, gsOk, jumpArrive, busMenu, trainMenu, myPage, readChapter, chapterList, ensureOnRoad, ferries:() => FERRIES, ferryLines:() => FERRY_LINES, boatRide, landPoint, open, close, state:() => S, chapters:CH, walk, setHead:h => { S.head = h; }, warp:(lat, lng) => { S.pos = { lat, lng }; ON = null; needRoads(S.pos, 1); snapRoad(); paintMe(0); return rebuild(true); }, addRoads:lines => { lines.forEach(rnAdd); }, road:() => ({ nodes:RN.nodes.length, on:ON, ok:RT.ok, fail:RT.fail, pos:S.pos && tilesReady(S.pos) }), act, roadPath, rnRoute, people:() => PEOPLE_NOW, pois:() => POI_NOW, talk, tapPoi, arrive, election, next, novel:() => NV, nvNext, loadNovel, heroName, nearCheck, near:() => NEAR, errandCheck, hintTarget, area, encounter, showFortune, luckyDir, farEnough, smoke, giveShinko, giveLottery, dest:() => DEST, showDest, turn:() => TURN, doTurn, turnUI, me, isHot, taskHot, map:() => MAP, paintRed, wara:() => S.wara, waraData:() => ({ WARA, WARA_IT }), loadWara, parseWara, waraTalk, waraVisible, waraPos, waraHint, waraSkipped, WARA, WARA_AR };
 })();
