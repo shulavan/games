@@ -977,7 +977,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     w.classList.add('show'); b.scrollTop = 0;
   }
   const unwin = () => $('eq-win').classList.remove('show');
-  const blocked = () => BUSY || RIDING || !S.pos || $('eq-md').classList.contains('show') || !!NV || $('eq-smoke').classList.contains('show') || $('eq-drone').classList.contains('show');
+  const blocked = () => BUSY || RIDING || MG_ON || !S.pos || $('eq-md').classList.contains('show') || !!NV || $('eq-smoke').classList.contains('show') || $('eq-drone').classList.contains('show');
   function avatarHtml(){
     if(S.truckOn) return '🚚';
     if(S.bikeOn) return '🚲';
@@ -2253,7 +2253,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
   }
   // 歩いた距離で、ときどき出会います（軽トラ・乗りものの中では出会いません）
   function encounterStep(m){
-    if(RIDING || BUSY || NV) return;
+    if(RIDING || BUSY || NV || MG_ON) return;   // ミニゲーム中は出会いません
     if(petStep(m)) return;
     S.encAcc = (S.encAcc || 0) + Math.abs(m);
     if(S.encAcc >= ENC_GAP){ S.encAcc = 0; ENC_GAP = 140 + Math.random() * 220; encounter(); }
@@ -2596,6 +2596,7 @@ body.edo-quest-open .edo-hand{display:none!important}`;
       earn(MG_PRIZE); const gv = addRecog(ar, MG_RECOG); save(); hud();
       html += (r.gain ? '<p>💴 ' + (r.gain > 0 ? 'ゲームの賞金 ＋' : '所持金 －') + Math.abs(r.gain).toLocaleString() + '円</p>' : '') + '<p>🎮 参加賞 ＋' + MG_PRIZE.toLocaleString() + '円・認知度（' + esc(AREA_NAME[ar]) + '）' + rtxt(gv) + '</p>';
     }
+    SCENE = null; $('eq-bx').classList.remove('scene');   // 結果のカードに、前の場面の絵や住民を残しません
     await new Promise(res => modal(html + '<button type="button" class="btn" id="eq-ok">OK</button>', b => b.querySelector('#eq-ok').onclick = () => { unmodal(); res(); }));
     nearCheck();
     return r;
