@@ -213,8 +213,8 @@
   const CUT1 = { '第一章':3, '第二章':1, '第三章':1, '第四章':1, '第五章':1, '第六章':1, '第七章':1, '第八章':2, '第九章':2, '第十章':2, '第十一章':2, '第十二章':3, '第十三章':3, '第十四章':1, '第十五章':1, '第十六章':3, '第十七章':2, '最終章':2 };
   const CUT2 = { '第一章':3, '第二章':2, '第三章':1, '第四章':2, '第五章':2, '第六章':2, '第七章':2, '第八章':2, '第九章':2, '第十章':2, '第十一章':2, '第十二章':2, '第十三章':3, '第十四章':2, '第十五章':2, '第十六章':2, '第十七章':2, '最終章':3 };
   // 第二部の挿絵（img/quest/p2-◯◯.svg）
-  const CH_ART2 = { 第一章:['p2-honcho', '50% 40%'], 第二章:['p2-nanushi', '50% 45%'], 第三章:['p2-fuurin', '50% 40%'], 第四章:['ch-nobori', '50% 45%'], 第五章:['p2-zoo', '50% 45%'], 第六章:['p2-shinkawa', '50% 35%'],
-    第七章:['p2-dogrun', '50% 45%'], 第八章:['p2-kaihin', '50% 45%'], 第九章:['ch-boat', '50% 18%'], 第十章:['p2-metro', '50% 40%'], 第十一章:['p2-zenyoji', '50% 45%'], 第十二章:['p2-shobu', '50% 45%'], 第十三章:['p2-hanabi', '50% 35%'],
+  const CH_ART2 = { 第一章:['p2-honcho', '50% 60%'], 第二章:['p2-nanushi', '50% 45%'], 第三章:['p2-fuurin', '50% 60%'], 第四章:['ch-nobori', '50% 45%'], 第五章:['p2-zoo', '50% 70%'], 第六章:['p2-shinkawa', '50% 35%'],
+    第七章:['p2-dogrun', '50% 60%'], 第八章:['p2-kaihin', '50% 45%'], 第九章:['ch-boat', '50% 18%'], 第十章:['p2-metro', '50% 40%'], 第十一章:['p2-zenyoji', '50% 45%'], 第十二章:['p2-shobu', '50% 45%'], 第十三章:['p2-hanabi', '50% 35%'],
     第十四章:['p2-rain', '50% 45%'], 第十五章:['p2-sakura', '50% 40%'], 第十六章:['ch-enzo', '50% 48%'], 第十七章:['p2-bonsai', '50% 45%'], 最終章:['ch-speech', '50% 45%'], エピローグ:['ch-yuin', '50% 35%'] };
   let CH = CH1, CUT = CUT1, PART = 1;
 
@@ -439,7 +439,7 @@
   };
   function nvArt(art){
     if(!art) return;
-    const im = $('eq-nv-art').querySelector('img'), src = 'https://shulavan.github.io/img/quest/' + art[0] + '.svg';
+    const im = $('eq-nv-art').querySelector('img'), src = 'https://shulavan.github.io/img/quest/' + art[0] + '.svg' + (/^p2-/.test(art[0]) ? '?v=draw2' : '');   // 第二部の絵は描き直したので、古いキャッシュを使わない
     if(im.getAttribute('src') !== src) im.setAttribute('src', src); im.style.objectPosition = art[1];
   }
   // ===================== BGM =====================
@@ -889,6 +889,8 @@ body.edo-quest-open .edo-hand{display:none!important}`;
     $('eq-near').onclick = () => { if(NEAR) NEAR.f(); };
     $('eq-turnL').onclick = () => doTurn('left'); $('eq-turnR').onclick = () => doTurn('right');
     window.addEventListener('resize', () => { if(OPEN){ layoutMini(); drawMini(); syncHead(); } });
+    // 背景色（テーマ）を変えたら、その場でクエストの見た目にも反映します（占い館のラッキーカラー・設定の背景色の選択）
+    try{ new MutationObserver(() => { if(!OPEN) return; requestAnimationFrame(() => { syncHead(); setTimeout(syncHead, 350); setTimeout(syncHead, 900); if(NV && !$('eq-nv').classList.contains('t')) nvTheme(true); }); }).observe(document.body, { attributes:true, attributeFilter:['data-edo-theme'] }); }catch(e){}
     $('eq-minimap').onclick = () => { $('eq-minimap').classList.toggle('big'); setTimeout(drawMini, 220); };
     $('eq-mimg').addEventListener('error', () => { $('eq-minimap').classList.add('noimg'); drawMini(); });
     $('eq-mimg').addEventListener('load', drawMini);
