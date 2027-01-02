@@ -335,6 +335,7 @@
   const vText = t => atomsHtml(atoms(t));          // 縦書き用（英数字は全角）
   const hText = t => atomsHtml(atoms(t, false));   // 横書き用
   let FONT_P = null;
+  const fontOk = () => { try{ return !!(document.fonts && document.fonts.check('19px "Shippori Mincho"')); }catch(e){ return false; } };
   function loadFont(){
     if(FONT_P) return FONT_P;
     try{
@@ -540,12 +541,53 @@
     if(OPEN) bgm('sampo');   // 小説の画面は、散歩モードのBGM
     $('eq-nv-vc').innerHTML = ''; $('eq-nv-pg').textContent = '';
     const ref = NV;
+    if(spec.seq){   // 本：表紙はすぐに出して、本文のページ分けは少しずつ（画面を止めません）
+      NV.pages = []; seqBuild(true);
+      loadFont().then(() => { if(NV === ref && spec.seq.some(x => x.k === 'v')) seqBuild(false); });
+      return;
+    }
     loadFont().then(() => requestAnimationFrame(() => {
       if(NV !== ref) return;
       NV.pages = buildPages(spec); NV.fx = 0;
       showPage(0);
     }));
   }
+  // 本のページを、区切り（表紙・目次・章）ごとに作ります。1回に約40msずつ進めて、あいだに画面の操作を受けつけます
+  //   quick：本文の前の表紙・目次だけをすぐに（文字の読みこみ前）
+  function seqBuild(quick){
+    const ref = NV; if(!ref || !ref.spec.seq) return;
+    const seq = ref.spec.seq, tok = {}; ref.tok = tok;
+    const curSg = ref.pages[ref.i] && ref.pages[ref.i].sg0, curKey = ref.pages[ref.i] && ref.pages[ref.i].k === 'v' ? pgText(ref.pages[ref.i].html).slice(0, 14) : null;
+    const pages = []; ref.pages = pages; ref.building = true; seq.forEach(x => { x.at = null; });
+    let k = 0, shown = false;
+    const place = () => {   // 見ていた所（や、目次で選んだ章）ができたら、そこを出します
+      if(ref.wantSeg && ref.wantSeg.at != null){ const w = ref.wantSeg; ref.wantSeg = null; ref.want = null; shown = true; return showPage(w.at); }
+      if(ref.want != null && ref.want < pages.length){ const w = ref.want; ref.want = null; shown = true; return showPage(w); }
+      if(!shown){
+        if(curSg){ const j = pages.findIndex(p => p.sg0 === curSg); if(j >= 0){ shown = true; return showPage(j); } }
+        else if(curKey){ const j = pages.findIndex(p => p.k === 'v' && pgText(p.html).includes(curKey)); if(j >= 0){ shown = true; return showPage(j); } }
+        else if(pages.length){ shown = true; return showPage(Math.min(ref.i || 0, pages.length - 1)); }
+      }
+      if(NV === ref) pgLabel();
+    };
+    const step = () => {
+      if(NV !== ref || ref.tok !== tok) return;
+      const t0 = performance.now();
+      while(k < seq.length && (performance.now() - t0 < 40 || pages.length === 0)){
+        const sg = seq[k];
+        if(sg.k !== 'v'){ sg.at = pages.length; pages.push(sg.k === 'title' ? { k:'title', s:sg.s, sg0:sg } : { k:'toc', sg, sg0:sg }); k++; continue; }
+        if(quick) break;
+        PG_PART = sg.part; try{ sg.at = pages.length; const ps = paginate(sg.blocks); ps.forEach((h, j) => pages.push({ k:'v', html:h, art:ps.arts[j] })); }finally{ PG_PART = null; }
+        k++;
+      }
+      if(quick || k >= seq.length) ref.building = !!quick && k < seq.length;
+      if(!quick && k >= seq.length && ref.spec.cacheKey) BOOKC = { key:ref.spec.cacheKey, seq, pages };   // 次に開くときは、分けたページをそのまま使います
+      place();
+      if(!quick && k < seq.length) setTimeout(step, 0);
+    };
+    step();
+  }
+  function pgLabel(){ if(!NV) return; if(NV.want != null || NV.wantSeg){ $('eq-nv-pg').textContent = '読みこみ中…'; return; } const pg = NV.pages[NV.i]; $('eq-nv-pg').textContent = !pg || pg.k === 'title' ? '' : (NV.i + 1) + ' / ' + (NV.building ? '…' : NV.pages.length); }
   function buildPages(spec){
     const pages = [];
     // 本：表紙（扉）・目次・各章を続けて
@@ -567,6 +609,7 @@
   const pgText = h => String(h || '').replace(/<rt>.*?<\/rt>/g, '').replace(/<[^>]+>/g, '');
   function rebuildNV(){
     if(!NV || !NV.pages.length) return;
+    if(NV.spec.seq) return seqBuild(false);
     const cur = NV.pages[NV.i] || {}, key = cur.k === 'v' ? pgText(cur.html).slice(0, 14) : null;
     // 扉・目次・謎解きのページを見ているときは本文の枠が隠れていて、大きさを測れません（字が1〜2行ずつの小さなページになってしまう）。いったん本文の画面にして測ります
     const nv = $('eq-nv'); nv.classList.remove('t', 'hz', 'toc');
@@ -577,15 +620,16 @@
     showPage(j);
   }
   try{ document.fonts && document.fonts.addEventListener('loadingdone', () => { if(NV && NV.pages.length && $('eq-nv').classList.contains('show')){ clearTimeout(NV.ft); NV.ft = setTimeout(() => { NV && (NV.fx = 0, rebuildNV()); }, 120); } }); }catch(e){}
-  function closeNovel(){ $('eq-nv').classList.remove('show', 't', 'hz', 'art', 'cl', 'toc'); NV = null; nvTheme(false); if(OPEN) bgm('quest'); }
+  function closeNovel(){ if(NV) NV.tok = null; $('eq-nv').classList.remove('show', 't', 'hz', 'art', 'cl', 'toc'); NV = null; nvTheme(false); if(OPEN) bgm('quest'); if(RO) roClose(); }
   function showPage(i){
     if(!NV) return;
+    if(NV.building && i >= NV.pages.length){ NV.want = i; $('eq-nv-pg').textContent = '読みこみ中…'; return; }
     i = Math.max(0, Math.min(NV.pages.length - 1, i)); NV.i = i;
     const pg = NV.pages[i], nv = $('eq-nv'), vc = $('eq-nv-vc'), hb = $('eq-nv-h'), tt = $('eq-nv-title');
     nv.classList.toggle('t', pg.k === 'title'); nvTheme(true, pg.k === 'title' ? ((getComputedStyle(nv).getPropertyValue('--eq-title-bg') || '').trim() || '#000') : null); nv.classList.toggle('hz', pg.k === 'h' || pg.k === 'toc'); nv.classList.toggle('toc', pg.k === 'toc');
     vc.innerHTML = ''; hb.innerHTML = ''; tt.innerHTML = '';
     if(NV.spec.art) nvArt(pg.art || NV.spec.art);
-    if(pg.k === 'toc'){ tocRender(hb, pg.sg); $('eq-nv-pg').textContent = (i + 1) + ' / ' + NV.pages.length; return; }
+    if(pg.k === 'toc'){ tocRender(hb, pg.sg); pgLabel(); return; }
     if(pg.k === 'title'){
       const s = pg.s || NV.spec.title;
       tt.innerHTML = '<div class="bx"><div class="no">' + hText(s.no) + '</div>' + titleLines(nm(s.title)).map(x => '<div class="ln">' + hText(x) + '</div>').join('') + '</div>';
@@ -595,11 +639,12 @@
       // 念のため：字が枠からはみ出していたら（測ったときと字の形が変わったとき）、分け直します
       if((NV.fx || 0) < 2 && [...vc.querySelectorAll('.rg')].some(rg => rg.scrollWidth > rg.clientWidth + 2)){ NV.fx = (NV.fx || 0) + 1; return rebuildNV(); }
     }
-    $('eq-nv-pg').textContent = pg.k === 'title' ? '' : (i + 1) + ' / ' + NV.pages.length;
+    pgLabel();
   }
   function nvNext(){
     if(!NV || $('eq-win').classList.contains('show')) return;
     if(NV.i < NV.pages.length - 1) return showPage(NV.i + 1);
+    if(NV.building) return showPage(NV.i + 1);   // 次のページをまだ作っているところ
     if(NV.spec.onLast) return NV.spec.onLast();   // 小説の画面のまま、真ん中にウィンドウ（謎解き）
     if(NV.pages[NV.i].k !== 'h' && NV.spec.onEnd){ const f = NV.spec.onEnd; closeNovel(); f(); }
   }
@@ -840,7 +885,8 @@
 #eq-nv-h{display:none;position:absolute;left:18px;right:18px;top:calc(env(safe-area-inset-top,0px) + 34px);bottom:calc(env(safe-area-inset-bottom,0px) + 160px);overflow:auto;z-index:4;writing-mode:horizontal-tb;font-size:17px;line-height:1.85}
 #eq-nv.hz #eq-nv-h{display:block}
 #eq-nv.toc #eq-nv-art{display:none!important}#eq-nv.toc #eq-nv-h{bottom:calc(env(safe-area-inset-bottom,0px) + 130px)}
-#eq-nv-h .eq-toc{padding-bottom:10px}#eq-nv-h .eq-toc-h{font-size:13px;font-weight:800;opacity:.75;margin-bottom:2px}#eq-nv-h .eq-toc-t{font-size:22px;font-weight:900;letter-spacing:.3em;margin-bottom:10px}#eq-nv-h .eq-toc button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid rgba(127,127,127,.3);background:none;color:inherit;font:inherit;font-size:15px;font-weight:800;line-height:1.4;padding:8px 2px;cursor:pointer}#eq-nv-h .eq-toc button small{display:block;font-size:12px;font-weight:600;opacity:.8}#eq-nv-h .eq-toc-m{font-size:12px;opacity:.7;margin-top:10px}#eq-nv.hz .nv-sheet{display:none}
+#eq-nv-h .eq-toc{padding-bottom:10px}#eq-nv-h .eq-toc-h{font-size:13px;font-weight:800;opacity:.75;margin-bottom:2px}#eq-nv-h .eq-toc-t{font-size:22px;font-weight:900;letter-spacing:.3em;margin-bottom:10px}#eq-nv-h .eq-toc button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid rgba(127,127,127,.3);background:none;color:inherit;font:inherit;font-size:15px;font-weight:800;line-height:1.4;padding:8px 2px;cursor:pointer}#eq-nv-h .eq-toc button small{display:block;font-size:12px;font-weight:600;opacity:.8}#eq-nv-h .eq-toc-m{font-size:12px;opacity:.7;margin-top:10px}#eq-nv.hz .nv-sheet{visibility:hidden}
+#edo-quest.eq-ro{background:#000}#edo-quest.eq-ro > :not(#eq-nv){display:none!important}#edo-quest.eq-ro #eq-nv{display:block}
 #eq-nv .nv-z{position:absolute;top:0;bottom:0;z-index:2}
 #eq-nv .nv-zl{left:0;width:50%}#eq-nv .nv-zr{right:0;width:50%}
 #eq-nv-x{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);right:10px;z-index:8;width:42px;height:42px;border-radius:12px;border:1px solid rgba(255,255,255,.6);background:rgba(15,23,42,.72);color:#fff;font-size:20px;display:none}
@@ -912,7 +958,7 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     $('eq-minimap').onclick = () => { $('eq-minimap').classList.toggle('big'); setTimeout(drawMini, 220); };
     $('eq-mimg').addEventListener('error', () => { $('eq-minimap').classList.add('noimg'); drawMini(); });
     $('eq-mimg').addEventListener('load', drawMini);
-    $('eq-nv-x').onclick = ev => { ev.stopPropagation(); closeNovel(); unwin(); nearCheck(); };
+    $('eq-nv-x').onclick = ev => { ev.stopPropagation(); closeNovel(); unwin(); if(OPEN) nearCheck(); };
     $('eq-nv-l').onclick = nvNext; $('eq-nv-r').onclick = nvPrev;
     let sx = 0, sy = 0;
     $('eq-nv').addEventListener('touchstart', e => { if(e.touches.length === 1){ sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive:true });
@@ -3006,7 +3052,7 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     if(p1Clear()) S.rmax.p1done = true;
     if(PART === 2 && S.done && S.result && S.result.win) S.rmax.p2done = true;
   }
-  const BOOK = {};
+  const BOOK = {}; let BOOKC = null;
   function loadBook(p){
     if(BOOK[p]) return BOOK[p];
     const f = p === 2 ? 'edogawa2.md' : 'edogawa.md', urls = ['../data/' + f, 'https://shulavan.github.io/data/' + f];
@@ -3051,11 +3097,17 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     hb.innerHTML = '<div class="eq-toc"><div class="eq-toc-h">' + esc(sg.label) + '</div><div class="eq-toc-t">目次</div>' +
       sg.items.map((x, j) => '<button type="button" data-j="' + j + '">' + esc(x.key) + (x.title ? '<small>' + esc(nm(x.title)) + (x.now ? '（目的地に着くまで）' : '') + '</small>' : '') + '</button>').join('') +
       (sg.more ? '<p class="eq-toc-m">この先は、クエストを進めると読めます。</p>' : '') + '</div>';
-    hb.querySelectorAll('.eq-toc button').forEach(b => b.onclick = ev => { ev.stopPropagation(); const it = sg.items[+b.dataset.j]; if(it && it.seg && it.seg.at != null) showPage(it.seg.at); });
+    hb.querySelectorAll('.eq-toc button').forEach(b => b.onclick = ev => { ev.stopPropagation(); const it = sg.items[+b.dataset.j]; if(!it || !it.seg) return; if(it.seg.at != null) showPage(it.seg.at); else if(NV){ NV.wantSeg = it.seg; $('eq-nv-pg').textContent = '読みこみ中…'; } });
   }
   async function readBook(){
-    if(blocked()) return;
+    if(!RO && blocked()) return;
     rmaxUp();
+    // 表紙はすぐに（小説のデータを読みこむあいだも）
+    const two0 = (S.part || 1) > 1;
+    const cover0 = { k:'title', s:{ no:two0 ? '第一部' : '', title:'水脈（みお）の記憶 ― 川が繋ぐ、七十万人の明日 ―' } };
+    unmodal();
+    openNovel({ art:CH_ART['第一章'] || ['ch-yuin', '50% 35%'], closable:true, seq:[cover0], onEnd:() => { if(OPEN) nearCheck(); } });
+    const ref = NV;
     const two = (S.part || 1) > 1, c1 = p1Clear();
     const up1 = two ? 0 : Math.max(S.ch, rmaxOf(1)), up2 = Math.max(two ? S.ch : 0, rmaxOf(2));
     const [b1, b2] = await Promise.all([loadBook(1), two ? loadBook(2) : Promise.resolve(null)]);
@@ -3070,8 +3122,27 @@ body.edo-quest-open #facility-modal{z-index:2147483200!important}`;
     };
     addPart(1, b1, up1, c1 && (two || S.done || up1 >= CH1.length - 1 || (S.rmax && S.rmax.p1done)), two ? '第一部' : '');
     if(two) addPart(2, b2, up2, !!(S.rmax && S.rmax.p2done), '第二部');
-    unmodal();
-    openNovel({ art:CH_ART['第一章'] || ['ch-yuin', '50% 35%'], closable:true, seq, onEnd:() => { nearCheck(); } });
+    if(NV !== ref) return;   // 表紙のまま閉じた
+    cover0.s = seq[0].s; seq[0] = cover0; NV.spec.seq = seq;
+    NV.pages.forEach(p => { if(p.sg0 === cover0) p.s = cover0.s; });
+    // 前に開いたときと同じ中身・同じ画面の大きさなら、分けたページをそのまま使います（ページ分けをやり直しません）
+    const key = JSON.stringify([up1, up2, two, c1, S.rmax || null, innerWidth, innerHeight, fontOk()]);
+    NV.spec.cacheKey = key;
+    if(BOOKC && BOOKC.key === key){ NV.spec.seq = BOOKC.seq; NV.pages = BOOKC.pages; NV.building = false; return showPage(0); }
+    seqBuild(true);
+    loadFont().then(() => { if(NV === ref){ NV.spec.cacheKey = JSON.stringify([up1, up2, two, c1, S.rmax || null, innerWidth, innerHeight, fontOk()]); seqBuild(false); } });
+  }
+  // ---------- トップページの「小説を読む」：3Dの地図や双六は開かず、小説だけを出します ----------
+  let RO = false;
+  function openRead(){
+    if(OPEN || RO) return;
+    RO = true; load();
+    const o = el(); o.classList.add('show', 'eq-ro'); o.style.display = '';
+    readBook();
+  }
+  function roClose(){
+    RO = false;
+    const o = $('edo-quest'); if(o && !OPEN){ o.classList.remove('show', 'eq-ro'); o.style.display = 'none'; }
   }
   function chapterButtons(){
     const L = chapterList().reverse();
@@ -3610,7 +3681,7 @@ body.eqlb-on #edo-sp-h-game,body.eqlb-on #edo-sp-h-sampo{display:none!important}
       const go = mode => { try{ open(mode); }catch(e){ console.warn('[quest lobby]', e); } };
       W.querySelector('#eqlb-qres').onclick = () => go(qStatus() ? 'cont' : 'start');
       W.querySelector('#eqlb-qnew').onclick = () => go('new');
-      W.querySelector('#eqlb-qread').onclick = () => go('read');
+      W.querySelector('#eqlb-qread').onclick = () => { try{ openRead(); }catch(e){ console.warn('[quest read]', e); } };
       W.querySelector('.eqlb-sc').addEventListener('scroll', () => lobbyDots(), { passive:true });
       document.body.classList.add('eqlb-on');
     }
@@ -3633,6 +3704,10 @@ body.eqlb-on #edo-sp-h-game,body.eqlb-on #edo-sp-h-sampo{display:none!important}
       if(t.textContent !== T) t.textContent = T; if(s.textContent !== Sx) s.textContent = Sx; if(r.textContent !== Rx) r.textContent = Rx; i.textContent = q ? '💾' : '🗺';
       const nw = $('eqlb-qnew'); if(nw) nw.style.display = q ? '' : 'none';
     }
+    // ここから下（見た目のコピー・横幅と高さの測りなおし）は、文字・画面の幅・背景色が変わったときだけ（ふだんは何もしません）
+    const sig = [...W.querySelectorAll('.eqlb-card')].map(c => getComputedStyle(c).display === 'none' ? '' : c.textContent).join('|') + '|' + innerWidth + '|' + (document.body.getAttribute('data-edo-theme') || '') + '|' + (($('restart-new-btn') || {}).offsetHeight || 0);
+    if(W.__sig === sig){ return; }
+    W.__sig = sig;
     // 「最初から遊ぶ」と同じ見た目・高さに
     const rn = $('restart-new-btn'), nw = $('eqlb-qnew');
     if(rn && nw && rn.offsetHeight){
@@ -3643,9 +3718,8 @@ body.eqlb-on #edo-sp-h-game,body.eqlb-on #edo-sp-h-sampo{display:none!important}
     const rs = $('resume-save-btn'), qb = $('eqlb-qres');
     if(rs && qb && rs.offsetHeight){ try{ const src = [rs.children[0], $('resume-save-label'), $('resume-save-dest'), $('resume-save-stats')], dst = ['.i', '.t', '.s', '.r'].map(k => qb.querySelector(k)); src.forEach((a, j) => { if(!a || !dst[j]) return; const x = getComputedStyle(a); ['font-size', 'line-height', 'font-weight'].forEach(k => dst[j].style.setProperty(k, x.getPropertyValue(k))); }); }catch(e){} }
     // 3枚の横幅：どのボタンも改行しない、いちばん小さい幅にそろえます（中身が変わったときだけ測りなおし）
-    const sig = [...W.querySelectorAll('.eqlb-card')].map(c => c.style.display === 'none' ? '' : c.innerText).join('|') + '|' + innerWidth;
-    if(W.__sig !== sig){
-      W.__sig = sig; W.classList.add('eqlb-ms');
+    {
+      W.classList.add('eqlb-ms');
       let mw = 0; W.querySelectorAll('.eqlb-card').forEach(c => { if(c.style.display !== 'none') mw = Math.max(mw, c.getBoundingClientRect().width); });
       W.classList.remove('eqlb-ms');
       if(mw > 0) W.style.setProperty('--eqlb-w', Math.ceil(Math.max(mw + 2, 120)) + 'px');
